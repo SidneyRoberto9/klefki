@@ -54,7 +54,7 @@ object OtpAuthUri {
 
     fun format(account: ParsedAccount): String {
         val p = account.params
-        val path = if (account.issuer.isEmpty()) encode(account.label) else "${encode(account.issuer)}:${encode(account.label)}"
+        val path = if (account.issuer.isEmpty() || ':' in account.issuer) encode(account.label) else "${encode(account.issuer)}:${encode(account.label)}"
         val issuerParam = if (account.issuer.isEmpty()) "" else "&issuer=${encode(account.issuer)}"
         return "otpauth://totp/$path?secret=${Base32.encode(p.secret)}$issuerParam" +
             "&algorithm=${p.algorithm.name}&digits=${p.digits}&period=${p.periodSeconds}"
