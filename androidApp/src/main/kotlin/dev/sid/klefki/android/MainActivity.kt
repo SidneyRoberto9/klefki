@@ -7,6 +7,7 @@ import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
 import dev.sid.klefki.platform.AndroidPlatform
 import dev.sid.klefki.platform.ElapsedRealtimeTimeSource
+import dev.sid.klefki.platform.moveTaskToBackOnRootBack
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : FragmentActivity() {
@@ -18,6 +19,8 @@ class MainActivity : FragmentActivity() {
         val platform = AndroidPlatform(this)
         // "Remover animações" do Android zera a escala de duração das animações.
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        // Antes do setContent: o Voltar na raiz manda o app para o fundo em vez de encerrar a Activity (Android 8-11 perderia a limpeza da área de transferência).
+        moveTaskToBackOnRootBack()
         setContent { App(platform, windowFocused, visible, reduceMotion, ElapsedRealtimeTimeSource) }
     }
 
