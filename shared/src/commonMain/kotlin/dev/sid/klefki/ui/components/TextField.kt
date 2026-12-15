@@ -122,6 +122,9 @@ fun TextField(
     masked: Boolean = variant == TextFieldVariant.Password,
     readOnly: Boolean = false,
     keyboardOptions: KeyboardOptions? = null,
+    // Padrão: uma linha, menos no Secret. Texto colado em várias linhas (lista otpauth://) passa false e [minLines].
+    singleLine: Boolean = variant != TextFieldVariant.Secret,
+    minLines: Int = 1,
     action: (@Composable () -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -204,7 +207,8 @@ fun TextField(
                 enabled = !disabled,
                 readOnly = readOnly,
                 textStyle = textStyle,
-                singleLine = variant != TextFieldVariant.Secret,
+                singleLine = singleLine,
+                minLines = minLines,
                 visualTransformation = transformation,
                 keyboardOptions = keyboardOptions ?: variant.defaultKeyboard(),
                 interactionSource = source,

@@ -1,7 +1,15 @@
 package dev.sid.klefki.ui.screens.backup
 
+import dev.sid.klefki.backup.BackupError
 import dev.sid.klefki.backup.BackupFile
+import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.backup.ImportSource
+import dev.sid.klefki.backup.Importers
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.Route
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,3 +100,223 @@ class ExportState(private val app: AppState) {
         }
     }
 }
+
+// ---- Importar (frames 6.3 e 6.5) ----
+
+enum class ImportKind(val label: String) {
+    Klefki("Backup do Klefki"),
+    Google("Google Authenticator"),
+    Aegis("Aegis / 2FAS"),
+    OtpAuth("Lista otpauth://"),
+}
+
+/** Uma conta da prévia. Repetida (já salva) fica de fora e não dá para marcar. */
+data class PreviewRow(val account: ParsedAccount, val duplicate: Boolean, val selected: Boolean)
+
+sealed interface ImportUi {
+    /** A escolha da origem (frame 6.3). */
+    data object Sources : ImportUi
+
+    /** Colar a lista otpauth://; [error] é o motivo da última tentativa. */
+    data class Paste(val error: String?) : ImportUi
+
+    /** O diálogo "Senha do backup"; [wrong] = a última senha não abriu o arquivo. */
+    data class Password(val file: PickedFile, val wrong: Boolean) : ImportUi
+
+    /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. */
+    data class ConfirmReplace(val fileName: String) : ImportUi
+
+    data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null) : ImportUi {
+        val selectedCount: Int get() = rows.count { it.selected }
+        val duplicates: Int get() = rows.count { it.duplicate }
+    }
+
+    data class Importing(val done: Int, val total: Int, val current: String) : ImportUi
+
+    data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int) : ImportUi
+
+    /** Não foi possível ler [file] (frame 6.5, última coluna). */
+    data class Invalid(val message: String, val file: PickedFile) : ImportUi
+}
+
+private const val ANY_FILE = "*/*"
+private const val RESTORE_FAILED = "Não foi possível restaurar o backup."
+private const val IMPORT_FAILED = "Não foi possível salvar as contas."
+
+/**
+ * Importar (frames 6.3 e 6.5). Vive só enquanto a tela vive e nunca guarda a senha: ela entra por [openBackup].
+ * Os seletores de arquivo rodam em [AppState.external]. [recovering] = o cofre não pôde ser lido e só o backup do
+ * Klefki, aplicado com `restore` depois da confirmação, sai disso. Contas vindas de um QR de migração
+ * ([AppState.pendingImport]) são consumidas aqui e abrem direto a prévia.
+ */
+class ImportState(private val app: AppState) {
+    private val repo = app.repo
+
+    val recovering: Boolean = !repo.writable
+
+    private val _ui = MutableStateFlow<ImportUi>(ImportUi.Sources)
+    val ui: StateFlow<ImportUi> = _ui
+
+    private var cancelRequested = false
+    private var restoring: Vault? = null
+
+    init {
+        app.pendingImport?.let { accounts ->
+            app.pendingImport = null
+            _ui.value = preview(ImportKind.Google, null, accounts)
+        }
+    }
+
+    suspend fun pick(kind: ImportKind) {
+        if (_ui.value != ImportUi.Sources) return
+        when (kind) {
+            ImportKind.Klefki -> choose()?.let { _ui.value = ImportUi.Password(it, wrong = false) }
+            ImportKind.Aegis -> choose()?.let { file -> show(Importers.read(ImportSource.Json(file.bytes)), ImportKind.Aegis, file) }
+            ImportKind.OtpAuth -> _ui.value = ImportUi.Paste(null)
+            ImportKind.Google -> Unit
+        }
+    }
+
+    private suspend fun choose(): PickedFile? = app.external { app.platform.files.open(listOf(ANY_FILE)) }
+
+    private fun preview(kind: ImportKind, fileName: String?, accounts: List<ParsedAccount>) = ImportUi.Preview(
+        kind, fileName,
+        accounts.map { p -> repo.isDuplicate(p).let { PreviewRow(p, duplicate = it, selected = !it) } },
+    )
+
+    private fun show(result: Result<List<ParsedAccount>>, kind: ImportKind, file: PickedFile) {
+        _ui.value = result.fold(
+            onSuccess = { preview(kind, file.name, it) },
+            onFailure = { ImportUi.Invalid(it.message.orEmpty(), file) },
+        )
+    }
+
+    suspend fun readPasted(text: String) {
+        _ui.value = Importers.read(ImportSource.OtpAuthList(text)).fold(
+            onSuccess = { preview(ImportKind.OtpAuth, null, it) },
+            onFailure = { ImportUi.Paste(it.message) },
+        )
+    }
+
+    /** Abre o backup escolhido com [password]. Com o cofre vazio (ou ilegível) o backup inteiro é restaurado; senão vai para a prévia. */
+    suspend fun openBackup(password: String) {
+        val step = _ui.value as? ImportUi.Password ?: return
+        val file = step.file
+        if (!recovering && repo.vault.value.accounts.isNotEmpty()) {
+            Importers.read(ImportSource.KlefkiBackup(file.bytes, password)).fold(
+                onSuccess = { _ui.value = preview(ImportKind.Klefki, file.name, it) },
+                onFailure = { _ui.value = rejected(it, file) },
+            )
+            return
+        }
+        BackupFile.read(file.bytes, password).fold(
+            onSuccess = { vault ->
+                when {
+                    vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), file)
+                    recovering -> {
+                        restoring = vault
+                        _ui.value = ImportUi.ConfirmReplace(file.name)
+                    }
+                    else -> restore(vault, file.name)
+                }
+            },
+            onFailure = { _ui.value = rejected(it, file) },
+        )
+    }
+
+    private fun rejected(error: Throwable, file: PickedFile): ImportUi =
+        if (error is BackupError.WrongPassword) ImportUi.Password(file, wrong = true) else ImportUi.Invalid(error.message.orEmpty(), file)
+
+    suspend fun confirmReplace() {
+        val vault = restoring ?: return
+        val name = (_ui.value as? ImportUi.ConfirmReplace)?.fileName ?: return
+        restore(vault, name)
+    }
+
+    fun cancelReplace() {
+        restoring = null
+        _ui.value = ImportUi.Sources
+    }
+
+    private suspend fun restore(vault: Vault, fileName: String) {
+        val file = (_ui.value as? ImportUi.Password)?.file
+        try {
+            repo.restore(vault)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.value = ImportUi.Invalid(if (e is IllegalArgumentException) e.message.orEmpty() else RESTORE_FAILED, file ?: PickedFile(fileName, ByteArray(0)))
+            return
+        }
+        restoring = null
+        // FLAG_SECURE nasce ligado; o ajuste do backup passa a valer, como depois de desbloquear.
+        app.platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
+        if (recovering) {
+            app.openCodes()
+        } else {
+            _ui.value = ImportUi.Done(ImportKind.Klefki, fileName, repo.vault.value.accounts.size, 0)
+        }
+    }
+
+    fun toggle(index: Int) {
+        val p = _ui.value as? ImportUi.Preview ?: return
+        val row = p.rows.getOrNull(index)?.takeUnless { it.duplicate } ?: return
+        _ui.value = p.copy(rows = p.rows.mapIndexed { i, r -> if (i == index) row.copy(selected = !row.selected) else r })
+    }
+
+    /** Grava uma conta de cada vez, para a tela mostrar o andamento e o Cancelar parar no meio sem perder o que já entrou. */
+    suspend fun importSelected() {
+        val p = _ui.value as? ImportUi.Preview ?: return
+        val chosen = p.rows.filter { it.selected }
+        if (chosen.isEmpty()) return
+        cancelRequested = false
+        var added = 0
+        var skipped = 0
+        try {
+            for ((i, row) in chosen.withIndex()) {
+                if (cancelRequested) break
+                _ui.value = ImportUi.Importing(i, chosen.size, row.account.displayName())
+                val result = repo.importAccounts(listOf(row.account))
+                added += result.added
+                skipped += result.skippedDuplicates
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _ui.value = p.copy(rows = p.rows.map { r -> repo.isDuplicate(r.account).let { r.copy(duplicate = it, selected = r.selected && !it) } }, error = IMPORT_FAILED)
+            return
+        }
+        _ui.value = ImportUi.Done(p.kind, p.fileName, added, p.duplicates + skipped)
+    }
+
+    fun cancelImport() {
+        cancelRequested = true
+    }
+
+    /** Voltar dentro da tela: true quando desfez um passo; false deixa a tela sair (a casca desempilha). */
+    fun back(): Boolean = when (val current = _ui.value) {
+        ImportUi.Sources, is ImportUi.Done -> false
+        is ImportUi.Preview -> if (current.kind == ImportKind.Google) false else toSources()
+        is ImportUi.Importing -> {
+            cancelImport()
+            true
+        }
+        is ImportUi.ConfirmReplace -> {
+            cancelReplace()
+            true
+        }
+        else -> toSources()
+    }
+
+    private fun toSources(): Boolean {
+        _ui.value = ImportUi.Sources
+        return true
+    }
+
+    /** "Ver contas": volta à lista. */
+    fun finish() {
+        app.popTo(Route.Codes)
+    }
+}
+
+private fun ParsedAccount.displayName() = issuer.ifBlank { label }.ifBlank { "Conta sem nome" }

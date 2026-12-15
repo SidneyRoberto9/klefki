@@ -135,7 +135,8 @@ class AppState(
         pendingImport = null
     }
 
-    private fun openCodes() {
+    /** Troca a pilha por Códigos (com o fade de quando se desbloqueia). */
+    internal fun openCodes() {
         fadeCodes = true
         _stack.value = listOf(Route.Codes)
     }

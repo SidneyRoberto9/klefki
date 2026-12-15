@@ -1,9 +1,17 @@
 package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupFile
+import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.testing.FakeSecureStore
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
@@ -17,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
@@ -160,5 +169,283 @@ class BackupStateTest {
         assertEquals("3,1 KB", formatSize(3_174))
         assertEquals("184 KB", formatSize(188_416))
         assertEquals("2,0 MB", formatSize(2 * 1_024 * 1_024))
+    }
+
+    // ---- Importar ----
+
+    private fun account(i: Int, nickname: String? = null, group: String? = null) = Account(
+        id = "id$i", issuer = "Serviço $i", label = "conta$i", nickname = nickname,
+        secretBase32 = Base32.encode("segredo-$i".encodeToByteArray()), algorithm = HashAlgorithm.SHA1,
+        digits = 6, periodSeconds = 30, groupId = group, createdAt = 10L,
+    )
+
+    private fun parsedOf(i: Int) = ParsedAccount("Serviço $i", "conta$i", TotpParams(Base32.decode(Base32.encode("segredo-$i".encodeToByteArray()))))
+
+    private suspend fun backupOf(vault: Vault, name: String = "klefki-1970-01-01.totp") =
+        PickedFile(name, BackupFile.write(vault, PASSWORD))
+
+    @Test
+    fun aKlefkiBackupIntoAVaultWithAccountsShowsAPreviewWithTheRepeatedOnesUnchecked() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        listOf(3, 9).forEach { s.app.repo.add(parsedOf(it)) }
+        s.platform.files.toOpen = backupOf(Vault(accounts = (1..14).map { account(it) }))
+        val import = ImportState(s.app)
+
+        import.pick(ImportKind.Klefki)
+        assertEquals(ImportUi.Password(s.platform.files.toOpen!!, wrong = false), import.ui.value)
+        import.openBackup(PASSWORD)
+
+        val preview = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(14, preview.rows.size)
+        assertEquals(listOf(3, 9), preview.rows.withIndex().filter { it.value.duplicate }.map { it.index + 1 })
+        assertEquals(12, preview.selectedCount)
+        assertEquals(2, preview.duplicates)
+        assertTrue(preview.rows.none { it.duplicate && it.selected })
+    }
+
+    @Test
+    fun importingTheSelectedAccountsKeepsNicknamesSkipsRepeatedOnesAndSummarizes() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        listOf(3, 9).forEach { s.app.repo.add(parsedOf(it)) }
+        s.platform.files.toOpen = backupOf(Vault(accounts = (1..14).map { account(it, nickname = if (it == 1) "Pessoal" else null) }))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        import.importSelected()
+
+        assertEquals(ImportUi.Done(ImportKind.Klefki, "klefki-1970-01-01.totp", imported = 12, ignored = 2), import.ui.value)
+        val accounts = s.app.repo.vault.value.accounts
+        assertEquals(14, accounts.size)
+        assertEquals("Pessoal", accounts.first { it.issuer == "Serviço 1" }.nickname)
+    }
+
+    @Test
+    fun uncheckingARowLeavesItOutAndTheCountFollows() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.platform.files.toOpen = backupOf(Vault(accounts = (1..3).map { account(it) }))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        import.toggle(0)
+        assertEquals(2, assertIs<ImportUi.Preview>(import.ui.value).selectedCount)
+        import.importSelected()
+
+        assertEquals(listOf("Existente", "Serviço 2", "Serviço 3"), s.app.repo.vault.value.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun aDuplicateRowCannotBeChecked() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        s.app.repo.add(parsedOf(1))
+        s.platform.files.toOpen = backupOf(Vault(accounts = (1..2).map { account(it) }))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        import.toggle(0)
+
+        assertFalse(assertIs<ImportUi.Preview>(import.ui.value).rows[0].selected)
+    }
+
+    @Test
+    fun aWrongPasswordKeepsThePasswordStepSoTheUserCanTryAgain() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+
+        import.openBackup("senha-errada-123")
+        assertEquals(ImportUi.Password(s.platform.files.toOpen!!, wrong = true), import.ui.value)
+
+        import.openBackup(PASSWORD)
+        assertIs<ImportUi.Preview>(import.ui.value)
+    }
+
+    @Test
+    fun aPdfIsInvalidWithTheNameAndTheSizeOfTheFile() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        val pdf = PickedFile("fatura-nubank-dez.pdf", "%PDF-1.7\u0000\u0001binary".encodeToByteArray())
+        s.platform.files.toOpen = pdf
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+
+        import.openBackup(PASSWORD)
+
+        assertEquals(
+            ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", pdf),
+            import.ui.value,
+        )
+    }
+
+    @Test
+    fun cancelingThePickerStaysOnTheSources() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        assertEquals(ImportUi.Sources, import.ui.value)
+    }
+
+    @Test
+    fun aKlefkiBackupIntoAnEmptyVaultRestoresEverythingAndReappliesTheScreenshotSetting() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val vault = Vault(
+            accounts = listOf(account(1, nickname = "Pessoal", group = "g1"), account(2)),
+            groups = listOf(Group("g1", "Trabalho", expanded = false)),
+            settings = VaultSettings(blockScreenshots = false, lockAfterSeconds = 300),
+        )
+        s.platform.files.toOpen = backupOf(vault)
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+
+        import.openBackup(PASSWORD)
+
+        assertEquals(ImportUi.Done(ImportKind.Klefki, "klefki-1970-01-01.totp", imported = 2, ignored = 0), import.ui.value)
+        assertEquals(vault, s.app.repo.vault.value)
+        assertFalse(s.platform.screenSecurity.blocked)
+    }
+
+    @Test
+    fun aCorruptVaultOnlyOffersTheKlefkiBackupAndRestoresItAfterConfirming() = runTest {
+        val garbage = "isto não é json".encodeToByteArray()
+        val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
+        val s = Setup(this, platform, start = Route.Lock)
+        assertEquals(LoadResult.Corrupt, s.app.repo.load())
+        s.app.push(Route.Import)
+        val vault = Vault(accounts = listOf(account(1), account(2)))
+        platform.files.toOpen = backupOf(vault)
+        val import = ImportState(s.app)
+        assertTrue(import.recovering)
+
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp"), import.ui.value)
+        assertContentEquals(garbage, platform.secureStore.bytes)
+
+        import.confirmReplace()
+
+        assertEquals(vault, s.app.repo.vault.value)
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+    }
+
+    @Test
+    fun decliningTheReplacementLeavesTheUnreadableFileAlone() = runTest {
+        val garbage = "isto não é json".encodeToByteArray()
+        val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
+        val s = Setup(this, platform, start = Route.Lock)
+        s.app.repo.load()
+        platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        import.cancelReplace()
+
+        assertEquals(ImportUi.Sources, import.ui.value)
+        assertContentEquals(garbage, platform.secureStore.bytes)
+        assertEquals(0, platform.secureStore.writes)
+    }
+
+    @Test
+    fun accountsFromAMigrationQrGoStraightToThePreviewAndAreConsumed() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        s.app.pendingImport = listOf(parsedOf(1), parsedOf(2))
+
+        val import = ImportState(s.app)
+
+        assertNull(s.app.pendingImport)
+        val preview = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(ImportKind.Google, preview.kind)
+        assertEquals(2, preview.selectedCount)
+        assertFalse(import.back())
+        import.importSelected()
+        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 2, ignored = 0), import.ui.value)
+    }
+
+    @Test
+    fun backStepsOutOfEachStepAndFallsThroughAtTheRoot() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        assertFalse(import.back())
+
+        import.pick(ImportKind.Klefki)
+        assertTrue(import.back())
+        assertEquals(ImportUi.Sources, import.ui.value)
+
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        assertIs<ImportUi.Preview>(import.ui.value)
+        assertTrue(import.back())
+        assertEquals(ImportUi.Sources, import.ui.value)
+    }
+
+    @Test
+    fun aJsonExportBecomesAPreviewAndAnEncryptedOneIsInvalid() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        val twoFas = """{"services":[{"name":"GitHub","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"sid","tokenType":"TOTP"}}]}"""
+        s.platform.files.toOpen = PickedFile("2fas.json", twoFas.encodeToByteArray())
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Aegis)
+        assertEquals(1, assertIs<ImportUi.Preview>(import.ui.value).rows.size)
+
+        import.back()
+        val encrypted = PickedFile("aegis.json", """{"db":"cifrado"}""".encodeToByteArray())
+        s.platform.files.toOpen = encrypted
+        import.pick(ImportKind.Aegis)
+        assertEquals(ImportUi.Invalid(ImportError.EncryptedAegis.message.orEmpty(), encrypted), import.ui.value)
+    }
+
+    @Test
+    fun aPastedListBecomesAPreviewAndABadLineIsReportedOnThePasteStep() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        val import = ImportState(s.app)
+        import.pick(ImportKind.OtpAuth)
+        assertEquals(ImportUi.Paste(null), import.ui.value)
+
+        import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub\nnada disso")
+        assertEquals(ImportUi.Paste("Não foi possível ler a linha 2."), import.ui.value)
+
+        import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
+        assertEquals(ImportKind.OtpAuth, assertIs<ImportUi.Preview>(import.ui.value).kind)
+    }
+
+    @Test
+    fun cancelingWhileImportingKeepsWhatWasAlreadySaved() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        s.app.pendingImport = (1..5).map(::parsedOf)
+        val import = ImportState(s.app)
+        val gate = CompletableDeferred<Unit>()
+        s.platform.secureStore.gate = gate
+
+        val job = launch { import.importSelected() }
+        testScheduler.runCurrent()
+        assertEquals(ImportUi.Importing(0, 5, "Serviço 1"), import.ui.value)
+        import.cancelImport()
+        gate.complete(Unit)
+        job.join()
+
+        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0), import.ui.value)
+        assertEquals(1, s.app.repo.vault.value.accounts.size)
+    }
+
+    @Test
+    fun importFilePickerRunsInsideExternalSoLeavingTheAppDoesNotLockIt() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.app.repo.updateSettings { it.copy(lockAfterSeconds = 0) }
+        val gate = CompletableDeferred<Unit>()
+        s.platform.files.gate = gate
+        s.platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+
+        val job = launch { import.pick(ImportKind.Klefki) }
+        s.platform.files.waiting.await()
+        s.hideFor(1)
+        assertEquals(Route.Import, s.app.route.value)
+
+        gate.complete(Unit)
+        job.join()
+        assertIs<ImportUi.Password>(import.ui.value)
     }
 }
