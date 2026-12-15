@@ -154,6 +154,24 @@ class PatternsTest {
     }
 
     @Test
+    fun timerBarStepsOncePerSecondWithoutIntermediateValues() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(LocalReduceMotion provides false) {
+                KlefkiTheme { Box(Modifier.width(240.dp).background(KlefkiColors.ground)) { PeriodTimer(15, 30, Modifier.testTag("timer")) } }
+            }
+        }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy(500)
+        val pixels = onNodeWithTag("timer").captureToImage().toPixelMap()
+        val y = pixels.height / 2
+        val fill = (0 until pixels.width).count { pixels[it, y].toArgb() == KlefkiColors.inkDim.toArgb() }
+        val track = (0 until pixels.width).count { pixels[it, y].toArgb() == KlefkiColors.surface2.toArgb() }
+        // 15 de 30 s: metade do trilho, sem deslizar para 14/30 no meio do segundo.
+        assertEquals(0.5f, fill.toFloat() / (fill + track), 0.005f)
+    }
+
+    @Test
     fun timerShowsTheSecondsLeft() = runComposeUiTest {
         setContent(still { PeriodTimer(18, 30) })
         onNodeWithText("18 s").assertExists()
