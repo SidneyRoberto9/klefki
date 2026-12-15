@@ -1,0 +1,49 @@
+package dev.sid.klefki.backup
+
+import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class BackupFileTest {
+    private val vault = Vault(groups = listOf(Group("g1", "Trabalho")))
+    private val envelope = Regex("\"v\":1")
+
+    @Test
+    fun roundTripAndWrongPassword() = runTest {
+        val bytes = BackupFile.write(vault, "senha-certa")
+        assertEquals(vault, BackupFile.read(bytes, "senha-certa").getOrThrow())
+        val wrong = BackupFile.read(bytes, "senha-errada").exceptionOrNull()
+        assertIs<BackupError.WrongPassword>(wrong)
+        assertEquals("Senha incorreta. Use a mesma senha do backup.", wrong.message)
+    }
+
+    @Test
+    fun nonBackupInputsAreNotBackup() = runTest {
+        val pdf = "%PDF-1.7\u0000\u0001binary".encodeToByteArray()
+        assertIs<BackupError.NotBackup>(BackupFile.read(pdf, "x").exceptionOrNull())
+        val other = """{"format":"other","v":1}""".encodeToByteArray()
+        assertIs<BackupError.NotBackup>(BackupFile.read(other, "x").exceptionOrNull())
+        val badB64 = """{"format":"klefki-backup","v":1,"kdf":"PBKDF2-SHA256","iter":600000,"salt":"!!","iv":"!!","ct":"!!"}"""
+        assertIs<BackupError.NotBackup>(BackupFile.read(badB64.encodeToByteArray(), "x").exceptionOrNull())
+    }
+
+    @Test
+    fun newerVersionIsUnsupportedAndWritesIter600000() = runTest {
+        val text = BackupFile.write(vault, "p").decodeToString()
+        assertTrue(envelope.containsMatchIn(text))
+        val v2 = text.replace(envelope, "\"v\":2").encodeToByteArray()
+        assertIs<BackupError.UnsupportedVersion>(BackupFile.read(v2, "p").exceptionOrNull())
+        assertTrue(text.contains("\"iter\":600000"))
+    }
+
+    @Test
+    fun suggestedNameUsesUtcDate() {
+        assertEquals("klefki-2025-12-14.totp", BackupFile.suggestedName(1765670400))
+        assertEquals("klefki-1970-01-01.totp", BackupFile.suggestedName(0))
+        assertEquals("klefki-2024-02-29.totp", BackupFile.suggestedName(1709164800))
+    }
+}

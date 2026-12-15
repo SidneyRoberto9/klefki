@@ -1,0 +1,128 @@
+package dev.sid.klefki.backup
+
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.vault.VaultCodec
+import dev.whyoleg.cryptography.BinarySize.Companion.bits
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.DelicateCryptographyApi
+import dev.whyoleg.cryptography.algorithms.AES
+import dev.whyoleg.cryptography.algorithms.PBKDF2
+import dev.whyoleg.cryptography.algorithms.SHA256
+import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.io.encoding.Base64
+
+sealed class BackupError(message: String, cause: Throwable? = null) : Exception(message, cause) {
+    class WrongPassword(cause: Throwable? = null) : BackupError("Senha incorreta. Use a mesma senha do backup.", cause)
+
+    class NotBackup(cause: Throwable? = null) :
+        BackupError("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", cause)
+
+    class UnsupportedVersion : BackupError("Não foi possível abrir um backup de versão mais nova.")
+}
+
+@Serializable
+private class Envelope(
+    val format: String,
+    val v: Int,
+    val kdf: String = KDF,
+    val iter: Int = ITERATIONS,
+    val salt: String = "",
+    val iv: String = "",
+    val ct: String = "",
+)
+
+private const val FORMAT = "klefki-backup"
+private const val KDF = "PBKDF2-SHA256"
+private const val ITERATIONS = 600_000
+private const val SALT_BYTES = 16
+private const val IV_BYTES = 12
+
+@OptIn(DelicateCryptographyApi::class)
+object BackupFile {
+    private const val VERSION = 1
+
+    private val json = Json {
+        encodeDefaults = true
+        ignoreUnknownKeys = true
+    }
+
+    private val provider get() = CryptographyProvider.Default
+
+    suspend fun write(vault: Vault, password: String): ByteArray {
+        val salt = CryptographyRandom.nextBytes(SALT_BYTES)
+        val iv = CryptographyRandom.nextBytes(IV_BYTES)
+        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault))
+        val envelope = Envelope(
+            format = FORMAT,
+            v = VERSION,
+            salt = Base64.encode(salt),
+            iv = Base64.encode(iv),
+            ct = Base64.encode(ct),
+        )
+        return json.encodeToString(Envelope.serializer(), envelope).encodeToByteArray()
+    }
+
+    suspend fun read(bytes: ByteArray, password: String): Result<Vault> {
+        val envelope = try {
+            json.decodeFromString(Envelope.serializer(), bytes.decodeToString())
+        } catch (e: Exception) {
+            return Result.failure(BackupError.NotBackup(e))
+        }
+        if (envelope.format != FORMAT) return Result.failure(BackupError.NotBackup())
+        if (envelope.v > VERSION) return Result.failure(BackupError.UnsupportedVersion())
+        if (envelope.v < 1 || envelope.kdf != KDF || envelope.iter != ITERATIONS) {
+            return Result.failure(BackupError.NotBackup())
+        }
+        val salt: ByteArray
+        val iv: ByteArray
+        val ct: ByteArray
+        try {
+            salt = Base64.decode(envelope.salt)
+            iv = Base64.decode(envelope.iv)
+            ct = Base64.decode(envelope.ct)
+        } catch (e: IllegalArgumentException) {
+            return Result.failure(BackupError.NotBackup(e))
+        }
+        if (salt.isEmpty() || iv.size != IV_BYTES) return Result.failure(BackupError.NotBackup())
+        val plain = try {
+            key(password, salt).cipher().decryptWithIv(iv, ct)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(BackupError.WrongPassword(e))
+        }
+        val vault = VaultCodec.decode(plain).getOrElse { return Result.failure(BackupError.NotBackup(it)) }
+        return Result.success(vault)
+    }
+
+    fun suggestedName(epochSeconds: Long): String {
+        val (y, m, d) = civilFromDays(epochSeconds.floorDiv(86_400L))
+        return "klefki-${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}.totp"
+    }
+
+    private suspend fun key(password: String, salt: ByteArray): AES.GCM.Key {
+        val raw = provider.get(PBKDF2).secretDerivation(
+            digest = SHA256,
+            iterations = ITERATIONS,
+            outputSize = 256.bits,
+            salt = salt,
+        ).deriveSecretToByteArray(password.encodeToByteArray())
+        return provider.get(AES.GCM).keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, raw)
+    }
+
+    // Howard Hinnant's civil_from_days.
+    private fun civilFromDays(epochDays: Long): Triple<Long, Long, Long> {
+        val z = epochDays + 719_468
+        val era = z.floorDiv(146_097L)
+        val doe = z - era * 146_097
+        val yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val d = doy - (153 * mp + 2) / 5 + 1
+        val m = if (mp < 10) mp + 3 else mp - 9
+        return Triple(yoe + era * 400 + if (m <= 2) 1 else 0, m, d)
+    }
+}
