@@ -79,6 +79,9 @@ class AppState(
 
     private var hiddenAt: TimeMark? = null
 
+    // Só a thread principal mexe aqui (a casca e as telas rodam nela), como no resto do estado.
+    private var externalFlows = 0
+
     init {
         // Unconfined: o bloqueio roda dentro do próprio onStart, antes do primeiro quadro, então os códigos nunca piscam na volta.
         scope.launch(Dispatchers.Unconfined) { visible.collect(::onVisibility) }
@@ -87,7 +90,8 @@ class AppState(
     // Bloquear após o tempo dos ajustes (frame 6.6; padrão 30 s), contado com relógio monotônico: mudar a hora do sistema não burla o bloqueio.
     // Um prompt aberto na tela de bloqueio nunca é derrubado: no Android 26-29 o PIN do aparelho é outra Activity,
     // que tira o app de vista e o devolve com a autenticação ainda em andamento.
-    // ponytail: um seletor de arquivos aberto por mais de 30 s perde o resultado (a Task 11 trata).
+    // Idem enquanto um fluxo externo (seletor de arquivos, ver [external]) está aberto: com "Imediatamente" (0 s) qualquer
+    // ida e volta bloquearia e o resultado do fluxo se perderia.
     private fun onVisibility(isVisible: Boolean) {
         if (!isVisible) {
             if (hiddenAt == null) hiddenAt = timeSource.markNow()
@@ -96,7 +100,21 @@ class AppState(
         val mark = hiddenAt ?: return
         hiddenAt = null
         val promptOpen = _stack.value.last() == Route.Lock && lock.prompting
-        if (mark.elapsedNow() >= repo.vault.value.settings.lockAfterSeconds.seconds && !promptOpen) lockNow()
+        val lockAfter = repo.vault.value.settings.lockAfterSeconds.seconds
+        if (mark.elapsedNow() >= lockAfter && !promptOpen && externalFlows == 0) lockNow()
+    }
+
+    /**
+     * Roda [block] (um seletor de arquivos ou outra tela do sistema que tira o app de vista) sem que o app bloqueie ao
+     * voltar, para o resultado chegar a quem o espera. Solto quando [block] termina, mesmo com exceção.
+     */
+    suspend fun <T> external(block: suspend () -> T): T {
+        externalFlows++
+        try {
+            return block()
+        } finally {
+            externalFlows--
+        }
     }
 
     /** Volta para a tela de bloqueio e esquece o que a tela de códigos mostrava (busca, linha copiada, aviso de grupo). */

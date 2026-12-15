@@ -21,6 +21,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -327,5 +328,67 @@ class LockStateTest {
     fun unlockAppliesTheStoredScreenshotSettingOnce() = runTest {
         val s = unlockedWith(VaultSettings(blockScreenshots = false))
         assertFalse(s.platform.screenSecurity.blocked)
+    }
+
+    @Test
+    fun lockAfterImmediatelyLocksEvenWithZeroSecondsAway() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+        s.hideFor(Duration.ZERO)
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun aPromptInFlightSurvivesHideAndShowEvenAtLockAfterImmediately() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+        s.hideFor(1.seconds)
+        s.platform.biometric.hold = true
+        s.lock.unlock()
+        runCurrent()
+        assertTrue(s.lock.prompting)
+
+        s.hideFor(1.seconds)
+        runCurrent()
+        assertTrue(s.lock.prompting)
+        assertEquals(2, s.platform.biometric.prompts.size)
+
+        s.platform.biometric.complete(AuthResult.Success)
+        runCurrent()
+        assertEquals(Route.Codes, s.app.route.value)
+    }
+
+    @Test
+    fun anExternalFlowKeepsTheAppUnlockedEvenAtLockAfterImmediately() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+
+        val result = s.app.external {
+            s.hideFor(1.seconds)
+            assertEquals(Route.Codes, s.app.route.value)
+            "arquivo"
+        }
+
+        assertEquals("arquivo", result)
+        s.hideFor(1.seconds)
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun anExternalFlowThatThrowsStillReleasesTheGuard() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+
+        assertFailsWith<IllegalStateException> { s.app.external { error("seletor falhou") } }
+
+        s.hideFor(1.seconds)
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun nestedExternalFlowsHoldTheGuardUntilTheOutermostEnds() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+
+        s.app.external {
+            s.app.external { }
+            s.hideFor(1.seconds)
+            assertEquals(Route.Codes, s.app.route.value)
+        }
     }
 }
