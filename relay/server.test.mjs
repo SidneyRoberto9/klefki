@@ -131,3 +131,13 @@ test('malformed request targets get 400 and do not crash the server', async (t) 
   assert.match(await raw('http://['), /^HTTP\/1\.1 400/)
   assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/healthz`)).status, 200)
 })
+
+test('wait=1 on an empty slot returns 204 after about 1 s and leaves no listeners', async (t) => {
+  const { server, base } = await start(t)
+  const started = Date.now()
+  const res = await get(base, CH, 'req', 1)
+  const elapsed = Date.now() - started
+  assert.equal(res.status, 204)
+  assert.ok(elapsed >= 900 && elapsed < 1500)
+  assert.equal(server.stats().listeners, 0)
+})
