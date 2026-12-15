@@ -25,6 +25,7 @@ import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.OutputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -106,14 +107,40 @@ class AndroidPlatformTest {
     }
 
     @Test
-    fun aFailedWriteDeletesThePartialDocumentAndRethrows() {
+    fun aFailureWhileWritingDeletesThePartialDocumentAndRethrows() {
         ProbeProvider.deleted.clear()
         Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
         val uri = Uri.parse("content://probe.docs/document/partial.totp")
+        val broken = object : OutputStream() {
+            override fun write(b: Int) = throw IOException("sem espaço")
+        }
+        shadowOf(context.contentResolver).registerOutputStream(uri, broken)
 
         assertFailsWith<IOException> { runBlocking { AndroidFiles(activity).write(uri, byteArrayOf(1)) } }
 
         assertEquals(listOf(uri), ProbeProvider.deleted)
+    }
+
+    @Test
+    fun aProviderThatRefusesToOpenTheFileLeavesTheOldBackupAlone() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val uri = Uri.parse("content://probe.docs/document/denied.totp")
+
+        assertFailsWith<SecurityException> { runBlocking { AndroidFiles(activity).write(uri, byteArrayOf(1)) } }
+
+        assertEquals(emptyList(), ProbeProvider.deleted)
+    }
+
+    @Test
+    fun aProviderThatReturnsNoStreamLeavesTheOldBackupAlone() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val uri = Uri.parse("content://probe.docs/document/nostream.totp")
+
+        assertFailsWith<IOException> { runBlocking { AndroidFiles(activity).write(uri, byteArrayOf(1)) } }
+
+        assertEquals(emptyList(), ProbeProvider.deleted)
     }
 
     @Test
@@ -179,7 +206,8 @@ class ProbeProvider : ContentProvider() {
 
     override fun onCreate() = true
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = throw FileNotFoundException("sem espaço")
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? =
+        if (uri.lastPathSegment == "denied.totp") throw SecurityException("sem permissão") else throw FileNotFoundException("sem espaço")
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         if (method == "android:deleteDocument") deleted += extras?.getParcelable("uri", Uri::class.java)

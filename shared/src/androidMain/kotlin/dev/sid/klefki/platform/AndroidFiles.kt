@@ -31,7 +31,9 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
     }
 
     // Uma falha no meio deixaria um .totp pela metade na pasta escolhida: some com ele (se o provedor deixar) e repassa o erro.
+    // Só depois de abrir o stream: antes disso o arquivo ainda é o backup anterior que o usuário mandou sobrescrever.
     internal suspend fun write(uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        var opened = false
         try {
             val out = try {
                 activity.contentResolver.openOutputStream(uri, "wt")
@@ -39,9 +41,12 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
                 // Some providers reject the truncate mode.
                 activity.contentResolver.openOutputStream(uri, "w")
             }
-            (out ?: throw IOException("No output stream for the chosen file.")).use { it.write(bytes) }
+            (out ?: throw IOException("No output stream for the chosen file.")).use {
+                opened = true
+                it.write(bytes)
+            }
         } catch (e: Exception) {
-            runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
+            if (opened) runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
             throw e
         }
     }
