@@ -1,0 +1,163 @@
+package dev.sid.klefki.vault
+
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.VaultSettings
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.TotpParams
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
+    var writes = 0
+
+    override suspend fun read() = bytes
+
+    override suspend fun write(bytes: ByteArray) {
+        writes++
+        this.bytes = bytes
+    }
+}
+
+class VaultRepositoryTest {
+    private fun parsed(issuer: String, label: String, secret: String = "JBSWY3DPEHPK3PXP") =
+        ParsedAccount(issuer, label, TotpParams(Base32.decode(secret)))
+
+    private fun repo(store: SecureStore) = VaultRepository(store) { 1_000L }
+
+    private suspend fun VaultRepository.addAll(vararg names: String) = names.map {
+        (add(parsed(it, it, Base32.encode(it.encodeToByteArray()))) as AddResult.Added).account
+    }
+
+    @Test
+    fun addAndReloadPreservesEverything() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        assertEquals(LoadResult.Empty, r.load())
+        val added = (r.add(parsed("GitHub", "sid")) as AddResult.Added).account
+        r.updateSettings(VaultSettings(clipboardClearSeconds = 10, blockScreenshots = false))
+        r.upsertGroup(Group("g1", "Trabalho", expanded = false), listOf(added.id))
+
+        val reloaded = repo(store)
+        assertEquals(LoadResult.Ok, reloaded.load())
+        assertEquals(r.vault.value, reloaded.vault.value)
+        assertEquals(1_000L, reloaded.vault.value.accounts.single().createdAt)
+        assertEquals("g1", reloaded.vault.value.accounts.single().groupId)
+        assertEquals(10, reloaded.vault.value.settings.clipboardClearSeconds)
+    }
+
+    @Test
+    fun duplicateReturnsExistingAndDoesNotWrite() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        val first = (r.add(parsed("GitHub", "sid")) as AddResult.Added).account
+        val writes = store.writes
+        val second = r.add(parsed("GitHub", "sid", "jbswy3dpehpk3pxp"))
+        assertEquals(AddResult.Duplicate(first), second)
+        assertEquals(writes, store.writes)
+        assertIs<AddResult.Added>(r.add(parsed("GitHub", "outro")))
+    }
+
+    @Test
+    fun moveReorders() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        r.addAll("a", "b", "c")
+        val ids = r.vault.value.accounts.map { it.label to it.id }.toMap()
+        r.move(ids.getValue("b"), 0)
+        assertEquals(listOf("b", "a", "c"), r.vault.value.accounts.map { it.label })
+        r.move(ids.getValue("b"), 2)
+        assertEquals(listOf("a", "c", "b"), r.vault.value.accounts.map { it.label })
+    }
+
+    @Test
+    fun deleteGroupKeepsAccountsUngrouped() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b) = r.addAll("a", "b")
+        r.upsertGroup(Group("g", "G"), listOf(a.id, b.id))
+        r.deleteGroup("g")
+        assertTrue(r.vault.value.groups.isEmpty())
+        assertEquals(2, r.vault.value.accounts.size)
+        assertTrue(r.vault.value.accounts.all { it.groupId == null })
+    }
+
+    @Test
+    fun upsertGroupReplacesMembership() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b) = r.addAll("a", "b")
+        r.upsertGroup(Group("g", "G"), listOf(a.id))
+        r.upsertGroup(Group("g", "G2"), listOf(b.id))
+        val byLabel = r.vault.value.accounts.associateBy { it.label }
+        assertNull(byLabel.getValue("a").groupId)
+        assertEquals("g", byLabel.getValue("b").groupId)
+        assertEquals(listOf("G2"), r.vault.value.groups.map { it.name })
+        r.setGroupExpanded("g", false)
+        assertEquals(false, r.vault.value.groups.single().expanded)
+    }
+
+    @Test
+    fun updateAndDelete() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b) = r.addAll("a", "b")
+        r.update(a.copy(nickname = "apelido"))
+        assertEquals("apelido", r.vault.value.accounts.first().nickname)
+        r.delete(b.id)
+        assertEquals(listOf(a.id), r.vault.value.accounts.map { it.id })
+    }
+
+    @Test
+    fun garbageIsCorruptAndNeverOverwritten() = runTest {
+        val garbage = "isto não é json".encodeToByteArray()
+        val store = FakeSecureStore(garbage)
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        assertEquals(Vault(), r.vault.value)
+        assertFailsWith<IllegalStateException> { r.add(parsed("GitHub", "sid")) }
+        assertFailsWith<IllegalStateException> { r.updateSettings(VaultSettings()) }
+        assertEquals(0, store.writes)
+        assertTrue(garbage.contentEquals(store.bytes))
+    }
+
+    @Test
+    fun futureVersionIsCorrupt() = runTest {
+        val bytes = VaultCodec.encode(Vault(version = 2))
+        val store = FakeSecureStore(bytes)
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        assertIs<VaultError.UnsupportedVersion>(VaultCodec.decode(bytes).exceptionOrNull())
+        assertIs<VaultError.Corrupt>(VaultCodec.decode("x".encodeToByteArray()).exceptionOrNull())
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun importMarksRepeatedInsteadOfDuplicating() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        r.add(parsed("GitHub", "sid"))
+        val result = r.importAccounts(
+            listOf(parsed("GitHub", "sid"), parsed("GitLab", "sid", "GEZDGNBVGY3TQOJQ"), parsed("AWS", "root", "MFRGGZDFMZTWQ2LK")),
+        )
+        assertEquals(ImportResult(2, 1), result)
+        assertEquals(3, r.vault.value.accounts.size)
+        assertEquals(3, r.vault.value.accounts.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun importDuplicatesWithinBatchAreSkipped() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        assertEquals(ImportResult(1, 1), r.importAccounts(listOf(parsed("A", "x"), parsed("A", "x"))))
+    }
+}

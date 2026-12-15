@@ -1,0 +1,40 @@
+package dev.sid.klefki.model
+
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class Account(
+    val id: String,
+    val issuer: String,
+    val label: String,
+    val nickname: String? = null,
+    val secretBase32: String,
+    val algorithm: HashAlgorithm,
+    val digits: Int,
+    val periodSeconds: Int,
+    val groupId: String? = null,
+    val createdAt: Long,
+)
+
+fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)
+
+@Serializable
+data class Group(val id: String, val name: String, val expanded: Boolean = true)
+
+@Serializable
+data class VaultSettings(
+    val clipboardClearSeconds: Int = 30,
+    val blockScreenshots: Boolean = true,
+    val groupSuggestionDismissed: Boolean = false,
+)
+
+@Serializable
+data class Vault(
+    val version: Int = 1,
+    val accounts: List<Account> = emptyList(),
+    val groups: List<Group> = emptyList(),
+    val settings: VaultSettings = VaultSettings(),
+)

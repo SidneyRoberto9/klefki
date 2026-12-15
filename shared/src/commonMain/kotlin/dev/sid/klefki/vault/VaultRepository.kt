@@ -1,0 +1,140 @@
+package dev.sid.klefki.vault
+
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.VaultSettings
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.totp.Base32
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+
+enum class LoadResult { Ok, Empty, Corrupt }
+
+sealed interface AddResult {
+    data class Added(val account: Account) : AddResult
+
+    data class Duplicate(val existing: Account) : AddResult
+}
+
+data class ImportResult(val added: Int, val skippedDuplicates: Int)
+
+class VaultRepository(private val store: SecureStore, private val clock: () -> Long) {
+    private val state = MutableStateFlow(Vault())
+    private val mutex = Mutex()
+    private var writable = false
+
+    val vault: StateFlow<Vault> = state
+
+    suspend fun load(): LoadResult = mutex.withLock {
+        val bytes = try {
+            store.read()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return lock()
+        }
+        if (bytes == null) {
+            state.value = Vault()
+            writable = true
+            return LoadResult.Empty
+        }
+        val decoded = VaultCodec.decode(bytes).getOrNull() ?: return lock()
+        state.value = decoded
+        writable = true
+        LoadResult.Ok
+    }
+
+    // The unreadable file stays untouched: every mutation is refused until an explicit recovery action exists.
+    private fun lock(): LoadResult {
+        state.value = Vault()
+        writable = false
+        return LoadResult.Corrupt
+    }
+
+    private suspend fun <T> mutate(block: (Vault) -> Pair<Vault, T>): T = mutex.withLock {
+        check(writable) { "Não foi possível alterar o cofre sem carregá-lo antes." }
+        val (next, result) = block(state.value)
+        if (next != state.value) {
+            store.write(VaultCodec.encode(next))
+            state.value = next
+        }
+        result
+    }
+
+    suspend fun add(p: ParsedAccount): AddResult = mutate { v ->
+        val existing = v.accounts.firstOrNull { it.matches(p) }
+        if (existing != null) return@mutate v to AddResult.Duplicate(existing)
+        val account = newAccount(p)
+        v.copy(accounts = v.accounts + account) to AddResult.Added(account)
+    }
+
+    suspend fun update(a: Account) = mutate { v ->
+        v.copy(accounts = v.accounts.map { if (it.id == a.id) a else it }) to Unit
+    }
+
+    suspend fun delete(id: String) = mutate { v ->
+        v.copy(accounts = v.accounts.filterNot { it.id == id }) to Unit
+    }
+
+    suspend fun move(id: String, toIndex: Int) = mutate { v ->
+        val item = v.accounts.firstOrNull { it.id == id } ?: return@mutate v to Unit
+        val rest = v.accounts - item
+        v.copy(accounts = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), item) }) to Unit
+    }
+
+    /** [accountIds] is the group's full membership; accounts no longer listed are ungrouped. */
+    suspend fun upsertGroup(g: Group, accountIds: List<String>) = mutate { v ->
+        val groups = if (v.groups.any { it.id == g.id }) v.groups.map { if (it.id == g.id) g else it } else v.groups + g
+        val accounts = v.accounts.map {
+            when {
+                it.id in accountIds -> it.copy(groupId = g.id)
+                it.groupId == g.id -> it.copy(groupId = null)
+                else -> it
+            }
+        }
+        v.copy(groups = groups, accounts = accounts) to Unit
+    }
+
+    suspend fun deleteGroup(id: String) = mutate { v ->
+        v.copy(
+            groups = v.groups.filterNot { it.id == id },
+            accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null) else it },
+        ) to Unit
+    }
+
+    suspend fun setGroupExpanded(id: String, expanded: Boolean) = mutate { v ->
+        v.copy(groups = v.groups.map { if (it.id == id) it.copy(expanded = expanded) else it }) to Unit
+    }
+
+    suspend fun updateSettings(s: VaultSettings) = mutate { v -> v.copy(settings = s) to Unit }
+
+    suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->
+        var accounts = v.accounts
+        var skipped = 0
+        for (p in list) {
+            if (accounts.any { it.matches(p) }) skipped++ else accounts = accounts + newAccount(p)
+        }
+        v.copy(accounts = accounts) to ImportResult(accounts.size - v.accounts.size, skipped)
+    }
+
+    private fun Account.matches(p: ParsedAccount) =
+        issuer == p.issuer && label == p.label && Base32.decode(secretBase32).contentEquals(p.params.secret)
+
+    @OptIn(ExperimentalUuidApi::class)
+    private fun newAccount(p: ParsedAccount) = Account(
+        id = Uuid.random().toString(),
+        issuer = p.issuer,
+        label = p.label,
+        secretBase32 = Base32.encode(p.params.secret),
+        algorithm = p.params.algorithm,
+        digits = p.params.digits,
+        periodSeconds = p.params.periodSeconds,
+        createdAt = clock(),
+    )
+}
