@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
@@ -83,7 +84,7 @@ fun Viewfinder(state: ViewfinderState, hint: String, modifier: Modifier = Modifi
                 hint,
                 Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = centerY + FRAME / 2 + KlefkiSpacing.s5)
+                    .offset(y = viewfinderHintTop(maxHeight))
                     .widthIn(max = 326.dp)
                     .background(KlefkiColors.ground.copy(alpha = 0.8f), RoundedCornerShape(KlefkiShapes.control))
                     .padding(horizontal = KlefkiSpacing.s3, vertical = KlefkiSpacing.s2),
@@ -94,6 +95,9 @@ fun Viewfinder(state: ViewfinderState, hint: String, modifier: Modifier = Modifi
 }
 
 private const val CENTER_Y = 328f / 796f
+
+/** Onde começa o aviso sob o recorte de 256dp numa tela de altura [height]; a dica e o aviso de QR inválido partem daqui. */
+internal fun viewfinderHintTop(height: Dp): Dp = height * CENTER_Y + FRAME / 2 + KlefkiSpacing.s5
 
 private fun DrawScope.drawMarks(frame: Rect, radius: Float, color: Color) {
     val stroke = MARK_STROKE.toPx()
