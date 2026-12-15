@@ -73,7 +73,7 @@ fun Banner(
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.width(if (dismissible) KlefkiSpacing.s1 else gap))
             ButtonImpl(
-                actionLabel, onAction, Modifier, ButtonTone.Ghost, ButtonState.Rest, ButtonWidth.Hug, null, ghostInk = true,
+                actionLabel, onAction, Modifier, ButtonTone.Ghost, ButtonState.Rest, ButtonWidth.Hug, null, ghostInk = true, compact = dismissible,
             )
         }
         if (dismissible) {

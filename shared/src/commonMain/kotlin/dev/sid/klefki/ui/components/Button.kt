@@ -59,7 +59,8 @@ fun Button(
     icon: IconName? = null,
 ) = ButtonImpl(label, onClick, modifier, tone, state, width, icon, ghostInk = false)
 
-// ghostInk: o Banner pinta o texto da ação em tinta, não em ink-dim.
+// ghostInk: o Banner pinta o texto da ação em tinta, não em ink-dim. compact: com o x do Banner ao lado a ação
+// perde folga (8dp de cada lado, sem largura mínima), como no Doop.
 @Composable
 internal fun ButtonImpl(
     label: String,
@@ -70,6 +71,7 @@ internal fun ButtonImpl(
     width: ButtonWidth,
     icon: IconName?,
     ghostInk: Boolean,
+    compact: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -80,7 +82,7 @@ internal fun ButtonImpl(
         modifier
             .then(if (width == ButtonWidth.Full) Modifier.fillMaxWidth() else Modifier)
             .height(KlefkiSpacing.touch)
-            .defaultMinSize(minWidth = KlefkiSpacing.touch)
+            .defaultMinSize(minWidth = if (compact) 0.dp else KlefkiSpacing.touch)
             .background(colors.background, shape)
             .border(1.dp, colors.border, shape)
             .clickable(
@@ -90,7 +92,7 @@ internal fun ButtonImpl(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = if (tone == ButtonTone.Ghost) KlefkiSpacing.s4 else KlefkiSpacing.s5),
+            .padding(horizontal = if (compact) KlefkiSpacing.s2 else if (tone == ButtonTone.Ghost) KlefkiSpacing.s4 else KlefkiSpacing.s5),
         horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
