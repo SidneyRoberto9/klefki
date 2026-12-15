@@ -20,4 +20,6 @@ class AndroidPlatform(activity: FragmentActivity) : Platform {
         Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: Build.MODEL
     override val isAndroid13OrNewer: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    override val appVersion: String =
+        activity.packageManager.getPackageInfo(activity.packageName, 0).versionName.orEmpty()
 }

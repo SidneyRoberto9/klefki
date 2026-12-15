@@ -15,6 +15,7 @@ interface Platform {
     val screenSecurity: ScreenSecurity
     val deviceName: String
     val isAndroid13OrNewer: Boolean
+    val appVersion: String
 }
 
 interface Biometric {
