@@ -65,6 +65,8 @@ class OtpAuthUriTest {
             ParsedAccount("My Bank", "Jo Silva+x@a.com", TotpParams(secret, HashAlgorithm.SHA512, 8, 60)),
             ParsedAccount("A:B", "çã/é", TotpParams(secret)),
             ParsedAccount("X", "a:b", TotpParams(secret)),
+            ParsedAccount("", "a:b", TotpParams(secret)),
+            ParsedAccount("A:B", "c:d", TotpParams(secret)),
             ParsedAccount("", "solo", TotpParams(secret)),
         ).forEach {
             val uri = OtpAuthUri.format(it)
