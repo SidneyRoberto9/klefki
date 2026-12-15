@@ -35,7 +35,7 @@ fun BottomSheet(
     val enter by rememberEnter(250)
     val outer = RoundedCornerShape(topStart = KlefkiShapes.card, topEnd = KlefkiShapes.card)
     val inner = RoundedCornerShape(topStart = KlefkiShapes.card - 1.dp, topEnd = KlefkiShapes.card - 1.dp)
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize().modalRoot()) {
         Scrim(onDismiss)
         // Fio de 1dp só em cima e nas laterais (sem linha na borda de baixo da tela): fundo line + miolo surface.
         Column(
@@ -44,6 +44,7 @@ fun BottomSheet(
                 .fillMaxWidth()
                 .graphicsLayer { translationY = size.height * (1f - enter) }
                 .background(KlefkiColors.line, outer)
+                .modalPanel(title)
                 .absorbTouches()
                 .padding(start = 1.dp, end = 1.dp, top = 1.dp)
                 .background(KlefkiColors.surface, inner)
