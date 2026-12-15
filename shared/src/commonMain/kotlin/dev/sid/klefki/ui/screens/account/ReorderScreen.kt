@@ -191,7 +191,7 @@ fun ReorderScreen(app: AppState) {
         order.forEach { id ->
             val block = blockOf[id] ?: return@forEach
             if (block != previous) {
-                val title = if (block == LOOSE) "Sem grupo" else vault.groups.first { it.id == block }.name
+                val title = if (block == LOOSE) "sem grupo" else vault.groups.first { it.id == block }.name
                 if (block != LOOSE || blocks.size > 1) add(ReorderEntry.Header(block, title))
                 previous = block
             }
