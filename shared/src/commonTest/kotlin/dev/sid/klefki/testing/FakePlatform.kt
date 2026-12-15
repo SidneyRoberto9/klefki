@@ -154,8 +154,17 @@ class FakeFiles : Files {
     /** Quando não nulo, o seletor fica aberto até este ser completado (a tela do sistema na frente do app). */
     var gate: CompletableDeferred<Unit>? = null
 
+    /** Completa quando uma chamada chega ao [gate]: o teste sabe que o seletor está "aberto". */
+    val waiting = CompletableDeferred<Unit>()
+
+    private suspend fun passGate() {
+        val g = gate ?: return
+        waiting.complete(Unit)
+        g.await()
+    }
+
     override suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean {
-        gate?.await()
+        passGate()
         saveError?.let { throw it }
         if (!saveResult) return false
         saved += Triple(suggestedName, mime, bytes)
@@ -163,7 +172,7 @@ class FakeFiles : Files {
     }
 
     override suspend fun open(mimes: List<String>): PickedFile? {
-        gate?.await()
+        passGate()
         return toOpen
     }
 }

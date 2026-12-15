@@ -25,6 +25,7 @@ import dev.sid.klefki.ui.screens.account.ShowSecretScreen
 import dev.sid.klefki.ui.screens.add.AddChoiceSheet
 import dev.sid.klefki.ui.screens.add.EnterKeyScreen
 import dev.sid.klefki.ui.screens.add.ScanQrScreen
+import dev.sid.klefki.ui.screens.backup.ExportScreen
 import dev.sid.klefki.ui.screens.codes.CodesScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
@@ -98,6 +99,7 @@ internal fun AppRoutes(app: AppState) {
             Route.Reorder -> ReorderScreen(app)
             Route.Settings -> SettingsScreen(app)
             Route.ClockSync -> ClockSyncScreen(app)
+            Route.ExportBackup -> ExportScreen(app)
             else -> Placeholder(route)
         }
     }
