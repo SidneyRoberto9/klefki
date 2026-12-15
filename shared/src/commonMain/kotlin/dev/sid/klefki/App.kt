@@ -6,27 +6,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.codes.CodesScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
+import dev.sid.klefki.ui.screens.lock.LockScreen
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.KlefkiType
 import dev.sid.klefki.ui.theme.LocalReduceMotion
+import dev.sid.klefki.ui.theme.rememberEnter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
@@ -52,24 +52,23 @@ fun App(
                 val millis = { Clock.System.now().toEpochMilliseconds() }
                 AppState(platform, { millis() / 1_000 }, scope, windowFocused, visible, millis)
             }
-            var loaded by remember { mutableStateOf(false) }
-            LaunchedEffect(app) {
-                app.repo.load()
-                loaded = true
-            }
             val stack by app.stack.collectAsState()
             BackHandler(enabled = stack.size > 1) { app.pop() }
             Box(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
-                if (loaded) {
-                    when (val route = stack.last()) {
-                        // Um só ponto de composição para a lista (a rolagem sobrevive); as folhas entram depois dela.
-                        Route.Codes, is Route.GroupActions -> Box(Modifier.fillMaxSize()) {
+                when (val route = stack.last()) {
+                    Route.Lock -> LockScreen(app)
+                    // Um só ponto de composição para a lista (a rolagem sobrevive); as folhas entram depois dela.
+                    Route.Codes, is Route.GroupActions -> {
+                        // Depois de desbloquear a lista entra em fade de 200 ms (frame 2.2); voltando de outra tela, não.
+                        val fade = remember { app.consumeUnlockFade() }
+                        val enter = if (fade) rememberEnter(200).value else 1f
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter }) {
                             CodesScreen(app.codes, app)
                             if (route is Route.GroupActions) GroupActionsSheet(route.id, app)
                         }
-                        is Route.CreateGroup -> CreateGroupScreen(app, route.editId)
-                        else -> Placeholder(route)
                     }
+                    is Route.CreateGroup -> CreateGroupScreen(app, route.editId)
+                    else -> Placeholder(route)
                 }
             }
         }

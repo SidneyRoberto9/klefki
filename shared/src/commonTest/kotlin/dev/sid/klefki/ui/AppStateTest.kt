@@ -9,8 +9,13 @@ import kotlin.test.assertTrue
 
 class AppStateTest {
     @Test
+    fun startsLocked() {
+        assertEquals(Route.Lock, AppState(FakePlatform(), { 0L }, TestScope()).route.value)
+    }
+
+    @Test
     fun navigationIsAStackAndPopFailsAtTheRoot() {
-        val app = AppState(FakePlatform(), { 0L }, TestScope())
+        val app = AppState(FakePlatform(), { 0L }, TestScope(), start = Route.Codes)
         assertEquals(Route.Codes, app.route.value)
         assertFalse(app.pop())
 
@@ -26,7 +31,7 @@ class AppStateTest {
 
     @Test
     fun pushingTheRouteAlreadyOnTopIsIgnored() {
-        val app = AppState(FakePlatform(), { 0L }, TestScope())
+        val app = AppState(FakePlatform(), { 0L }, TestScope(), start = Route.Codes)
         app.push(Route.Settings)
         app.push(Route.Settings)
         assertEquals(2, app.stack.value.size)

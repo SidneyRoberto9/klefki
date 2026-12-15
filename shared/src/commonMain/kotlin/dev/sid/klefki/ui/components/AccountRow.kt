@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -48,6 +50,7 @@ internal fun accountRowTexts(account: Account, inSingleServiceGroup: Boolean): P
 }
 
 // A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp fixos em todos os estados.
+// invalid (frame 1.4, "Segredo inválido"): sem código, copiar nem trilho; o toque (onCopy) passa a editar a conta.
 // O código é medido primeiro e tem largura fixa; título e subtítulo dividem o que sobra e cortam
 // (emissor no fim, e-mail no meio), então nada passa por cima do código.
 @Composable
@@ -60,13 +63,14 @@ fun AccountRow(
     onCopy: () -> Unit,
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
+    invalid: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val reduceMotion = LocalReduceMotion.current
     val background by animateColorAsState(
         when {
-            copied -> KlefkiColors.accentSoft
+            copied && !invalid -> KlefkiColors.accentSoft
             pressed -> KlefkiColors.surface
             else -> KlefkiColors.ground
         },
@@ -83,12 +87,12 @@ fun AccountRow(
                 interactionSource = source,
                 indication = null,
                 role = Role.Button,
-                onClickLabel = "Copiar código",
+                onClickLabel = if (invalid) "Editar conta" else "Copiar código",
                 onLongClickLabel = "Abrir menu da conta",
                 onClick = onCopy,
                 onLongClick = onMenu,
             )
-            .semantics { if (copied) stateDescription = "Código copiado" }
+            .semantics { if (copied && !invalid) stateDescription = "Código copiado" }
             .padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s3),
     ) {
         Row(
@@ -113,16 +117,42 @@ fun AccountRow(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
-                CodeDigits(code, if (copied) CodeState.Copied else CodeState.Visible, long = account.digits > 6)
-                KIcon(
-                    if (copied) IconName.Check else IconName.Copy,
-                    size = 20.dp,
-                    tint = if (copied) KlefkiColors.accent else KlefkiColors.inkFaint,
-                )
+            if (invalid) {
+                InvalidSecret()
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
+                    CodeDigits(code, if (copied) CodeState.Copied else CodeState.Visible, long = account.digits > 6)
+                    KIcon(
+                        if (copied) IconName.Check else IconName.Copy,
+                        size = 20.dp,
+                        tint = if (copied) KlefkiColors.accent else KlefkiColors.inkFaint,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(KlefkiSpacing.s2))
-        PeriodTimer(secondsLeft, account.periodSeconds, Modifier.padding(start = 52.dp))
+        if (invalid) {
+            BasicText(
+                "Toque para editar a conta",
+                Modifier.height(16.dp).padding(start = 52.dp),
+                style = KlefkiType.xs.copy(color = KlefkiColors.inkDim),
+                maxLines = 1,
+            )
+        } else {
+            PeriodTimer(secondsLeft, account.periodSeconds, Modifier.padding(start = 52.dp))
+        }
+    }
+}
+
+// Triângulo e texto em danger; o texto cabe em 9 caracteres de largura e quebra em "Segredo / inválido".
+@Composable
+private fun InvalidSecret() {
+    Row(horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
+        KIcon(IconName.AlertTriangle, size = 20.dp, tint = KlefkiColors.danger)
+        BasicText(
+            "Segredo inválido",
+            Modifier.widthIn(max = 72.dp),
+            style = KlefkiType.sm.copy(color = KlefkiColors.danger, fontWeight = FontWeight.SemiBold, lineHeight = 1.2.em),
+        )
     }
 }

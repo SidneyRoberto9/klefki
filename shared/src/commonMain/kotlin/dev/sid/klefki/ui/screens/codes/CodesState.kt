@@ -141,6 +141,13 @@ class CodesState(
         query.value = ""
     }
 
+    /** Bloqueio: esquece o que estava na tela (busca, linha copiada). A limpeza pendente da área de transferência continua. */
+    fun reset() {
+        closeSearch()
+        copyJob?.cancel()
+        copiedId.value = null
+    }
+
     fun copy(id: String) {
         val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
         val now = clock()

@@ -21,7 +21,11 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.TotpParams
@@ -65,7 +69,7 @@ private class Fixture(accounts: List<Pair<String, String>>, now: Long, android13
     var now = now
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform(isAndroid13OrNewer = android13)
-    val app = AppState(platform, { this.now }, scope)
+    val app = AppState(platform, { this.now }, scope, start = Route.Codes)
 
     init {
         runBlocking {
@@ -202,5 +206,28 @@ class CodesScreenTest {
         waitForIdle()
         onNodeWithText("Código copiado").assertExists()
         f.scope.cancel()
+    }
+
+    @Test
+    fun accountWithAnInvalidSecretShowsItsRowWithoutCodeAndNeverCopies() = runComposeUiTest {
+        val f = Fixture(SERVICES.take(2), NORMAL)
+        val broken = Account("bad", "DigitalOcean", "sidney@sidroberto.dev", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
+        f.scope.cancel()
+        val platform = FakePlatform()
+        platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken)))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = AppState(platform, { NORMAL }, scope, start = Route.Codes)
+        runBlocking { app.repo.load() }
+        setContent { Phone { CodesScreen(app.codes, app) } }
+
+        onNodeWithText("DigitalOcean").assertExists()
+        onNodeWithText("Segredo inválido").assertExists()
+        onNodeWithText("Toque para editar a conta").assertExists()
+        capture("codes-1-4-invalid")
+
+        onNodeWithTag("account-row").performClick()
+        assertEquals(emptyList(), platform.clipboard.copied)
+        assertEquals(Route.EditAccount("bad"), app.route.value)
+        scope.cancel()
     }
 }

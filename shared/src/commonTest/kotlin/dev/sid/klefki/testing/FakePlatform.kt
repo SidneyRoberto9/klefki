@@ -11,12 +11,16 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
 import dev.sid.klefki.vault.SecureStore
+import kotlinx.coroutines.awaitCancellation
 
 // Duplo de teste reutilizável da Platform: tudo em memória, com o que cada teste precisa observar exposto.
 class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
+    var writes = 0
+
     override suspend fun read() = bytes
 
     override suspend fun write(bytes: ByteArray) {
+        writes++
         this.bytes = bytes
     }
 }
@@ -36,8 +40,16 @@ class FakeClipboard : Clipboard {
 
 class FakeBiometric(var result: AuthResult = AuthResult.Success) : Biometric {
     var settingsOpened = 0
+    val prompts = mutableListOf<Pair<String, String>>()
 
-    override suspend fun authenticate(title: String, subtitle: String) = result
+    /** true = o prompt fica aberto até ser cancelado (a folha do sistema na tela). */
+    var hold = false
+
+    override suspend fun authenticate(title: String, subtitle: String): AuthResult {
+        prompts += title to subtitle
+        if (hold) awaitCancellation()
+        return result
+    }
 
     override fun openSecuritySettings() {
         settingsOpened++

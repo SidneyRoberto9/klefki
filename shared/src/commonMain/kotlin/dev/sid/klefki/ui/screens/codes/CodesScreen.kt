@@ -110,8 +110,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
         }
     }
 
-    // Segredo inválido ainda não tem linha própria (Task 7): a conta some da lista em vez de derrubá-la.
-    val rows = items.filterNot { it is CodesItem.Row && it.code == null }
+    val rows = items
     val firstRun = count == 0
     val noResults = !firstRun && rows.isEmpty() && query.isNotBlank()
     val layout = remember(rows) { groupLayout(rows) }
@@ -202,8 +201,10 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                         secondsLeft = item.secondsLeft,
                                         copied = item.copied,
                                         inSingleServiceGroup = item.inSingleServiceGroup,
-                                        onCopy = { state.copy(item.account.id) },
+                                        // Segredo inválido não gera código: o toque abre a edição em vez de copiar.
+                                        onCopy = { if (item.code == null) app.push(Route.EditAccount(item.account.id)) else state.copy(item.account.id) },
                                         onMenu = { app.push(Route.AccountActions(item.account.id)) },
+                                        invalid = item.code == null,
                                     )
                                 }
                             }

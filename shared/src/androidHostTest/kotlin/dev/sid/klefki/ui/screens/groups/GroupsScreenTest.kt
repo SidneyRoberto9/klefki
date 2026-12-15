@@ -63,7 +63,7 @@ private val LOOSE = listOf(Acc("Bitwarden", "sid@proton.me"), Acc("Proton", "sid
 private class Fixture(vararg lists: List<Acc>) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform()
-    val app = AppState(platform, { 12L }, scope)
+    val app = AppState(platform, { 12L }, scope, start = Route.Codes)
 
     init {
         runBlocking {
