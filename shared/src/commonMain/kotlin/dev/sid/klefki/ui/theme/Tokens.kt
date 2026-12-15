@@ -19,6 +19,8 @@ object KlefkiColors {
     val ok = Color(0xFF5FC98A)
     val warn = Color(0xFFE6D05C)
     val danger = Color(0xFFEE6A5F)
+    val scrim = Color(0xBF0A0A0C)
+    val camera = Color(0xFF000000)
 }
 
 object KlefkiShapes {
