@@ -1,0 +1,84 @@
+package dev.sid.klefki.otpauth
+
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
+
+sealed class OtpAuthError(message: String) : Exception(message) {
+    data object NotOtpAuth : OtpAuthError("Não foi possível ler o QR.")
+    data object Hotp : OtpAuthError("Não foi possível usar contas HOTP.")
+    data object MissingSecret : OtpAuthError("Não foi possível encontrar a chave secreta.")
+    data object BadSecret : OtpAuthError("Não foi possível ler a chave secreta.")
+    data class BadParameter(val name: String) : OtpAuthError("Não foi possível usar o parâmetro $name.")
+}
+
+data class ParsedAccount(val issuer: String, val label: String, val params: TotpParams)
+
+object OtpAuthUri {
+    private const val PREFIX = "otpauth://"
+    private const val HEX = "0123456789ABCDEF"
+
+    fun parse(uri: String): Result<ParsedAccount> = runCatching {
+        if (!uri.startsWith(PREFIX, ignoreCase = true)) throw OtpAuthError.NotOtpAuth
+        val rest = uri.substring(PREFIX.length).substringBefore('#')
+        val type = rest.substringBefore('/').lowercase()
+        if (type == "hotp") throw OtpAuthError.Hotp
+        if (type != "totp") throw OtpAuthError.NotOtpAuth
+
+        val path = rest.substringAfter('/', "").substringBefore('?')
+        val query = rest.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
+            decode(it.substringBefore('='), false) to decode(it.substringAfter('=', ""), false)
+        }
+
+        val secretText = query["secret"]?.replace(" ", "")?.takeIf { it.isNotEmpty() } ?: throw OtpAuthError.MissingSecret
+        val secret = try {
+            Base32.decode(secretText.uppercase().trimEnd('='))
+        } catch (e: IllegalArgumentException) {
+            throw OtpAuthError.BadSecret
+        }
+
+        val algorithm = query["algorithm"]?.let { v ->
+            HashAlgorithm.entries.firstOrNull { it.name == v.uppercase() } ?: throw OtpAuthError.BadParameter("algorithm")
+        } ?: HashAlgorithm.SHA1
+        val digits = query["digits"]?.let { v -> v.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: throw OtpAuthError.BadParameter("digits") } ?: 6
+        val period = query["period"]?.let { v -> v.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: throw OtpAuthError.BadParameter("period") } ?: 30
+
+        val hasPrefix = ':' in path
+        val prefix = if (hasPrefix) decode(path.substringBefore(':'), true).trim() else ""
+        val label = decode(path.substringAfter(':'), true).trim()
+        val issuer = query["issuer"]?.takeIf { it.isNotBlank() } ?: prefix
+
+        ParsedAccount(issuer, label, TotpParams(secret, algorithm, digits, period))
+    }.recoverCatching { if (it is OtpAuthError) throw it else throw OtpAuthError.NotOtpAuth }
+
+    fun format(account: ParsedAccount): String {
+        val p = account.params
+        val path = if (account.issuer.isEmpty()) encode(account.label) else "${encode(account.issuer)}:${encode(account.label)}"
+        val issuerParam = if (account.issuer.isEmpty()) "" else "&issuer=${encode(account.issuer)}"
+        return "otpauth://totp/$path?secret=${Base32.encode(p.secret)}$issuerParam" +
+            "&algorithm=${p.algorithm.name}&digits=${p.digits}&period=${p.periodSeconds}"
+    }
+
+    private fun decode(s: String, plusIsSpace: Boolean): String {
+        val out = ArrayList<Byte>(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            val hex = if (c == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
+            when {
+                hex != null -> { out.add(hex.toByte()); i += 3 }
+                c == '+' && plusIsSpace -> { out.add(' '.code.toByte()); i++ }
+                else -> { out.addAll(c.toString().encodeToByteArray().toList()); i++ }
+            }
+        }
+        return out.toByteArray().decodeToString()
+    }
+
+    private fun encode(s: String): String = buildString {
+        for (b in s.encodeToByteArray()) {
+            val c = (b.toInt() and 0xFF).toChar()
+            if (c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "-._~") append(c)
+            else append('%').append(HEX[(b.toInt() shr 4) and 0xF]).append(HEX[b.toInt() and 0xF])
+        }
+    }
+}
