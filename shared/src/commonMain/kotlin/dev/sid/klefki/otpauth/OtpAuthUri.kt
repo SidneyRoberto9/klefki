@@ -27,26 +27,27 @@ object OtpAuthUri {
 
         val path = rest.substringAfter('/', "").substringBefore('?')
         val query = rest.substringAfter('?', "").split('&').filter { it.isNotEmpty() }.associate {
-            decode(it.substringBefore('='), false) to decode(it.substringAfter('=', ""), false)
+            decode(it.substringBefore('='), false) to it.substringAfter('=', "")
         }
 
-        val secretText = query["secret"]?.replace(" ", "")?.takeIf { it.isNotEmpty() } ?: throw OtpAuthError.MissingSecret
+        val secretText = query["secret"]?.let { decode(it, false) }?.replace(" ", "")?.takeIf { it.isNotEmpty() } ?: throw OtpAuthError.MissingSecret
         val secret = try {
             Base32.decode(secretText.uppercase().trimEnd('='))
         } catch (e: IllegalArgumentException) {
             throw OtpAuthError.BadSecret
         }
+        if (secret.isEmpty()) throw OtpAuthError.BadSecret
 
-        val algorithm = query["algorithm"]?.let { v ->
+        val algorithm = query["algorithm"]?.let { decode(it, false) }?.let { v ->
             HashAlgorithm.entries.firstOrNull { it.name == v.uppercase() } ?: throw OtpAuthError.BadParameter("algorithm")
         } ?: HashAlgorithm.SHA1
-        val digits = query["digits"]?.let { v -> v.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: throw OtpAuthError.BadParameter("digits") } ?: 6
-        val period = query["period"]?.let { v -> v.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: throw OtpAuthError.BadParameter("period") } ?: 30
+        val digits = query["digits"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: throw OtpAuthError.BadParameter("digits") } ?: 6
+        val period = query["period"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: throw OtpAuthError.BadParameter("period") } ?: 30
 
-        val hasPrefix = ':' in path
-        val prefix = if (hasPrefix) decode(path.substringBefore(':'), true).trim() else ""
-        val label = decode(path.substringAfter(':'), true).trim()
-        val issuer = query["issuer"]?.takeIf { it.isNotBlank() } ?: prefix
+        val sep = Regex(":|%3A", RegexOption.IGNORE_CASE).find(path)
+        val prefix = sep?.let { decode(path.substring(0, it.range.first), true).trim() } ?: ""
+        val label = decode(sep?.let { path.substring(it.range.last + 1) } ?: path, true).trim()
+        val issuer = query["issuer"]?.let { decode(it, true) }?.takeIf { it.isNotBlank() } ?: prefix
 
         ParsedAccount(issuer, label, TotpParams(secret, algorithm, digits, period))
     }.recoverCatching { if (it is OtpAuthError) throw it else throw OtpAuthError.NotOtpAuth }
@@ -59,18 +60,28 @@ object OtpAuthUri {
             "&algorithm=${p.algorithm.name}&digits=${p.digits}&period=${p.periodSeconds}"
     }
 
+    private fun isHex(c: Char) = c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
+
     private fun decode(s: String, plusIsSpace: Boolean): String {
         val out = ArrayList<Byte>(s.length)
+        val run = StringBuilder()
+        fun flush() {
+            out.addAll(run.toString().encodeToByteArray().toList())
+            run.clear()
+        }
         var i = 0
         while (i < s.length) {
             val c = s[i]
-            val hex = if (c == '%' && i + 2 < s.length) s.substring(i + 1, i + 3).toIntOrNull(16) else null
-            when {
-                hex != null -> { out.add(hex.toByte()); i += 3 }
-                c == '+' && plusIsSpace -> { out.add(' '.code.toByte()); i++ }
-                else -> { out.addAll(c.toString().encodeToByteArray().toList()); i++ }
+            if (c == '%' && i + 2 < s.length && isHex(s[i + 1]) && isHex(s[i + 2])) {
+                flush()
+                out.add(s.substring(i + 1, i + 3).toInt(16).toByte())
+                i += 3
+            } else {
+                run.append(if (c == '+' && plusIsSpace) ' ' else c)
+                i++
             }
         }
+        flush()
         return out.toByteArray().decodeToString()
     }
 

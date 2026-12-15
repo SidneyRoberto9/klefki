@@ -63,12 +63,42 @@ class OtpAuthUriTest {
         listOf(
             ParsedAccount("GitHub", "sid", TotpParams(secret)),
             ParsedAccount("My Bank", "Jo Silva+x@a.com", TotpParams(secret, HashAlgorithm.SHA512, 8, 60)),
-            ParsedAccount("A:B", "çã/é", TotpParams(secret)),
+            ParsedAccount("AB", "çã/é", TotpParams(secret)),
             ParsedAccount("", "solo", TotpParams(secret)),
         ).forEach {
             val uri = OtpAuthUri.format(it)
             assertTrue('+' !in uri.substringBefore('?'), uri)
             assertEquals(it, ok(uri), uri)
         }
+    }
+
+    @Test
+    fun emptyDecodedSecretIsBad() {
+        assertIs<OtpAuthError.BadSecret>(err("otpauth://totp/x?secret===="))
+        assertIs<OtpAuthError.BadSecret>(err("otpauth://totp/x?secret=A"))
+    }
+
+    @Test
+    fun encodedColonSeparator() {
+        val a = ok("otpauth://totp/GitHub%3asid?secret=$s")
+        assertEquals("GitHub", a.issuer)
+        assertEquals("sid", a.label)
+    }
+
+    @Test
+    fun plusIsSpaceInIssuerParam() {
+        assertEquals("My Bank", ok("otpauth://totp/x?secret=$s&issuer=My+Bank").issuer)
+    }
+
+    @Test
+    fun rawNonBmpSurvives() {
+        val a = ok("otpauth://totp/\uD83D\uDE00:\uD83D\uDE01?secret=$s")
+        assertEquals("\uD83D\uDE00", a.issuer)
+        assertEquals("\uD83D\uDE01", a.label)
+    }
+
+    @Test
+    fun signedPercentSequencesStayLiteral() {
+        assertEquals("a%-1b", ok("otpauth://totp/a%-1b?secret=$s").label)
     }
 }
