@@ -56,8 +56,9 @@ fun App(
     windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
     visible: StateFlow<Boolean> = MutableStateFlow(true),
     reduceMotion: Boolean = false,
-    // Relógio do "bloquear após"; a casca da plataforma passa um que conta o aparelho em suspensão (no Android, elapsedRealtime).
-    timeSource: TimeSource = TimeSource.Monotonic,
+    // Relógio do "bloquear após"; sem padrão de propósito: cada casca de plataforma escolhe o que conta o aparelho em suspensão
+    // (no Android, elapsedRealtime). Monotonic deixaria o prazo parado com o aparelho dormindo.
+    timeSource: TimeSource,
 ) {
     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
         KlefkiTheme {

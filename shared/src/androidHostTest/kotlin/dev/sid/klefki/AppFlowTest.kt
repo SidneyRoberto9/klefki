@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.time.TimeSource
 import kotlin.test.assertTrue
 
 // O app inteiro, pela casca de verdade (App), só com a Platform trocada: o que as telas fazem uma a uma, aqui encadeado.
@@ -31,7 +32,7 @@ class AppFlowTest {
     @Test
     fun unlockAddCopyEditExportDeleteAndImportItBack() = runComposeUiTest {
         val platform = FakePlatform()
-        setContent { App(platform, reduceMotion = true) }
+        setContent { App(platform, reduceMotion = true, timeSource = TimeSource.Monotonic) }
 
         // Abrir -> desbloquear (biometria falsa) -> lista vazia.
         waitForText("Nenhuma conta ainda")

@@ -52,6 +52,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.time.TimeSource
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -591,7 +592,7 @@ class AddScreensTest {
     @Test
     fun theWholeFlowFromAnEmptyListToTheAddedNotice() = runComposeUiTest {
         val platform = FakePlatform()
-        setContent { Phone { App(platform, reduceMotion = true) } }
+        setContent { Phone { App(platform, reduceMotion = true, timeSource = TimeSource.Monotonic) } }
         waitForIdle()
         onNodeWithText("Nenhuma conta ainda").assertExists()
         onNodeWithText("Adicionar conta").performClick()
