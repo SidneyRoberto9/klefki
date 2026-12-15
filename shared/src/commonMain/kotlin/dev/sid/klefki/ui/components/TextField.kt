@@ -22,6 +22,10 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +115,9 @@ fun TextField(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    // O cursor nasce no fim do texto que já veio preenchido (renomear): com String o Compose o põe no começo.
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
     val disabled = state == TextFieldState.Disabled
     val error = state == TextFieldState.Error
     val shape = RoundedCornerShape(KlefkiShapes.control)
@@ -169,11 +176,11 @@ fun TextField(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicTextField(
-                value = value,
-                onValueChange = if (variant == TextFieldVariant.Secret) {
-                    { onValueChange(it.replace("\n", "")) }
-                } else {
-                    onValueChange
+                value = field,
+                onValueChange = {
+                    field = it
+                    val text = if (variant == TextFieldVariant.Secret) it.text.replace("\n", "") else it.text
+                    if (text != value) onValueChange(text)
                 },
                 modifier = Modifier
                     .weight(1f)
