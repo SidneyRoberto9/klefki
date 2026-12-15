@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -27,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -82,7 +81,7 @@ fun Dialog(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    actions: @Composable RowScope.() -> Unit,
+    actions: @Composable () -> Unit,
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val enter by rememberEnter(180)
@@ -108,14 +107,41 @@ fun Dialog(
         ) {
             BasicText(title, style = KlefkiType.lg.copy(color = KlefkiColors.ink))
             Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3), content = body)
-            // Os 8dp que o botão ghost tem de folga ficam do lado de fora do corpo (offset); sem a largura livre
-            // o último botão seria espremido por esses 8dp e cortaria o rótulo.
-            Row(
-                Modifier.fillMaxWidth().wrapContentWidth(Alignment.End, unbounded = true).offset(x = KlefkiSpacing.s2),
-                horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
+            DialogActions(Modifier.fillMaxWidth().offset(x = KlefkiSpacing.s2), actions)
+        }
+    }
+}
+
+// Ações à direita, cancelar primeiro. Ficam em uma linha enquanto a soma (com 8dp entre elas) passar a largura do
+// corpo em até 16dp: 8dp à direita (o offset de quem chama, que compensa a folga do botão ghost) e 8dp à esquerda
+// (o primeiro botão é o ghost, cujo rótulo tem 16dp de folga interna e continua dentro do corpo). Não cabendo,
+// empilham, alinhadas à direita, na ordem de cima para baixo.
+@Composable
+private fun DialogActions(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier) { measurables, constraints ->
+        val gap = KlefkiSpacing.s2.roundToPx()
+        val placeables = measurables.map { it.measure(Constraints(maxWidth = constraints.maxWidth + 2 * gap)) }
+        val oneLine = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0) <= constraints.maxWidth + 2 * gap
+        val height = when {
+            placeables.isEmpty() -> 0
+            oneLine -> placeables.maxOf { it.height }
+            else -> placeables.sumOf { it.height } + gap * (placeables.size - 1)
+        }
+        layout(constraints.maxWidth, height) {
+            if (oneLine) {
+                var x = constraints.maxWidth
+                for (p in placeables.asReversed()) {
+                    x -= p.width
+                    p.placeRelative(x, (height - p.height) / 2)
+                    x -= gap
+                }
+            } else {
+                var y = 0
+                for (p in placeables) {
+                    p.placeRelative(constraints.maxWidth - p.width, y)
+                    y += p.height + gap
+                }
+            }
         }
     }
 }
