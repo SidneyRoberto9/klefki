@@ -1,11 +1,14 @@
 package dev.sid.klefki.ui.screens.codes
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.params
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.ui.screens.groups.GroupSuggestion
+import dev.sid.klefki.ui.screens.groups.groupSuggestion
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -21,13 +24,28 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-// A Task 6 acrescenta cabeçalhos de grupo aqui.
 sealed interface CodesItem {
     val key: String
 
     /** [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). */
-    data class Row(val account: Account, val code: String?, val secondsLeft: Int, val copied: Boolean) : CodesItem {
+    data class Row(
+        val account: Account,
+        val code: String?,
+        val secondsLeft: Int,
+        val copied: Boolean,
+        val inSingleServiceGroup: Boolean = false,
+        val inGroup: Boolean = false,
+    ) : CodesItem {
         override val key get() = account.id
+    }
+
+    /**
+     * Cabeçalho de grupo: de propósito sem código nem tempo (grupo fechado não pisca quando os códigos
+     * expiram). [matched] != null na busca ("3 de 5"); [singleIssuer] != null = grupo de um serviço só.
+     * Na busca [group] vem aberto, mesmo que esteja fechado no cofre.
+     */
+    data class Header(val group: Group, val count: Int, val matched: Int?, val singleIssuer: String?) : CodesItem {
+        override val key get() = "group:${group.id}"
     }
 }
 
@@ -76,10 +94,31 @@ class CodesState(
         val ids = vault.accounts.mapTo(HashSet()) { it.id }
         cache.keys.retainAll(ids)
         val needle = query.fold()
+        val searching = needle.isNotEmpty()
+        fun row(a: Account, single: Boolean, grouped: Boolean) =
+            CodesItem.Row(a, cachedCode(a, now), secondsLeft(a, now), a.id == copied, single, grouped)
+        val byGroup = vault.accounts.groupBy { it.groupId }
+        val out = ArrayList<CodesItem>()
+        // Grupos primeiro, na ordem do cofre; depois as contas soltas (inclui as de um grupo que não existe mais).
+        for (g in vault.groups) {
+            val members = byGroup[g.id].orEmpty()
+            val shown = if (searching) members.filter { it.matches(needle) } else members
+            if (searching && shown.isEmpty()) continue
+            val single = members.map { it.issuer.fold() }.distinct().size == 1
+            val open = g.expanded || searching
+            out += CodesItem.Header(g.copy(expanded = open), members.size, if (searching) shown.size else null, if (single) members.first().issuer else null)
+            if (open) shown.mapTo(out) { row(it, single, true) }
+        }
+        val groupIds = vault.groups.mapTo(HashSet()) { it.id }
         vault.accounts
-            .filter { needle.isEmpty() || it.matches(needle) }
-            .map { CodesItem.Row(it, cachedCode(it, now), secondsLeft(it, now), it.id == copied) }
+            .filter { it.groupId == null || it.groupId !in groupIds }
+            .filter { !searching || it.matches(needle) }
+            .mapTo(out) { row(it, false, false) }
+        out
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val suggestion: StateFlow<GroupSuggestion?> =
+        repo.vault.map(::groupSuggestion).stateIn(scope, SharingStarted.Eagerly, groupSuggestion(repo.vault.value))
 
     init {
         scope.launch { windowFocused.collect { if (it) clearIfDue() } }

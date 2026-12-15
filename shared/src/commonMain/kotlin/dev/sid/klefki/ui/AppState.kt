@@ -2,6 +2,7 @@ package dev.sid.klefki.ui
 
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.codes.CodesState
+import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,8 @@ class AppState(
     val route: StateFlow<Route> = _stack.map { it.last() }.stateIn(scope + Dispatchers.Unconfined, SharingStarted.Eagerly, start)
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
+
+    val groups = GroupsState(repo)
 
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
     fun push(r: Route) = _stack.update { if (it.last() == r) it else it + r }
