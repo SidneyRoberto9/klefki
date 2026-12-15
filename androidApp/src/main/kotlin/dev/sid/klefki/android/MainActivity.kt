@@ -1,14 +1,15 @@
 package dev.sid.klefki.android
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
-import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.platform.AndroidPlatform
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { App(object : Platform {}) }
+        val platform = AndroidPlatform(this)
+        setContent { App(platform) }
     }
 }

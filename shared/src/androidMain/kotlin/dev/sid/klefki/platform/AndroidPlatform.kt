@@ -1,0 +1,23 @@
+package dev.sid.klefki.platform
+
+import android.os.Build
+import android.provider.Settings
+import androidx.fragment.app.FragmentActivity
+import dev.sid.klefki.vault.AndroidSecureStore
+import dev.sid.klefki.vault.SecureStore
+
+/** Create in `Activity.onCreate`: camera and file services register ActivityResult launchers. */
+class AndroidPlatform(activity: FragmentActivity) : Platform {
+    override val secureStore: SecureStore = AndroidSecureStore(activity.applicationContext)
+    override val biometric: Biometric = AndroidBiometric(activity)
+    override val clipboard: Clipboard = AndroidClipboard(activity.applicationContext)
+    override val camera: CameraAccess = AndroidCamera(activity)
+    override val qrScanner: QrScannerView = AndroidQrScanner(activity)
+    override val networkTime: NetworkTime = AndroidNetworkTime()
+    override val files: Files = AndroidFiles(activity)
+    override val screenSecurity: ScreenSecurity = AndroidScreenSecurity(activity)
+    override val deviceName: String =
+        Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
+            ?: Build.MODEL
+    override val isAndroid13OrNewer: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+}
