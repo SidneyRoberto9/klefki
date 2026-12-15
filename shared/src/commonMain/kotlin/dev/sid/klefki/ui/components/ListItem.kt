@@ -49,6 +49,8 @@ fun ListItem(
     state: ListItemState = ListItemState.Rest,
     emphasis: ListItemEmphasis = ListItemEmphasis.Normal,
     lines: ListItemLines = if (supporting.isNullOrEmpty()) ListItemLines.One else ListItemLines.Two,
+    supportingMaxLines: Int = 2,
+    supportingOverflow: TextOverflow = TextOverflow.Ellipsis,
     icon: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -99,8 +101,8 @@ fun ListItem(
                 BasicText(
                     supporting,
                     style = KlefkiType.sm.copy(color = if (disabled) KlefkiColors.inkFaint else KlefkiColors.inkDim),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = supportingMaxLines,
+                    overflow = supportingOverflow,
                 )
             }
         }
