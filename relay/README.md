@@ -36,13 +36,17 @@ base64url). `slot` is `pair`, `req` or `res`.
 
 | Route | Body | Responses |
 |---|---|---|
-| `PUT /v1/c/{channel}/{slot}` | `{"blob":"<base64url>"}`, ≤ 8 KB | `204`; `400` invalid channel/slot/body; `413` too large; `429`; `503` full |
+| `PUT /v1/c/{channel}/{slot}` | `{"blob":"<base64url>"}`, ≤ 8192 bytes | `204`; `400` invalid channel/slot/body; `413` too large; `429`; `503` full |
 | `GET /v1/c/{channel}/{slot}?wait={0..25}` | — | `200 {"blob":"…"}` as soon as there is a blob; `204` if nothing arrives in `wait` s |
 | `DELETE /v1/c/{channel}/{slot}` | — | `204` |
 | `GET /healthz` | — | `200 ok` |
 
 Behaviour to know:
 
+- The 8192-byte limit applies to the raw request body, so the blob string is at most 8181 base64url characters.
+- Any other method on a valid route returns `400`. Error responses have an empty body.
+- The rate limit is a fixed 60 s window per IP. `429` has no `Retry-After` header: back off and retry later.
+- Clients should DELETE a blob after reading it.
 - A blob is valid for 60 s from the last PUT.
 - A GET does not delete the blob. The consumer calls DELETE when it is done.
 - `wait` is capped at 25 seconds.
