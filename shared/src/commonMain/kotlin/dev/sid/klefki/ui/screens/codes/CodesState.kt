@@ -170,6 +170,12 @@ class CodesState(
         scheduleClear(code, now)
     }
 
+    /** Copia o segredo Base32 da conta (tela "Mostrar segredo"); a área de transferência é limpa como a dos códigos. */
+    fun copySecret(secret: String) {
+        platform.clipboard.copySensitive(secret)
+        scheduleClear(secret, clock())
+    }
+
     // Só limpa com a janela em foco (no Android 10+ fora de foco a leitura da área vem vazia). Se o prazo
     // vence em segundo plano, a limpeza fica pendente e roda quando o foco volta.
     private fun scheduleClear(code: String, now: Long) {
