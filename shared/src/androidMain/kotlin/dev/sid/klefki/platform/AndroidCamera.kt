@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun resolveCameraStatus(granted: Boolean, askedBefore: Boolean, showRationale: Boolean): CameraStatus = when {
     granted -> CameraStatus.Granted
@@ -35,7 +37,7 @@ class AndroidCamera(private val activity: FragmentActivity) : CameraAccess {
         prefs.edit().putBoolean(ASKED, true).apply()
         pending?.complete(Unit)
         val done = CompletableDeferred<Unit>().also { pending = it }
-        launcher.launch(Manifest.permission.CAMERA)
+        withContext(Dispatchers.Main.immediate) { launcher.launch(Manifest.permission.CAMERA) }
         done.await()
         return status()
     }
