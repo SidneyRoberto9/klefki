@@ -1,6 +1,7 @@
 package dev.sid.klefki.platform
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -45,7 +46,11 @@ class AndroidCamera(private val activity: FragmentActivity) : CameraAccess {
     override fun openAppSettings() {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        activity.startActivity(intent)
+        try {
+            activity.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            // No settings app to open; nothing else to do.
+        }
     }
 
     private companion object {
