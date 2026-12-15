@@ -19,6 +19,9 @@ interface Platform {
 
 interface Biometric {
     suspend fun authenticate(title: String, subtitle: String): AuthResult
+
+    /** Opens the system security settings so the user can set a screen lock. */
+    fun openSecuritySettings()
 }
 
 sealed interface AuthResult {
@@ -31,7 +34,10 @@ sealed interface AuthResult {
 interface Clipboard {
     fun copySensitive(text: String)
 
-    /** Clears the clipboard only if its primary clip is still [text]. */
+    /**
+     * Clears the clipboard only if its primary clip is still the one copied by [copySensitive] with [text].
+     * Call it while the window has focus: Android 10+ returns a null clip to unfocused apps, so nothing is cleared.
+     */
     fun clearIfStill(text: String)
 }
 
