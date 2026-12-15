@@ -67,7 +67,7 @@
 **Files:**
 - Create: `shared/src/commonMain/kotlin/dev/sid/klefki/pairing/{RelayClient.kt,DomainMatch.kt,RequestHandler.kt}`
 - Modify: `model/Vault.kt` (`computers: List<Computer> = emptyList()`, `siteChoices: Map<String, String> = emptyMap()`), `backup/BackupFile.kt` (backup **não** leva `computers` nem `siteChoices`: parear de novo é exigido)
-- Test: `shared/src/commonTest/.../pairing/DomainMatchTest.kt`, `.../pairing/RequestHandlerTest.kt` (repasse falso em memória), `shared/src/androidUnitTest/.../pairing/RelayIntegrationTest.kt` (sobe `node relay/server.mjs` com `PORT` livre)
+- Test: `shared/src/commonTest/.../pairing/DomainMatchTest.kt`, `.../pairing/RequestHandlerTest.kt` (repasse falso em memória), `shared/src/androidHostTest/.../pairing/RelayIntegrationTest.kt` (sobe `node relay/server.mjs` com `PORT` livre)
 
 **Interfaces:**
 - Produces:
@@ -87,7 +87,7 @@
 
 **Files:**
 - Create: `shared/src/commonMain/kotlin/dev/sid/klefki/ui/screens/computers/{ComputersScreen.kt,PairScreen.kt,ComputersState.kt}`; Modify: `SettingsScreen.kt` (entrada "Computadores pareados"), `AppState.kt` (rotas `PairedComputers`, `PairComputer`)
-- Test: `shared/src/commonTest/.../computers/ComputersStateTest.kt`, `shared/src/androidUnitTest/.../computers/ComputersScreenTest.kt`
+- Test: `shared/src/commonTest/.../computers/ComputersStateTest.kt`, `shared/src/androidHostTest/.../computers/ComputersScreenTest.kt`
 
 **Interfaces:**
 - Consumes: `RequestHandler.pair`, `QrScannerView`, `CameraAccess`, `PairUri`.
@@ -99,7 +99,7 @@
 
 **Files:**
 - Create: `shared/src/commonMain/kotlin/dev/sid/klefki/ui/screens/request/{RequestSheet.kt,RequestState.kt}`; Modify: `AppState.kt` (depois de `Success` no desbloqueio, chama `RequestHandler.pending()` em paralelo à lista; se houver pedido, abre a folha)
-- Test: `shared/src/commonTest/.../request/RequestStateTest.kt`, `shared/src/androidUnitTest/.../request/RequestSheetTest.kt`
+- Test: `shared/src/commonTest/.../request/RequestStateTest.kt`, `shared/src/androidHostTest/.../request/RequestSheetTest.kt`
 
 **Interfaces:**
 - Consumes: `RequestHandler`, `DomainMatch`, componente `RequestHeader` do Doop (`cmhgbm5v6m`).
@@ -141,7 +141,7 @@
 
 ### Task 9: Verificação do plano
 
-- [ ] **Step 1:** `cd extension && npm test && npm run build`; `cd relay && npm test`; `./gradlew :shared:testDebugUnitTest :androidApp:assembleRelease` → tudo verde.
+- [ ] **Step 1:** `cd extension && npm test && npm run build`; `cd relay && npm test`; `./gradlew :shared:testAndroidHostTest :androidApp:assembleRelease` → tudo verde.
 - [ ] **Step 2:** Revisor novo (modelo mais capaz) revisa o diff contra o protocolo, os antiobjetivos e o Review Focus (atenção especial a: origem conferida antes de preencher, nada legível no repasse, chave privada não extraível).
 - [ ] **Step 3:** Commit das correções.
 - [ ] **Step 4 (parada do loop):** usuário instala o APK novo e a extensão (`dist/chrome` como "carregar sem compactação"), pareia com o repasse do Coolify e testa num site real. Falhas viram tarefas de correção.
