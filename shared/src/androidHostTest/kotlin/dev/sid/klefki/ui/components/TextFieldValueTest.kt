@@ -1,10 +1,14 @@
 package dev.sid.klefki.ui.components
 
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -78,5 +82,31 @@ class TextFieldValueTest {
         waitForIdle()
         onNode(hasSetTextAction()).assertTextEquals("fixo")
         assertEquals("fixo", value)
+    }
+}
+
+class TextFieldKeyboardTest {
+    @Test
+    fun pastedLinksAreNeverAutocorrectedCapitalisedOrLearnedByTheKeyboard() {
+        val k = TextFieldVariant.Links.defaultKeyboard()
+        assertEquals(KeyboardType.Password, k.keyboardType)
+        assertEquals(KeyboardCapitalization.None, k.capitalization)
+        assertEquals(false, k.autoCorrectEnabled)
+        assertEquals(ImeAction.Default, k.imeAction)
+    }
+
+    @Test
+    fun secretAndPasswordKeepTheSameProtectionWithADoneKey() {
+        for (v in listOf(TextFieldVariant.Secret, TextFieldVariant.Password)) {
+            val k = v.defaultKeyboard()
+            assertEquals(KeyboardType.Password, k.keyboardType)
+            assertEquals(false, k.autoCorrectEnabled)
+            assertEquals(ImeAction.Done, k.imeAction)
+        }
+    }
+
+    @Test
+    fun plainTextKeepsTheDefaultKeyboard() {
+        assertEquals(KeyboardOptions.Default, TextFieldVariant.Text.defaultKeyboard())
     }
 }

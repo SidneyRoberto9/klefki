@@ -221,7 +221,7 @@ private fun ColumnScope.PasteBody(step: ImportUi.Paste, onPreview: (String) -> U
             state = if (step.error != null) TextFieldState.Error else TextFieldState.Rest,
             placeholder = "otpauth://totp/…",
             helper = step.error ?: "Um link por linha",
-            singleLine = false,
+            variant = TextFieldVariant.Links,
             minLines = 6,
         )
     }

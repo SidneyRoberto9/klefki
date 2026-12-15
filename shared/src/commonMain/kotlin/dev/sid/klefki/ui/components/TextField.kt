@@ -55,15 +55,16 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 
 enum class TextFieldState { Rest, Focus, Error, Disabled, Copied }
 
-// Secret = segredo Base32 agrupado de 4 em 4; Password = senha do backup, uma linha só.
-enum class TextFieldVariant { Text, Secret, Password }
+// Secret = segredo Base32 agrupado de 4 em 4; Password = senha do backup, uma linha só;
+// Links = vários otpauth:// colados, várias linhas, sem máscara (o conteúdo é segredo, mas precisa ficar legível).
+enum class TextFieldVariant { Text, Secret, Password, Links }
 
 private const val SECRET_GROUP = 4
 
-// Secret e Password: sem autocorreção nem maiúscula automática, e o IME não aprende o conteúdo.
+// Secret, Password e Links: sem autocorreção nem maiúscula automática, e o IME não aprende o conteúdo.
 // Compose não tem VisiblePassword; Password é o único tipo que o Android garante sem aprendizado do IME.
-// Enter vira "Concluído" e o Secret ainda descarta \n (teclado físico).
-private fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
+// Enter vira "Concluído" (Links mantém a quebra de linha) e o Secret ainda descarta \n (teclado físico).
+internal fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
     TextFieldVariant.Text -> KeyboardOptions.Default
     TextFieldVariant.Secret -> KeyboardOptions(
         capitalization = KeyboardCapitalization.None,
@@ -76,6 +77,12 @@ private fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
         autoCorrectEnabled = false,
         keyboardType = KeyboardType.Password,
         imeAction = ImeAction.Done,
+    )
+    TextFieldVariant.Links -> KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Password,
+        imeAction = ImeAction.Default,
     )
 }
 
@@ -122,8 +129,8 @@ fun TextField(
     masked: Boolean = variant == TextFieldVariant.Password,
     readOnly: Boolean = false,
     keyboardOptions: KeyboardOptions? = null,
-    // Padrão: uma linha, menos no Secret. Texto colado em várias linhas (lista otpauth://) passa false e [minLines].
-    singleLine: Boolean = variant != TextFieldVariant.Secret,
+    // Padrão: uma linha, menos no Secret e no Links. Texto colado em várias linhas (lista otpauth://) passa false e [minLines].
+    singleLine: Boolean = variant != TextFieldVariant.Secret && variant != TextFieldVariant.Links,
     minLines: Int = 1,
     action: (@Composable () -> Unit)? = null,
 ) {
@@ -167,7 +174,7 @@ fun TextField(
     val textStyle = when (variant) {
         TextFieldVariant.Secret -> baseStyle.copy(letterSpacing = 0.04.em)
         TextFieldVariant.Password -> baseStyle.copy(letterSpacing = 0.12.em)
-        TextFieldVariant.Text -> baseStyle
+        TextFieldVariant.Text, TextFieldVariant.Links -> baseStyle
     }
     val transformation = when {
         masked -> PasswordVisualTransformation('•')
