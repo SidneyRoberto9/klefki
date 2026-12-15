@@ -114,11 +114,11 @@ fun ListItem(
     }
 }
 
-// Valor em texto no trailing ("30 s", "1.0.0"): sm ink-dim, 8dp antes da borda do trailing.
+// Valor em texto no trailing ("30 s", "1.0.0"): sm ink-dim (ou [color], ex. ok e warn da sincronia do relógio), 8dp antes da borda do trailing.
 @Composable
-fun ListItemValue(text: String) = BasicText(
+fun ListItemValue(text: String, color: Color = LocalContentColor.current) = BasicText(
     text,
     Modifier.padding(end = KlefkiSpacing.s2),
-    style = KlefkiType.sm.copy(color = LocalContentColor.current),
+    style = KlefkiType.sm.copy(color = color),
     maxLines = 1,
 )
