@@ -10,6 +10,7 @@ import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.screens.add.displayName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -297,7 +298,7 @@ class ImportState(private val app: AppState) {
         try {
             for ((i, row) in chosen.withIndex()) {
                 if (cancelRequested) break
-                _ui.value = ImportUi.Importing(i, chosen.size, row.account.displayName())
+                _ui.value = ImportUi.Importing(i, chosen.size, row.account.displayName)
                 val result = repo.importAccounts(listOf(row.account))
                 added += result.added
                 skipped += result.skippedDuplicates
@@ -340,5 +341,3 @@ class ImportState(private val app: AppState) {
         app.popTo(Route.Codes)
     }
 }
-
-private fun ParsedAccount.displayName() = issuer.ifBlank { label }.ifBlank { "Conta sem nome" }

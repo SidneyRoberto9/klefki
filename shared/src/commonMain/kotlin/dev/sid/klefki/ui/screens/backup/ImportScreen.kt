@@ -51,6 +51,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TextFieldState
 import dev.sid.klefki.ui.components.TextFieldVariant
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.screens.add.displayName
 import dev.sid.klefki.ui.screens.settings.accountsLabel
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -250,7 +251,7 @@ private fun ColumnScope.PreviewBody(step: ImportUi.Preview, onToggle: (Int) -> U
     LazyColumn(Modifier.weight(1f)) {
         itemsIndexed(step.rows) { i, row ->
             val p = row.account
-            val name = p.issuer.ifBlank { p.label }.ifBlank { "Conta sem nome" }
+            val name = p.displayName
             val detail = p.label.takeIf { p.issuer.isNotBlank() && it.isNotBlank() }
             ListItem(
                 name,
