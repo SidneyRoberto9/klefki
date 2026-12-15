@@ -1,0 +1,24 @@
+package dev.sid.klefki.totp
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class Base32Test {
+    private val foobar = "foobar".encodeToByteArray()
+
+    @Test
+    fun encodesWithoutPadding() = assertEquals("MZXW6YTBOI", Base32.encode(foobar))
+
+    @Test
+    fun decodeIgnoresSpacesHyphensAndCase() = assertContentEquals(foobar, Base32.decode("mzxw 6ytb-oi"))
+
+    @Test
+    fun decodeAcceptsPadding() = assertContentEquals(foobar, Base32.decode("MZXW6YTBOI======"))
+
+    @Test
+    fun decodeRejectsInvalidCharacter() {
+        assertFailsWith<IllegalArgumentException> { Base32.decode("MZXW1") }
+    }
+}
