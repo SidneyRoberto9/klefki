@@ -11,8 +11,12 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Klefki"
         android:supportsRtl="true">
+        <!-- AppState (cofre, pilha, relógio, limpeza da área de transferência) vive na composição e guarda a
+             Platform presa à Activity, então não pode ir para um ViewModel. Declarar as mudanças de
+             configuração evita recriar a Activity: o Compose as trata no lugar e nada se perde. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
