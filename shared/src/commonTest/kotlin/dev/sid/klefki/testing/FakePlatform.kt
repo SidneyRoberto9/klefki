@@ -11,6 +11,7 @@ import dev.sid.klefki.platform.Clipboard
 import dev.sid.klefki.platform.ClockSettings
 import dev.sid.klefki.platform.Files
 import dev.sid.klefki.platform.NetworkTime
+import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
@@ -140,14 +141,31 @@ class FakeClockSettings(var utcOffsetSeconds: Int = 0) : ClockSettings {
 
 class FakeFiles : Files {
     val saved = mutableListOf<Triple<String, String, ByteArray>>()
-    var toOpen: ByteArray? = null
+
+    /** O que o seletor de arquivos devolve; null = o usuário cancelou. */
+    var toOpen: PickedFile? = null
+
+    /** false = o usuário cancelou o seletor ao salvar. */
+    var saveResult = true
+
+    /** Quando não nulo, a gravação lança (disco cheio). */
+    var saveError: Exception? = null
+
+    /** Quando não nulo, o seletor fica aberto até este ser completado (a tela do sistema na frente do app). */
+    var gate: CompletableDeferred<Unit>? = null
 
     override suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean {
+        gate?.await()
+        saveError?.let { throw it }
+        if (!saveResult) return false
         saved += Triple(suggestedName, mime, bytes)
         return true
     }
 
-    override suspend fun open(mimes: List<String>) = toOpen
+    override suspend fun open(mimes: List<String>): PickedFile? {
+        gate?.await()
+        return toOpen
+    }
 }
 
 class FakeScreenSecurity : ScreenSecurity {

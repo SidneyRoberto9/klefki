@@ -69,12 +69,15 @@ interface ClockSettings {
     fun utcOffsetSeconds(epochSeconds: Long): Int
 }
 
+/** A file the user picked: its display name and content. */
+class PickedFile(val name: String, val bytes: ByteArray)
+
 interface Files {
-    /** True when the file was written; false on cancel or failure. */
+    /** True when the file was written; false when the user canceled the picker. Throws when the write fails. */
     suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean
 
-    /** Bytes of the picked file; null on cancel or failure. */
-    suspend fun open(mimes: List<String>): ByteArray?
+    /** The picked file; null on cancel or when it cannot be read. */
+    suspend fun open(mimes: List<String>): PickedFile?
 }
 
 interface ScreenSecurity {
