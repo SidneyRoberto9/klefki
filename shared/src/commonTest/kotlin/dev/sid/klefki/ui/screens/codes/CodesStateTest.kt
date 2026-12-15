@@ -7,6 +7,7 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,7 +163,9 @@ class CodesStateTest {
         s.add("GitHub", "sid")
         val good = s.repo.vault.value.accounts.single()
         val broken = Account("bad", "Quebrado", "x", null, "!!!", HashAlgorithm.SHA1, 6, 30, null, 0L)
-        s.repo.restore(Vault(accounts = listOf(broken, good)))
+        // restore() já descarta contas assim; um cofre antigo ou editado à mão chega pelo load().
+        s.platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken, good)))
+        s.repo.load()
         runCurrent()
 
         val rows = s.rows()
