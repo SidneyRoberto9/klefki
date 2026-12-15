@@ -38,15 +38,23 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 // - fora de grupo: serviço, e "apelido · e-mail" (ou só o e-mail) embaixo;
 // - em grupo de um serviço só (serviço e logo já estão no cabeçalho): o apelido, ou a parte local do
 //   e-mail, vira título, e embaixo vem o e-mail inteiro (com apelido) ou o domínio (sem apelido).
+// Sem serviço o título segue a regra de ParsedAccount.displayName: o nome da conta, ou "Conta sem nome".
+internal const val UNNAMED_ACCOUNT = "Conta sem nome"
+
 internal fun accountRowTexts(account: Account, inSingleServiceGroup: Boolean): Pair<String, String?> {
     val nickname = account.nickname?.takeIf { it.isNotBlank() }
     val label = account.label.takeIf { it.isNotBlank() }
     if (!inSingleServiceGroup) {
+        if (account.issuer.isBlank()) return (label ?: UNNAMED_ACCOUNT) to nickname
         return account.issuer to listOfNotNull(nickname, label).joinToString(" · ").ifEmpty { null }
     }
     if (nickname != null) return nickname to label
     val at = account.label.indexOf('@')
-    return if (at > 0) account.label.substring(0, at) to account.label.substring(at) else account.label to null
+    return when {
+        at > 0 -> account.label.substring(0, at) to account.label.substring(at)
+        label != null -> label to null
+        else -> UNNAMED_ACCOUNT to null
+    }
 }
 
 // A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp fixos em todos os estados.

@@ -194,6 +194,15 @@ class PatternsTest {
     }
 
     @Test
+    fun rowTextsNameAnAccountWithoutIssuerLikeParsedAccountDoes() {
+        val unnamed = account("", "")
+        val labelOnly = account("", "sidney@gmail.com", nickname = "Pessoal")
+        assertEquals("Conta sem nome" to null, accountRowTexts(unnamed, inSingleServiceGroup = false))
+        assertEquals("Conta sem nome" to null, accountRowTexts(unnamed, inSingleServiceGroup = true))
+        assertEquals("sidney@gmail.com" to "Pessoal", accountRowTexts(labelOnly, inSingleServiceGroup = false))
+    }
+
+    @Test
     fun wholeGroupHeaderRowToggles() = runComposeUiTest {
         var toggles = 0
         var menus = 0
