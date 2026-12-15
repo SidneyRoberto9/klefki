@@ -13,7 +13,8 @@ kotlin {
             version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 26
-        withHostTest {}
+        androidResources.enable = true
+        withHostTest { isIncludeAndroidResources = true }
     }
 
     iosArm64()
@@ -23,6 +24,7 @@ kotlin {
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
+            implementation(compose.components.resources)
             implementation(libs.cryptography.core)
             implementation(libs.cryptography.provider.optimal)
             implementation(libs.kotlinx.serialization.json)
@@ -32,5 +34,17 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
         }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.robolectric)
+            implementation(libs.roborazzi)
+            implementation(libs.roborazzi.compose)
+            implementation(libs.androidx.compose.ui.test.junit4)
+            implementation(libs.androidx.compose.ui.test.manifest)
+            implementation(libs.androidx.test.ext.junit)
+        }
     }
+}
+
+compose.resources {
+    packageOfResClass = "dev.sid.klefki.resources"
 }
