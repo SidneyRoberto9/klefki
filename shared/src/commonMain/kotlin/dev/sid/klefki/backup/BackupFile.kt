@@ -10,6 +10,8 @@ import dev.whyoleg.cryptography.algorithms.PBKDF2
 import dev.whyoleg.cryptography.algorithms.SHA256
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
@@ -87,8 +89,15 @@ object BackupFile {
             return Result.failure(BackupError.NotBackup(e))
         }
         if (salt.isEmpty() || iv.size != IV_BYTES) return Result.failure(BackupError.NotBackup())
+        val key = try {
+            key(password, salt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Result.failure(BackupError.NotBackup(e))
+        }
         val plain = try {
-            key(password, salt).cipher().decryptWithIv(iv, ct)
+            key.cipher().decryptWithIv(iv, ct)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -103,14 +112,14 @@ object BackupFile {
         return "klefki-${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}.totp"
     }
 
-    private suspend fun key(password: String, salt: ByteArray): AES.GCM.Key {
+    private suspend fun key(password: String, salt: ByteArray): AES.GCM.Key = withContext(Dispatchers.Default) {
         val raw = provider.get(PBKDF2).secretDerivation(
             digest = SHA256,
             iterations = ITERATIONS,
             outputSize = 256.bits,
             salt = salt,
         ).deriveSecretToByteArray(password.encodeToByteArray())
-        return provider.get(AES.GCM).keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, raw)
+        provider.get(AES.GCM).keyDecoder().decodeFromByteArray(AES.Key.Format.RAW, raw)
     }
 
     // Howard Hinnant's civil_from_days.
