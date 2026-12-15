@@ -19,6 +19,27 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
+/** What to do for a `canAuthenticate` status. */
+internal enum class BiometricPlan { Prompt, DeviceCredentialOnly, NoDeviceCredential, Unavailable }
+
+internal fun biometricPlan(status: Int, sdk: Int, deviceSecure: () -> Boolean): BiometricPlan {
+    val hasCredentialOnly = sdk >= Build.VERSION_CODES.R // DEVICE_CREDENTIAL alone needs API 30+
+    return when (status) {
+        BiometricManager.BIOMETRIC_SUCCESS,
+        // Status could not be determined: let the system prompt decide, rather than lock the user out for good.
+        BiometricManager.BIOMETRIC_STATUS_UNKNOWN -> BiometricPlan.Prompt
+        BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,
+        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricPlan.NoDeviceCredential
+        // A pending security update disables the biometric sensor only; the screen lock still works.
+        BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED ->
+            if (hasCredentialOnly) BiometricPlan.DeviceCredentialOnly else BiometricPlan.Prompt
+        // Biometric sensor busy or locked out: the screen lock still works.
+        BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
+            if (hasCredentialOnly && deviceSecure()) BiometricPlan.DeviceCredentialOnly else BiometricPlan.Unavailable
+        else -> BiometricPlan.Unavailable
+    }
+}
+
 class AndroidBiometric(private val activity: FragmentActivity) : Biometric {
     // BIOMETRIC_STRONG | DEVICE_CREDENTIAL is rejected by androidx.biometric on API 28-29 (only WEAK | DEVICE_CREDENTIAL works there).
     private val authenticators =
@@ -30,15 +51,11 @@ class AndroidBiometric(private val activity: FragmentActivity) : Biometric {
         if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || activity.supportFragmentManager.isStateSaved) {
             return@withContext AuthResult.Canceled
         }
-        when (BiometricManager.from(activity).canAuthenticate(authenticators)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> prompt(title, subtitle, authenticators)
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> AuthResult.NoDeviceCredential
-            // Biometric sensor busy or locked out: the screen lock still works (DEVICE_CREDENTIAL alone needs API 30+).
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && isDeviceSecure()) prompt(title, subtitle, DEVICE_CREDENTIAL)
-                else UNAVAILABLE
-            else -> UNAVAILABLE
+        when (biometricPlan(BiometricManager.from(activity).canAuthenticate(authenticators), Build.VERSION.SDK_INT, ::isDeviceSecure)) {
+            BiometricPlan.Prompt -> prompt(title, subtitle, authenticators)
+            BiometricPlan.DeviceCredentialOnly -> prompt(title, subtitle, DEVICE_CREDENTIAL)
+            BiometricPlan.NoDeviceCredential -> AuthResult.NoDeviceCredential
+            BiometricPlan.Unavailable -> UNAVAILABLE
         }
     }
 
