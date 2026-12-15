@@ -25,6 +25,13 @@ sealed interface AddResult {
 
 data class ImportResult(val added: Int, val skippedDuplicates: Int)
 
+/**
+ * Encrypted vault state. [clock] returns the current time in epoch SECONDS.
+ *
+ * Mutations throw [IllegalStateException] when the vault is not writable (before [load] or after
+ * [LoadResult.Corrupt]; [restore] is the only way out of Corrupt) and [IllegalArgumentException]
+ * on invalid input.
+ */
 class VaultRepository(private val store: SecureStore, private val clock: () -> Long) {
     private val state = MutableStateFlow(Vault())
     private val mutex = Mutex()
@@ -68,9 +75,23 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         result
     }
 
-    suspend fun add(p: ParsedAccount): AddResult = mutate { v ->
+    /**
+     * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
+     * Works from Ok, Empty or Corrupt; call only after the user confirms, since it overwrites the stored data.
+     */
+    suspend fun restore(v: Vault) = mutex.withLock {
+        store.write(VaultCodec.encode(v))
+        state.value = v
+        writable = true
+    }
+
+    /** Same rule as [add]: issuer, label and secret all match an existing account. */
+    fun isDuplicate(p: ParsedAccount): Boolean = state.value.accounts.any { it.matches(p) }
+
+    /** With [allowDuplicate] the account is added even when [isDuplicate] is true. */
+    suspend fun add(p: ParsedAccount, allowDuplicate: Boolean = false): AddResult = mutate { v ->
         val existing = v.accounts.firstOrNull { it.matches(p) }
-        if (existing != null) return@mutate v to AddResult.Duplicate(existing)
+        if (existing != null && !allowDuplicate) return@mutate v to AddResult.Duplicate(existing)
         val account = newAccount(p)
         v.copy(accounts = v.accounts + account) to AddResult.Added(account)
     }

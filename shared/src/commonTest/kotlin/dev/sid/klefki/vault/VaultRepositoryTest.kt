@@ -184,4 +184,51 @@ class VaultRepositoryTest {
         assertEquals(writes, store.writes)
         assertEquals(a, r.vault.value.accounts.single())
     }
+
+    @Test
+    fun restoreRecoversCorruptVaultWithOneWrite() = runTest {
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        val restored = Vault(
+            accounts = listOf(Account("a1", "GitHub", "sid", "apelido", "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, "g1", 5L)),
+            groups = listOf(Group("g1", "Trabalho", expanded = false)),
+            settings = VaultSettings(clipboardClearSeconds = 10),
+        )
+        r.restore(restored)
+        assertEquals(1, store.writes)
+        assertEquals(restored, r.vault.value)
+        val reloaded = repo(store)
+        assertEquals(LoadResult.Ok, reloaded.load())
+        assertEquals(restored, reloaded.vault.value)
+        r.updateSettings(VaultSettings())
+    }
+
+    @Test
+    fun restoreFromOkReplacesEverything() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        val (a) = r.addAll("a")
+        r.upsertGroup(Group("g", "G"), listOf(a.id))
+        r.restore(Vault())
+        assertEquals(Vault(), r.vault.value)
+        val reloaded = repo(store)
+        reloaded.load()
+        assertEquals(Vault(), reloaded.vault.value)
+    }
+
+    @Test
+    fun isDuplicateAndAllowDuplicate() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        assertEquals(false, r.isDuplicate(parsed("GitHub", "sid")))
+        r.add(parsed("GitHub", "sid"))
+        assertEquals(true, r.isDuplicate(parsed("GitHub", "sid", "jbswy3dpehpk3pxp")))
+        assertEquals(false, r.isDuplicate(parsed("GitHub", "outro")))
+        val both = r.add(parsed("GitHub", "sid"), allowDuplicate = true)
+        assertIs<AddResult.Added>(both)
+        assertEquals(2, r.vault.value.accounts.size)
+    }
 }
