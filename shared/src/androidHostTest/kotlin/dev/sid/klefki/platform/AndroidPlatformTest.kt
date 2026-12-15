@@ -5,7 +5,13 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ApplicationProvider
@@ -14,8 +20,14 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -67,6 +79,41 @@ class AndroidPlatformTest {
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).create().get()
 
         assertNull(runBlocking { AndroidFiles(activity).pick { throw ActivityNotFoundException() } })
+    }
+
+    private val activity get() = Robolectric.buildActivity(FragmentActivity::class.java).create().get()
+
+    @Test
+    fun readReturnsTheBytesAndTheNameOfThePickedFile() {
+        val uri = Uri.parse("content://probe.docs/document/backup.totp")
+        shadowOf(context.contentResolver).registerInputStream(uri, ByteArrayInputStream(byteArrayOf(1, 2, 3)))
+
+        val file = runBlocking { AndroidFiles(activity).read(uri) }
+
+        assertContentEquals(byteArrayOf(1, 2, 3), file.bytes)
+        assertEquals("backup.totp", file.name)
+    }
+
+    @Test
+    fun readFailsLoudlyForAFileOverFiveMegabytesOrOneTheProviderCannotOpen() {
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val files = AndroidFiles(activity)
+        val big = Uri.parse("content://probe.docs/document/big")
+        shadowOf(context.contentResolver).registerInputStream(big, ByteArrayInputStream(ByteArray(5 * 1024 * 1024 + 1)))
+
+        assertFailsWith<IOException> { runBlocking { files.read(big) } }
+        assertFailsWith<IOException> { runBlocking { files.read(Uri.parse("content://probe.docs/document/unreadable")) } }
+    }
+
+    @Test
+    fun aFailedWriteDeletesThePartialDocumentAndRethrows() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val uri = Uri.parse("content://probe.docs/document/partial.totp")
+
+        assertFailsWith<IOException> { runBlocking { AndroidFiles(activity).write(uri, byteArrayOf(1)) } }
+
+        assertEquals(listOf(uri), ProbeProvider.deleted)
     }
 
     @Test
@@ -122,4 +169,30 @@ class AndroidClipboardTest {
 
         assertEquals("123", manager.primaryClip!!.getItemAt(0).text.toString())
     }
+}
+
+// Um provedor de documentos que nunca deixa abrir o arquivo para escrita e anota os pedidos de exclusão.
+class ProbeProvider : ContentProvider() {
+    companion object {
+        val deleted = mutableListOf<Uri?>()
+    }
+
+    override fun onCreate() = true
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor? = throw FileNotFoundException("sem espaço")
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (method == "android:deleteDocument") deleted += extras?.getParcelable("uri", Uri::class.java)
+        return Bundle()
+    }
+
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?) = 0
+
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?) = 0
 }

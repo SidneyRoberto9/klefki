@@ -76,7 +76,7 @@ interface Files {
     /** True when the file was written; false when the user canceled the picker. Throws when the write fails. */
     suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean
 
-    /** The picked file; null on cancel or when it cannot be read. */
+    /** The picked file; null when the user canceled. Throws when the chosen file cannot be read (no access, or too large). */
     suspend fun open(mimes: List<String>): PickedFile?
 }
 

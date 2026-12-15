@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,7 +26,13 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
 
     override suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean {
         val uri = pick { createLauncher.launch(mime to suggestedName) } ?: return false
-        withContext(Dispatchers.IO) {
+        write(uri, bytes)
+        return true
+    }
+
+    // Uma falha no meio deixaria um .totp pela metade na pasta escolhida: some com ele (se o provedor deixar) e repassa o erro.
+    internal suspend fun write(uri: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        try {
             val out = try {
                 activity.contentResolver.openOutputStream(uri, "wt")
             } catch (e: Exception) {
@@ -33,20 +40,22 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
                 activity.contentResolver.openOutputStream(uri, "w")
             }
             (out ?: throw IOException("No output stream for the chosen file.")).use { it.write(bytes) }
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(activity.contentResolver, uri) }
+            throw e
         }
-        return true
     }
 
     override suspend fun open(mimes: List<String>): PickedFile? {
         val uri = pick { openLauncher.launch(mimes.toTypedArray()) } ?: return null
-        return withContext(Dispatchers.IO) {
-            try {
-                val bytes = activity.contentResolver.openInputStream(uri)?.use { it.readCapped(MAX_OPEN_BYTES) }
-                bytes?.let { PickedFile(displayName(uri), it) }
-            } catch (e: Exception) {
-                null
-            }
-        }
+        return read(uri)
+    }
+
+    /** Throws [IOException] when the file has no stream or is over [MAX_OPEN_BYTES]: that is not the same as the user canceling. */
+    internal suspend fun read(uri: Uri): PickedFile = withContext(Dispatchers.IO) {
+        val stream = activity.contentResolver.openInputStream(uri) ?: throw IOException("No input stream for the chosen file.")
+        val bytes = stream.use { it.readCapped(MAX_OPEN_BYTES) } ?: throw IOException("The chosen file is too large.")
+        PickedFile(displayName(uri), bytes)
     }
 
     private fun displayName(uri: Uri): String = try {
