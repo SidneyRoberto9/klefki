@@ -76,7 +76,7 @@ fun Viewfinder(state: ViewfinderState, hint: String, modifier: Modifier = Modifi
             val frame = Rect(Offset(size.width / 2 - half, centerY.toPx() - half), Size(half * 2, half * 2))
             val radius = KlefkiShapes.card.toPx()
             val cutout = Path().apply { addRoundRect(RoundRect(frame, CornerRadius(radius))) }
-            clipPath(cutout, ClipOp.Difference) { drawRect(KlefkiColors.ground.copy(alpha = 0.5f)) }
+            clipPath(cutout, ClipOp.Difference) { drawRect(KlefkiColors.scrim) }
             drawMarks(frame, radius, mark)
         }
         if (hint.isNotEmpty()) {
