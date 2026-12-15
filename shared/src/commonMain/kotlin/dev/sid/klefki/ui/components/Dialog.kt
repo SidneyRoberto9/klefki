@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -107,8 +108,10 @@ fun Dialog(
         ) {
             BasicText(title, style = KlefkiType.lg.copy(color = KlefkiColors.ink))
             Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3), content = body)
+            // Os 8dp que o botão ghost tem de folga ficam do lado de fora do corpo (offset); sem a largura livre
+            // o último botão seria espremido por esses 8dp e cortaria o rótulo.
             Row(
-                Modifier.fillMaxWidth().offset(x = KlefkiSpacing.s2),
+                Modifier.fillMaxWidth().wrapContentWidth(Alignment.End, unbounded = true).offset(x = KlefkiSpacing.s2),
                 horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
