@@ -158,7 +158,7 @@ class ImportState(private val app: AppState) {
     val ui: StateFlow<ImportUi> = _ui
 
     private var cancelRequested = false
-    private var restoring: Vault? = null
+    private var restoring: Pair<Vault, PickedFile>? = null
 
     init {
         app.pendingImport?.let { accounts ->
@@ -214,10 +214,10 @@ class ImportState(private val app: AppState) {
                 when {
                     vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), file)
                     recovering -> {
-                        restoring = vault
+                        restoring = vault to file
                         _ui.value = ImportUi.ConfirmReplace(file.name)
                     }
-                    else -> restore(vault, file.name)
+                    else -> restore(vault, file)
                 }
             },
             onFailure = { _ui.value = rejected(it, file) },
@@ -228,9 +228,8 @@ class ImportState(private val app: AppState) {
         if (error is BackupError.WrongPassword) ImportUi.Password(file, wrong = true) else ImportUi.Invalid(error.message.orEmpty(), file)
 
     suspend fun confirmReplace() {
-        val vault = restoring ?: return
-        val name = (_ui.value as? ImportUi.ConfirmReplace)?.fileName ?: return
-        restore(vault, name)
+        val (vault, file) = restoring ?: return
+        restore(vault, file)
     }
 
     fun cancelReplace() {
@@ -238,14 +237,13 @@ class ImportState(private val app: AppState) {
         _ui.value = ImportUi.Sources
     }
 
-    private suspend fun restore(vault: Vault, fileName: String) {
-        val file = (_ui.value as? ImportUi.Password)?.file
+    private suspend fun restore(vault: Vault, file: PickedFile) {
         try {
             repo.restore(vault)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _ui.value = ImportUi.Invalid(if (e is IllegalArgumentException) e.message.orEmpty() else RESTORE_FAILED, file ?: PickedFile(fileName, ByteArray(0)))
+            _ui.value = ImportUi.Invalid(if (e is IllegalArgumentException) e.message.orEmpty() else RESTORE_FAILED, file)
             return
         }
         restoring = null
@@ -254,7 +252,7 @@ class ImportState(private val app: AppState) {
         if (recovering) {
             app.openCodes()
         } else {
-            _ui.value = ImportUi.Done(ImportKind.Klefki, fileName, repo.vault.value.accounts.size, 0)
+            _ui.value = ImportUi.Done(ImportKind.Klefki, file.name, repo.vault.value.accounts.size, 0)
         }
     }
 

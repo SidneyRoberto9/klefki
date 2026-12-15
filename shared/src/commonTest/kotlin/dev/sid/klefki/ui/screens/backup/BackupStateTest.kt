@@ -448,4 +448,19 @@ class BackupStateTest {
         job.join()
         assertIs<ImportUi.Password>(import.ui.value)
     }
+
+    @Test
+    fun aFailedRestoreShowsTheReasonWithTheFile() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val file = backupOf(Vault(accounts = listOf(account(1))))
+        s.platform.files.toOpen = file
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        s.platform.secureStore.failWrites = true
+
+        import.openBackup(PASSWORD)
+
+        assertEquals(ImportUi.Invalid("Não foi possível restaurar o backup.", file), import.ui.value)
+        assertEquals(0, s.app.repo.vault.value.accounts.size)
+    }
 }
