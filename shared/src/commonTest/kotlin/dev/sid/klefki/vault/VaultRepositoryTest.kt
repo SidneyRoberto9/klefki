@@ -117,6 +117,21 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun undeleteBringsTheAccountBackAtItsIndexAndIgnoresItWhenPresent() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b, c) = r.addAll("a", "b", "c")
+        r.delete(b.id)
+        r.undelete(b, 1)
+        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+        r.undelete(b, 0)
+        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+        r.delete(c.id)
+        r.undelete(c, 99)
+        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+    }
+
+    @Test
     fun garbageIsCorruptAndNeverOverwritten() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val store = FakeSecureStore(garbage)

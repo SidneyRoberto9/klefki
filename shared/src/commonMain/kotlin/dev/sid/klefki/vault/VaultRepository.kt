@@ -115,6 +115,12 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(accounts = v.accounts.filterNot { it.id == id }) to Unit
     }
 
+    /** Puts back an account deleted a moment ago, at [index] (clamped); does nothing if its id is already there. */
+    suspend fun undelete(a: Account, index: Int) = mutate { v ->
+        if (v.accounts.any { it.id == a.id }) return@mutate v to Unit
+        v.copy(accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), a) }) to Unit
+    }
+
     suspend fun move(id: String, toIndex: Int) = mutate { v ->
         val item = v.accounts.firstOrNull { it.id == id } ?: return@mutate v to Unit
         val rest = v.accounts - item
