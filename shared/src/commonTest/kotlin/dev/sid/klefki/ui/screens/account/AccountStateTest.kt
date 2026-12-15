@@ -9,10 +9,14 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.ui.screens.codes.CodesItem
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -79,13 +83,23 @@ class AccountStateTest {
     }
 
     @Test
-    fun savingReportsAFailureInsteadOfThrowingForASecretThatDoesNotWork() = runTest {
+    fun anAccountWithAnInvalidSecretCanBeRenamedButNeverGetsANewInvalidSecret() = runTest {
         val s = Setup(this)
         val broken = Account("bad", "DigitalOcean", "sid", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
         s.platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken)))
         s.repo.load()
-        assertFalse(s.account.save(EditForm(s.first(), nickname = "x")))
-        assertNull(s.first().nickname)
+        assertTrue(s.account.save(EditForm(s.first(), nickname = "x")))
+        assertEquals("x", s.first().nickname)
+        assertEquals("1!?", s.first().secretBase32)
+    }
+
+    @Test
+    fun savingReportsAFailureInsteadOfThrowingWhenTheAccountIsGone() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        val form = EditForm(s.first(), nickname = "x")
+        s.account.delete(s.first().id)
+        assertFalse(s.account.save(form))
     }
 
     @Test
@@ -118,13 +132,77 @@ class AccountStateTest {
     }
 
     @Test
-    fun movingFollowsTheRepositoryOrder() = runTest {
+    fun deletingMarksTheRowWhileItIsLeavingAndFailureLeavesTheAccount() = runTest {
         val s = setup()
         s.add("A", "a")
+        val id = s.first().id
+        val gate = CompletableDeferred<Unit>()
+        s.platform.secureStore.gate = gate
+        val job = launch { s.account.delete(id) }
+        runCurrent()
+        assertEquals(id, s.account.deleting.value)
+        gate.complete(Unit)
+        advanceUntilIdle()
+        job.join()
+        assertNull(s.account.deleting.value)
+        assertEquals(id, s.account.deleted.value?.account?.id)
+
         s.add("B", "b")
-        s.add("C", "c")
-        s.account.move(s.accounts()[2].id, 0)
-        assertEquals(listOf("C", "A", "B"), s.accounts().map { it.issuer })
+        s.platform.secureStore.gate = null
+        s.platform.secureStore.failWrites = true
+        assertFalse(s.account.delete(s.first().id))
+        assertNull(s.account.deleting.value)
+        assertEquals(1, s.accounts().size)
+    }
+
+    private suspend fun Setup.mixed(): Triple<String, String, String> {
+        add("A", "a")
+        add("B", "b")
+        add("C", "c")
+        val (a, b, c) = accounts().map { it.id }
+        repo.upsertGroup(Group("g1", "Um"), listOf(a, c))
+        return Triple(a, b, c)
+    }
+
+    @Test
+    fun theReorderBlocksFollowTheOrderTheCodesListShows() = runTest {
+        val s = setup()
+        s.mixed()
+        s.add("D", "d")
+        val d = s.accounts().last().id
+        s.repo.upsertGroup(Group("g0", "Zero"), listOf(d))
+        s.repo.upsertGroup(Group("empty", "Vazio"), emptyList())
+        val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        runCurrent()
+        val shown = codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id }
+        val blocks = s.repo.vault.value.reorderBlocks()
+        assertEquals(shown, blocks.flatMap { it.ids })
+        assertEquals(listOf("g1", "g0", null), blocks.map { it.group?.id })
+    }
+
+    @Test
+    fun reorderingInsideAGroupIsSavedAndTheCodesListShowsIt() = runTest {
+        val s = setup()
+        val (a, b, c) = s.mixed()
+        val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        assertTrue(s.account.reorder(c, listOf(c, a)))
+        runCurrent()
+        assertEquals(listOf(c, a, b), s.accounts().map { it.id })
+        assertEquals(listOf(c, a, b), codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id })
+        assertTrue(s.account.reorder(c, listOf(a, c)))
+        runCurrent()
+        assertEquals(listOf(a, c, b), codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id })
+    }
+
+    @Test
+    fun reorderingNeverChangesGroupsOrCrossesTheBlock() = runTest {
+        val s = setup()
+        val (a, b, c) = s.mixed()
+        val before = s.accounts().associate { it.id to it.groupId }
+        assertTrue(s.account.reorder(a, listOf(c, a)))
+        assertEquals(before, s.accounts().associate { it.id to it.groupId })
+        assertEquals(listOf(listOf(c, a), listOf(b)), s.repo.vault.value.reorderBlocks().map { it.ids })
+        assertFalse(s.account.reorder(a, listOf("ghost", a)))
     }
 
     @Test

@@ -25,8 +25,12 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
 
     override suspend fun read() = bytes
 
+    /** true = a gravação falha (disco cheio). */
+    var failWrites = false
+
     override suspend fun write(bytes: ByteArray) {
         gate?.await()
+        if (failWrites) error("Não foi possível gravar.")
         writes++
         this.bytes = bytes
     }

@@ -1,11 +1,14 @@
 package dev.sid.klefki.ui.screens.account
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.components.UNNAMED_ACCOUNT
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Como a conta é chamada nas confirmações e recados: serviço, senão o nome da conta, senão "Conta sem nome". */
@@ -14,6 +17,17 @@ internal val Account.displayName: String
 
 /** Conta excluída que o Desfazer ainda devolve, no [index] onde estava. */
 data class DeletedAccount(val account: Account, val index: Int)
+
+/** Um bloco da tela Reordenar: as contas de um grupo ([group]), ou as soltas (null), na ordem em que a lista de códigos as mostra. */
+data class ReorderBlock(val group: Group?, val ids: List<String>)
+
+/** Grupos na ordem do cofre e depois as soltas (inclui as de um grupo que não existe mais), como a lista de códigos; grupo vazio fica de fora. */
+internal fun Vault.reorderBlocks(): List<ReorderBlock> {
+    val groupIds = groups.mapTo(HashSet()) { it.id }
+    val blocks = groups.map { g -> ReorderBlock(g, accounts.filter { it.groupId == g.id }.map { it.id }) }
+    val loose = accounts.filter { it.groupId == null || it.groupId !in groupIds }.map { it.id }
+    return (blocks + ReorderBlock(null, loose)).filter { it.ids.isNotEmpty() }
+}
 
 /** Os três campos editáveis da conta (o segredo não é); [original] é a conta como estava ao abrir a tela. */
 data class EditForm(
@@ -35,6 +49,9 @@ data class EditForm(
 class AccountState(private val repo: VaultRepository, private val platform: Platform) {
     /** Recado "Conta X excluída" com Desfazer; vive aqui para sobreviver à volta à lista (ela pode nem estar composta). */
     val deleted = MutableStateFlow<DeletedAccount?>(null)
+
+    /** Conta sendo excluída: a lista usa isto para escolher a saída de 200 ms da linha. */
+    val deleting = MutableStateFlow<String?>(null)
 
     // Todas as ações gravam no cofre; false quando ele recusa (segredo inválido) ou não grava, e a tela mostra o erro.
     private suspend fun attempt(block: suspend () -> Unit): Boolean = try {
@@ -60,8 +77,14 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     suspend fun delete(id: String): Boolean = attempt {
         val index = repo.vault.value.accounts.indexOfFirst { it.id == id }
         val account = repo.vault.value.accounts[index]
-        repo.delete(id)
-        deleted.value = DeletedAccount(account, index)
+        deleting.value = id
+        try {
+            delay(DELETE_LEAD_MILLIS)
+            repo.delete(id)
+            deleted.value = DeletedAccount(account, index)
+        } finally {
+            deleting.value = null
+        }
     }
 
     suspend fun undoDelete(notice: DeletedAccount): Boolean = attempt {
@@ -69,7 +92,20 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         if (deleted.value == notice) deleted.value = null
     }
 
-    suspend fun move(id: String, toIndex: Int): Boolean = attempt { repo.move(id, toIndex) }
+    /**
+     * Grava a nova ordem de [id] dentro do seu bloco: [blockOrder] são os ids do bloco já na ordem desejada. A conta
+     * fica logo antes da vizinha de baixo (primeira do bloco) ou logo depois da de cima, na ordem do cofre; assim
+     * nunca sai do bloco nem muda de grupo.
+     */
+    suspend fun reorder(id: String, blockOrder: List<String>): Boolean = attempt {
+        val at = blockOrder.indexOf(id)
+        if (at < 0 || blockOrder.size < 2) error("A conta não está no bloco.")
+        val rest = repo.vault.value.accounts.map { it.id } - id
+        // Fica colada à vizinha do bloco: antes da primeira, ou logo depois da que vem antes dela.
+        val anchor = rest.indexOf(if (at == 0) blockOrder[1] else blockOrder[at - 1])
+        check(anchor >= 0) { "A vizinha não está no cofre." }
+        repo.move(id, if (at == 0) anchor else anchor + 1)
+    }
 
     /** [groupId] null tira a conta do grupo em que está. */
     suspend fun moveToGroup(id: String, groupId: String?): Boolean = attempt {
@@ -92,3 +128,6 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         deleted.value = null
     }
 }
+
+/** Tempo para a lista receber [AccountState.deleting] antes de a linha sair. */
+private const val DELETE_LEAD_MILLIS = 32L

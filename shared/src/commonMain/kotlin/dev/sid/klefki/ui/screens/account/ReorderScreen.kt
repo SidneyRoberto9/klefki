@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -62,7 +62,9 @@ import dev.sid.klefki.ui.components.ButtonWidth
 import dev.sid.klefki.ui.components.CodeDigits
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.KIcon
+import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.ServiceIcon
+import dev.sid.klefki.ui.components.Snackbar
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.components.accountRowTexts
 import dev.sid.klefki.ui.components.dashedBorder
@@ -71,6 +73,7 @@ import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
 import dev.sid.klefki.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val ROW_HEIGHT = 88.dp
@@ -78,37 +81,60 @@ private const val LIFT_MILLIS = 120
 private const val NEIGHBOUR_MILLIS = 160
 private const val DROP_MILLIS = 120
 private const val AUTOSCROLL_PX = 18f
+private const val FAILURE_MILLIS = 4_000L
+private const val LOOSE = ""
+private const val MOVE_FAILED = "Não foi possível mover a conta."
 
 // Reordenar (frames 4.4 e 4.6): linhas de 88dp sem código, alça à direita. Levantar a linha pela alça leva 120 ms
 // (borda accent, escala 1,01, sombra), as vizinhas trocam de lugar em 160 ms quando a arrastada passa do meio delas
-// e soltar assenta a linha em 120 ms e grava a nova ordem com `move`. Cada gesto fica salvo; Concluir só sai.
-// A ordem é a de contas do cofre, sem separar grupos (a lista de códigos mostra os grupos primeiro).
+// e soltar assenta a linha em 120 ms e grava a nova ordem. Cada gesto fica salvo; Concluir só sai.
+// Os blocos são os da lista de códigos (grupos primeiro, depois as soltas) e a conta só anda dentro do seu bloco:
+// o arrasto e as ações do TalkBack páram na primeira e na última linha dele, e "posição N de M" conta no bloco.
 // Sem arrastar: cada linha tem as ações Mover para cima / Mover para baixo para o TalkBack.
 @Composable
 fun ReorderScreen(app: AppState) {
     val vault by app.repo.vault.collectAsState()
-    val ids = vault.accounts.map { it.id }
+    val blocks = vault.reorderBlocks()
+    val ids = blocks.flatMap { it.ids }
+    val blockOf = blocks.flatMap { b -> b.ids.map { it to (b.group?.id ?: LOOSE) } }.toMap()
     val byId = vault.accounts.associateBy { it.id }
     var order by remember { mutableStateOf(ids) }
     var dragging by remember { mutableStateOf<String?>(null) }
     var held by remember { mutableStateOf(false) }
     var offset by remember { mutableFloatStateOf(0f) }
     var announcement by remember { mutableStateOf("") }
+    var failure by remember { mutableStateOf<String?>(null) }
     // Enquanto uma linha está levantada a ordem local manda; o cofre só volta a mandar depois que ela assenta.
     LaunchedEffect(ids) { if (dragging == null) order = ids }
+    LaunchedEffect(failure) {
+        if (failure != null) {
+            delay(FAILURE_MILLIS)
+            failure = null
+        }
+    }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val rowPx = with(LocalDensity.current) { ROW_HEIGHT.toPx() }
+
+    // As linhas do bloco ficam juntas em `order`; [first, last] é onde a arrastada pode estar.
+    fun blockRange(id: String): IntRange {
+        val block = blockOf[id]
+        return order.indexOfFirst { blockOf[it] == block }..order.indexOfLast { blockOf[it] == block }
+    }
+
+    fun blockIds(id: String) = order.filter { blockOf[it] == blockOf[id] }
 
     // Passou do meio da vizinha: troca de lugar com ela, e o deslocamento passa a contar a partir da nova posição.
     fun swapWhileFar() {
         val id = dragging ?: return
         while (true) {
             val at = order.indexOf(id)
+            val range = blockRange(id)
+            offset = offset.coerceIn((range.first - at) * rowPx, (range.last - at) * rowPx)
             val to = when {
-                offset > rowPx / 2 && at < order.lastIndex -> at + 1
-                offset < -rowPx / 2 && at > 0 -> at - 1
+                offset > rowPx / 2 && at < range.last -> at + 1
+                offset < -rowPx / 2 && at > range.first -> at - 1
                 else -> return
             }
             order = order.toMutableList().apply { add(to, removeAt(at)) }
@@ -116,12 +142,20 @@ fun ReorderScreen(app: AppState) {
         }
     }
 
+    suspend fun save(id: String, blockOrder: List<String>): Boolean {
+        val saved = app.repo.vault.value.reorderBlocks().firstOrNull { id in it.ids }?.ids
+        if (saved == blockOrder) return true
+        val done = app.account.reorder(id, blockOrder)
+        if (!done) failure = MOVE_FAILED
+        return done
+    }
+
     fun drop(id: String) {
         held = false
         scope.launch {
             animate(offset, 0f, animationSpec = if (reduceMotion) snap() else tween(DROP_MILLIS, easing = EaseOut)) { v, _ -> offset = v }
-            app.account.move(id, order.indexOf(id))
-            order = app.repo.vault.value.accounts.map { it.id }
+            save(id, blockIds(id))
+            order = app.repo.vault.value.reorderBlocks().flatMap { it.ids }
             dragging = null
         }
     }
@@ -150,6 +184,21 @@ fun ReorderScreen(app: AppState) {
         }
     }
 
+    // Cabeçalho de grupo antes do bloco; quando há grupos as soltas também ganham o seu, para não parecerem do último grupo.
+    val entries = buildList {
+        var previous: String? = null
+        order.forEach { id ->
+            val block = blockOf[id] ?: return@forEach
+            if (block != previous) {
+                val title = if (block == LOOSE) "Sem grupo" else vault.groups.first { it.id == block }.name
+                if (block != LOOSE || blocks.size > 1) add(ReorderEntry.Header(block, title))
+                previous = block
+            }
+            val inBlock = order.filter { blockOf[it] == block }
+            add(ReorderEntry.Row(id, inBlock.indexOf(id), inBlock.size))
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         TopBar(title = "Reordenar", onBack = { app.pop() }, scrolled = listState.canScrollBackward)
         BasicText(
@@ -159,56 +208,78 @@ fun ReorderScreen(app: AppState) {
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(Modifier.fillMaxSize(), state = listState) {
-                itemsIndexed(order, key = { _, id -> id }) { index, id ->
-                    val account = byId[id] ?: return@itemsIndexed
-                    val lifted = id == dragging
-                    ReorderRow(
-                        account = account,
-                        index = index,
-                        count = order.size,
-                        lifted = lifted,
-                        offset = offset,
-                        modifier = if (lifted || reduceMotion) Modifier else Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = null,
-                            placementSpec = tween(NEIGHBOUR_MILLIS, easing = EaseOut),
-                        ),
-                        onMove = { by ->
-                            scope.launch {
-                                if (app.account.move(id, index + by)) {
-                                    announcement = "${account.displayName}, posição ${index + by + 1} de ${order.size}"
-                                }
-                            }
-                        },
-                        handle = Modifier.pointerInput(id) {
-                            detectDragGestures(
-                                onDragStart = {
-                                    if (dragging == null) {
-                                        dragging = id
-                                        held = true
-                                        offset = 0f
+                items(entries, key = { it.key }) { entry ->
+                    when (entry) {
+                        is ReorderEntry.Header -> SectionLabel(entry.title)
+                        is ReorderEntry.Row -> {
+                            val id = entry.id
+                            val account = byId[id] ?: return@items
+                            ReorderRow(
+                                account = account,
+                                index = entry.index,
+                                count = entry.count,
+                                lifted = id == dragging,
+                                offset = offset,
+                                modifier = if (id == dragging || reduceMotion) Modifier else Modifier.animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = tween(NEIGHBOUR_MILLIS, easing = EaseOut),
+                                ),
+                                onMove = { by ->
+                                    scope.launch {
+                                        val inBlock = blockIds(id).toMutableList()
+                                        inBlock.add(entry.index + by, inBlock.removeAt(entry.index))
+                                        if (save(id, inBlock)) {
+                                            announcement = "${account.displayName}, posição ${entry.index + by + 1} de ${entry.count}"
+                                        }
                                     }
                                 },
-                                onDrag = { change, amount ->
-                                    if (dragging == id && held) {
-                                        change.consume()
-                                        offset += amount.y
-                                        swapWhileFar()
-                                    }
+                                handle = Modifier.pointerInput(id) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            if (dragging == null) {
+                                                dragging = id
+                                                held = true
+                                                offset = 0f
+                                            }
+                                        },
+                                        onDrag = { change, amount ->
+                                            if (dragging == id && held) {
+                                                change.consume()
+                                                offset += amount.y
+                                                swapWhileFar()
+                                            }
+                                        },
+                                        onDragEnd = { if (dragging == id && held) drop(id) },
+                                        onDragCancel = { if (dragging == id && held) drop(id) },
+                                    )
                                 },
-                                onDragEnd = { if (dragging == id && held) drop(id) },
-                                onDragCancel = { if (dragging == id && held) drop(id) },
                             )
-                        },
-                    )
+                        }
+                    }
                 }
             }
             // O leitor de tela anuncia a nova posição depois de "Mover para cima/baixo".
             if (announcement.isNotEmpty()) {
                 Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announcement })
             }
+            failure?.let {
+                Snackbar(it, Modifier.align(Alignment.BottomCenter).padding(KlefkiSpacing.s4))
+            }
         }
         BottomActionBar { Button("Concluir", { app.pop() }, width = ButtonWidth.Full) }
+    }
+}
+
+private sealed interface ReorderEntry {
+    val key: String
+
+    data class Header(val block: String, val title: String) : ReorderEntry {
+        override val key get() = "header:$block"
+    }
+
+    data class Row(val id: String, val index: Int, val count: Int) : ReorderEntry {
+        override val key get() = id
     }
 }
 
@@ -303,8 +374,8 @@ private fun ReorderRow(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = KlefkiSpacing.s3, end = KlefkiSpacing.s1)
-                    .size(KlefkiSpacing.touch, 40.dp)
+                    .padding(top = KlefkiSpacing.s2, end = KlefkiSpacing.s1)
+                    .size(KlefkiSpacing.touch)
                     .testTag("reorder-handle")
                     .semantics { contentDescription = "Arrastar para reordenar" }
                     .then(handle),
