@@ -5,6 +5,7 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
@@ -17,17 +18,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-
-private class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
-    var writes = 0
-
-    override suspend fun read() = bytes
-
-    override suspend fun write(bytes: ByteArray) {
-        writes++
-        this.bytes = bytes
-    }
-}
 
 // Grava no disco e só então espera [release]: como um arquivo já escrito cuja volta é cancelada (withContext(IO) devolve CancellationException).
 private class SlowAckStore(var bytes: ByteArray? = null) : SecureStore {
