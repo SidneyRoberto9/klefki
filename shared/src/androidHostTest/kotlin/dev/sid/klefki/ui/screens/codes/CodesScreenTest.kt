@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -31,6 +32,8 @@ import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.LocalReduceMotion
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -160,5 +163,44 @@ class CodesScreenTest {
             capture("codes-1-4-scrolled-many")
             f.scope.cancel()
         }
+    }
+
+    @Test
+    fun searchSurvivesLeavingAndReturningToTheScreen() = runComposeUiTest {
+        val f = Fixture(SERVICES, NORMAL)
+        setContent {
+            Phone {
+                val route by f.app.route.collectAsState()
+                if (route == Route.Codes) CodesScreen(f.app.codes, f.app)
+            }
+        }
+        onNodeWithContentDescription("Buscar").performClick()
+        f.app.codes.query.value = "github"
+        waitForIdle()
+        onNodeWithText("1 conta").assertExists()
+
+        f.app.push(Route.Settings)
+        waitForIdle()
+        onNodeWithText("1 conta").assertDoesNotExist()
+        f.app.pop()
+        waitForIdle()
+
+        onNodeWithText("1 conta").assertExists()
+        onNode(hasSetTextAction()).assertTextEquals("github")
+        assertEquals(1, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun copiedSnackbarShowsWhileSearchingBeforeAndroid13() = runComposeUiTest {
+        val f = Fixture(SERVICES, NORMAL, android13 = false)
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        onNodeWithContentDescription("Buscar").performClick()
+        f.app.codes.query.value = "github"
+        waitForIdle()
+        onNodeWithTag("account-row").performClick()
+        waitForIdle()
+        onNodeWithText("Código copiado").assertExists()
+        f.scope.cancel()
     }
 }

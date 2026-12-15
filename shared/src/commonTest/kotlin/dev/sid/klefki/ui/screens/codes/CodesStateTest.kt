@@ -31,10 +31,17 @@ class CodesStateTest {
         val platform = FakePlatform(isAndroid13OrNewer = android13)
         val repo = VaultRepository(platform.secureStore) { now }
         val focused = MutableStateFlow(true)
-        val state = CodesState(repo, platform, { now }, scope.backgroundScope, focused)
+        val visible = MutableStateFlow(true)
+        val state = CodesState(repo, platform, { now }, scope.backgroundScope, focused, visible)
 
-        suspend fun add(issuer: String, label: String, nickname: String? = null, secret: String = RFC_SECRET) {
-            repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(secret)), nickname))
+        suspend fun add(
+            issuer: String,
+            label: String,
+            nickname: String? = null,
+            secret: String = RFC_SECRET,
+            period: Int = 30,
+        ) {
+            repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(secret), periodSeconds = period), nickname))
             scope.runCurrent()
         }
 
@@ -162,5 +169,118 @@ class CodesStateTest {
         assertEquals(listOf("Quebrado", "GitHub"), rows.map { it.account.issuer })
         assertNull(rows[0].code)
         assertEquals("287082", rows[1].code)
+    }
+
+    @Test
+    fun clockStopsWhileNotVisibleAndCatchesUpWhenVisibleAgain() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.visible.value = false
+        runCurrent()
+
+        s.now = 60
+        advanceTimeBy(5_000)
+        runCurrent()
+        assertEquals("287082", s.rows().single().code)
+
+        s.visible.value = true
+        runCurrent()
+        assertTrue(s.rows().single().code != "287082")
+        assertEquals(30, s.rows().single().secondsLeft)
+    }
+
+    @Test
+    fun clockWakesOnTheSecondBoundary() = runTest {
+        val base = 59_400L
+        val platform = FakePlatform()
+        val seconds = { (base + testScheduler.currentTime) / 1_000 }
+        val repo = VaultRepository(platform.secureStore, seconds)
+        repo.load()
+        val state = CodesState(repo, platform, seconds, backgroundScope, millis = { base + testScheduler.currentTime })
+        repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode(RFC_SECRET))))
+        runCurrent()
+        assertEquals("287082", (state.items.value.single() as CodesItem.Row).code)
+
+        advanceTimeBy(599)
+        runCurrent()
+        assertEquals("287082", (state.items.value.single() as CodesItem.Row).code)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue((state.items.value.single() as CodesItem.Row).code != "287082")
+    }
+
+    @Test
+    fun sixtySecondAccountRenewsOnItsOwnBoundary() = runTest {
+        val s = setup()
+        s.now = 89
+        s.add("Curto", "a")
+        s.add("Longo", "b", period = 60)
+        advanceTimeBy(1_000)
+        runCurrent()
+        val before = s.rows().associate { it.account.issuer to it.code }
+
+        s.now = 90
+        advanceTimeBy(1_000)
+        runCurrent()
+        var rows = s.rows().associateBy { it.account.issuer }
+        assertTrue(rows.getValue("Curto").code != before["Curto"])
+        assertEquals(before["Longo"], rows.getValue("Longo").code)
+        assertEquals(30, rows.getValue("Curto").secondsLeft)
+        assertEquals(30, rows.getValue("Longo").secondsLeft)
+
+        s.now = 120
+        advanceTimeBy(1_000)
+        runCurrent()
+        rows = s.rows().associateBy { it.account.issuer }
+        assertTrue(rows.getValue("Longo").code != before["Longo"])
+        assertEquals(60, rows.getValue("Longo").secondsLeft)
+    }
+
+    @Test
+    fun focusLostAndRegainedBeforeTheDeadlineDoesNotClearEarly() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.state.copy(s.rows().single().account.id)
+        s.focused.value = false
+        runCurrent()
+        advanceTimeBy(10_000)
+        s.now += 10
+        s.focused.value = true
+        runCurrent()
+        assertTrue(s.platform.clipboard.cleared.isEmpty())
+
+        advanceTimeBy(19_999)
+        assertTrue(s.platform.clipboard.cleared.isEmpty())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(listOf("287082"), s.platform.clipboard.cleared)
+    }
+
+    @Test
+    fun disablingTheClearDelayDropsThePendingClear() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.state.copy(s.rows().single().account.id)
+        s.repo.updateSettings(s.repo.vault.value.settings.copy(clipboardClearSeconds = 0))
+        s.state.copy(s.rows().single().account.id)
+        s.focused.value = false
+        runCurrent()
+        s.now += 31
+        advanceTimeBy(31_000)
+        s.focused.value = true
+        runCurrent()
+        assertTrue(s.platform.clipboard.cleared.isEmpty())
+    }
+
+    @Test
+    fun closingTheSearchClearsTheQuery() = runTest {
+        val s = setup()
+        s.state.openSearch()
+        s.state.query.value = "git"
+        assertTrue(s.state.searching.value)
+
+        s.state.closeSearch()
+        assertTrue(!s.state.searching.value)
+        assertEquals("", s.state.query.value)
     }
 }

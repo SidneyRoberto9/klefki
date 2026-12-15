@@ -10,13 +10,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : FragmentActivity() {
     private val windowFocused = MutableStateFlow(true)
+    private val visible = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this)
         // "Remover animações" do Android zera a escala de duração das animações.
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        setContent { App(platform, windowFocused, reduceMotion) }
+        setContent { App(platform, windowFocused, visible, reduceMotion) }
+    }
+
+    // O relógio dos códigos só anda com a Activity pelo menos STARTED.
+    override fun onStart() {
+        super.onStart()
+        visible.value = true
+    }
+
+    override fun onStop() {
+        visible.value = false
+        super.onStop()
     }
 
     // A limpeza da área de transferência só funciona com a janela em foco (Android 10+), então o app

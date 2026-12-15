@@ -23,4 +23,15 @@ class AppStateTest {
         assertFalse(app.pop())
         assertEquals(Route.Codes, app.route.value)
     }
+
+    @Test
+    fun pushingTheRouteAlreadyOnTopIsIgnored() {
+        val app = AppState(FakePlatform(), { 0L }, TestScope())
+        app.push(Route.Settings)
+        app.push(Route.Settings)
+        assertEquals(2, app.stack.value.size)
+        assertTrue(app.pop())
+        assertEquals(Route.Codes, app.route.value)
+        assertFalse(app.pop())
+    }
 }

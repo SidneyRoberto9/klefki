@@ -16,8 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,18 +33,26 @@ sealed interface CodesItem {
 
 private const val COPIED_MILLIS = 1_200L
 
-// ponytail: o relógio é em segundos, então o tick de 250 ms só limita o atraso da virada (<= 250 ms);
-// o recálculo é por janela de período e o fluxo só emite quando algo muda.
-private const val TICK_MILLIS = 250L
-
+/**
+ * [clock] em segundos desde a época; [millis] é a mesma hora em milissegundos e só serve para o relógio
+ * acordar na virada do segundo. [windowFocused] controla a limpeza da área de transferência; [visible]
+ * (Activity pelo menos STARTED) liga e desliga o relógio, que não anda com o app fora da tela.
+ */
 class CodesState(
     private val repo: VaultRepository,
     private val platform: Platform,
     private val clock: () -> Long,
     private val scope: CoroutineScope,
     private val windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
+    private val visible: StateFlow<Boolean> = MutableStateFlow(true),
+    private val millis: () -> Long = { clock() * 1_000 },
 ) {
     val query = MutableStateFlow("")
+
+    /** A busca aberta vive aqui (e não na tela) para sobreviver a ir e voltar de outra tela. */
+    val searching = MutableStateFlow(false)
+
+    private val tick = MutableStateFlow(clock())
 
     private val copiedId = MutableStateFlow<String?>(null)
     private val cache = HashMap<String, Cached>()
@@ -62,7 +69,7 @@ class CodesState(
 
     val items: StateFlow<List<CodesItem>> = combine(
         repo.vault,
-        flow { while (true) { emit(clock()); delay(TICK_MILLIS) } }.distinctUntilChanged(),
+        tick,
         query,
         copiedId,
     ) { vault, now, query, copied ->
@@ -76,6 +83,23 @@ class CodesState(
 
     init {
         scope.launch { windowFocused.collect { if (it) clearIfDue() } }
+        scope.launch {
+            visible.collectLatest { isVisible ->
+                while (isVisible) {
+                    tick.value = clock()
+                    delay(1_000 - millis() % 1_000)
+                }
+            }
+        }
+    }
+
+    fun openSearch() {
+        searching.value = true
+    }
+
+    fun closeSearch() {
+        searching.value = false
+        query.value = ""
     }
 
     fun copy(id: String) {
@@ -98,6 +122,7 @@ class CodesState(
     private fun scheduleClear(code: String, now: Long) {
         val seconds = repo.vault.value.settings.clipboardClearSeconds
         clearJob?.cancel()
+        pendingClear = null
         if (seconds <= 0) return
         pendingClear = PendingClear(code, now + seconds)
         clearJob = scope.launch {

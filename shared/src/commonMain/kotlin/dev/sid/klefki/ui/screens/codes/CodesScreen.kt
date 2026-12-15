@@ -61,18 +61,19 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val items by state.items.collectAsState()
     val count by state.accountCount.collectAsState()
     val query by state.query.collectAsState()
-    var searching by remember { mutableStateOf(false) }
+    val searching by state.searching.collectAsState()
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     var fabExpanded by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
 
     val closeSearch = {
-        searching = false
-        state.query.value = ""
+        toast = null
+        state.closeSearch()
     }
     BackHandler(enabled = searching, onBack = closeSearch)
-    LaunchedEffect(searching) { if (searching) focus.requestFocus() }
+    // Foco só ao abrir a busca; ao voltar de outra tela com a busca já preenchida o teclado não reaparece.
+    LaunchedEffect(searching) { if (searching && state.query.value.isEmpty()) focus.requestFocus() }
     LaunchedEffect(state) {
         state.snackbars.collectLatest {
             toast = it
@@ -103,7 +104,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 )
             } else {
                 TopBar(title = "Códigos", scrolled = listState.canScrollBackward, actions = {
-                    if (!firstRun) IconButton(IconName.Search, "Buscar", { searching = true })
+                    if (!firstRun) IconButton(IconName.Search, "Buscar", state::openSearch)
                     IconButton(IconName.MoreVertical, "Configurações", { app.push(Route.Settings) })
                 })
             }
@@ -139,13 +140,13 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 }
             }
         }
-        if (!firstRun && !noResults && !searching) {
-            Column(
-                Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(KlefkiSpacing.s4),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
-            ) {
-                toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }
+        Column(
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(KlefkiSpacing.s4),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
+        ) {
+            toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }
+            if (!firstRun && !noResults && !searching) {
                 Fab("Adicionar conta", { app.push(Route.AddChoice) }, expanded = fabExpanded)
             }
         }

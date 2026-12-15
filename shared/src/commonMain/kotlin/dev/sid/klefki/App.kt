@@ -33,19 +33,23 @@ const val APP_NAME = "Klefki"
 
 /**
  * [windowFocused]: a casca da plataforma avisa quando a janela ganha ou perde o foco (limpeza da área de
- * transferência). [reduceMotion]: "Remover animações" do sistema.
+ * transferência). [visible]: a Activity está pelo menos STARTED (o relógio dos códigos só anda assim). [reduceMotion]: "Remover animações" do sistema.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun App(
     platform: Platform,
     windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
+    visible: StateFlow<Boolean> = MutableStateFlow(true),
     reduceMotion: Boolean = false,
 ) {
     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
         KlefkiTheme {
             val scope = rememberCoroutineScope()
-            val app = remember { AppState(platform, { Clock.System.now().epochSeconds }, scope, windowFocused) }
+            val app = remember {
+                val millis = { Clock.System.now().toEpochMilliseconds() }
+                AppState(platform, { millis() / 1_000 }, scope, windowFocused, visible, millis)
+            }
             var loaded by remember { mutableStateOf(false) }
             LaunchedEffect(app) {
                 app.repo.load()
