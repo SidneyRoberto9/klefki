@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,12 +27,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -71,6 +85,20 @@ private fun account(
     periodSeconds = period,
     createdAt = 0L,
 )
+
+// Textos que o TalkBack alcança: o mapa de nós "não cobertos" que o delegate de acessibilidade do Compose usa
+// (nó sob uma barreira de interação, como o véu, fica de fora). API interna, por reflexão.
+private fun uncoveredTexts(owner: SemanticsOwner, rootId: Int): Set<String> {
+    val method = Class.forName("androidx.compose.ui.semantics.SemanticsOwnerKt").methods
+        .first { it.name == "getAllUncoveredSemanticsNodesToIntObjectMap" }
+    val map = method.invoke(null, owner, rootId, { _: SemanticsNode -> false }) as androidx.collection.IntObjectMap<Any?>
+    val texts = mutableSetOf<String>()
+    map.forEachValue { adjusted ->
+        val node = adjusted!!.javaClass.getMethod("getSemanticsNode").invoke(adjusted) as SemanticsNode
+        if (SemanticsProperties.Text in node.config) node.config[SemanticsProperties.Text].forEach { texts += it.text }
+    }
+    return texts
+}
 
 private fun still(content: @Composable () -> Unit): @Composable () -> Unit = {
     CompositionLocalProvider(LocalReduceMotion provides true) { KlefkiTheme(content) }
@@ -215,6 +243,139 @@ class PatternsTest {
         onNodeWithText("Conta excluída").assertExists()
         onNodeWithText("Desfazer").performClick()
         assertEquals(1, undone)
+    }
+
+    @Test
+    fun backDismissesDialogAndSheet() = runComposeUiTest {
+        var dialog = 0
+        var sheet = 0
+        var show by mutableStateOf("dialog")
+        var owner: OnBackPressedDispatcherOwner? = null
+        setContent(
+            still {
+                owner = LocalOnBackPressedDispatcherOwner.current
+                Box(Modifier.size(390.dp, 600.dp)) {
+                    if (show == "dialog") {
+                        Dialog("Excluir GitHub?", onDismiss = { dialog++ }, actions = {}) { BasicText("corpo") }
+                    } else {
+                        BottomSheet("Adicionar conta", onDismiss = { sheet++ }) { BasicText("item") }
+                    }
+                }
+            },
+        )
+        runOnUiThread { owner!!.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, dialog)
+        show = "sheet"
+        waitForIdle()
+        runOnUiThread { owner!!.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, sheet)
+        assertEquals(1, dialog)
+    }
+
+    @Test
+    fun overlaysNameTheirPaneAndGroupTheirContent() = runComposeUiTest {
+        setContent(
+            still {
+                Column {
+                    Box(Modifier.size(390.dp, 300.dp)) { Dialog("Excluir GitHub?", onDismiss = {}, actions = {}) { BasicText("corpo") } }
+                    Box(Modifier.size(390.dp, 300.dp)) { BottomSheet("Adicionar conta", onDismiss = {}) { BasicText("item") } }
+                }
+            },
+        )
+        listOf("Excluir GitHub?", "Adicionar conta").forEach { title ->
+            onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title).and(SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true)))
+                .assertExists()
+        }
+    }
+
+    @Test
+    fun scrimHidesTheListBeneathFromAccessibility() = runComposeUiTest {
+        setContent(
+            still {
+                Box(Modifier.size(390.dp, 600.dp)) {
+                    BasicText("Lista atrás", Modifier.testTag("behind"))
+                    BottomSheet("Adicionar conta", onDismiss = {}) { BasicText("item") }
+                }
+            },
+        )
+        val root = onRoot().fetchSemanticsNode()
+        val owner = root.root!!.semanticsOwner
+        val visible = uncoveredTexts(owner, root.id)
+        assertTrue("item" in visible, visible.toString())
+        assertFalse("Lista atrás" in visible, visible.toString())
+    }
+
+    @Test
+    fun listIsReachableByAccessibilityWithoutAnOverlay() = runComposeUiTest {
+        setContent(still { Box(Modifier.size(390.dp, 600.dp)) { BasicText("Lista atrás") } })
+        val root = onRoot().fetchSemanticsNode()
+        assertTrue("Lista atrás" in uncoveredTexts(root.root!!.semanticsOwner, root.id))
+    }
+
+    @Test
+    fun copiedRowAnnouncesStateSnackbarIsLiveAndTitleIsAHeading() = runComposeUiTest {
+        setContent(
+            still {
+                Column {
+                    AccountRow(account("GitHub", "sidneyroberto9"), "482913", 18, true, false, {}, {})
+                    Snackbar("Código copiado", Modifier.testTag("snack"))
+                    TopBar("Códigos")
+                }
+            },
+        )
+        onNodeWithTag("account-row").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Código copiado"))
+        onNodeWithTag("snack").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        onNodeWithText("Códigos").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+    }
+
+    @Test
+    fun subtitleAndIssuerNeverReachTheCodeAt360dp() = runComposeUiTest {
+        val issuer = "Clientes da consultoria de segurança"
+        val email = "sidney.roberto.dev.pessoal@servidor-muito-longo.com.br"
+        setContent(
+            still {
+                Box(Modifier.width(360.dp)) {
+                    AccountRow(account(issuer, email), "309241", 18, false, false, {}, {})
+                }
+            },
+        )
+        val codeLeft = onNodeWithText("309 241", useUnmergedTree = true).getBoundsInRoot().left
+        val subtitleRight = onNodeWithText(email, useUnmergedTree = true).getBoundsInRoot().right
+        val issuerRight = onNodeWithText(issuer, useUnmergedTree = true).getBoundsInRoot().right
+        assertTrue(subtitleRight <= codeLeft, "subtitle $subtitleRight > code $codeLeft")
+        assertTrue(issuerRight <= codeLeft, "issuer $issuerRight > code $codeLeft")
+    }
+
+    @Test
+    fun animatedPathsComposeAndSettleWithMotionOn() = runComposeUiTest {
+        var code by mutableStateOf("482913")
+        var left by mutableStateOf(18)
+        var copied by mutableStateOf(false)
+        var expanded by mutableStateOf(false)
+        var fabOpen by mutableStateOf(true)
+        setContent {
+            KlefkiTheme {
+                CompositionLocalProvider(LocalReduceMotion provides false) {
+                    Column {
+                        AccountRow(account("GitHub", "sidneyroberto9"), code, left, copied, false, {}, {})
+                        GroupHeader(Group("g1", "Google", expanded = expanded), 5, "Google", {}, {})
+                        Fab("Adicionar", {}, expanded = fabOpen)
+                        Box(Modifier.size(390.dp, 300.dp)) { Dialog("Excluir?", onDismiss = {}, actions = {}) { BasicText("corpo") } }
+                        Snackbar("Conta excluída")
+                    }
+                }
+            }
+        }
+        code = "615204"
+        left = 17
+        copied = true
+        expanded = true
+        fabOpen = false
+        waitForIdle()
+        mainClock.advanceTimeBy(1500)
+        onNodeWithText("615 204", useUnmergedTree = true).assertExists()
+        assertTrue(onAllNodesWithText("17 s", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        onNodeWithText("Excluir?").assertExists()
     }
 
     @Test
