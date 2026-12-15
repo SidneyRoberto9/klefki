@@ -1,0 +1,125 @@
+package dev.sid.klefki.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.ui.theme.KlefkiColors
+import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.KlefkiType
+import dev.sid.klefki.ui.theme.LocalReduceMotion
+
+// Título e subtítulo da linha (DESIGN.md, 2026-12-14):
+// - fora de grupo: serviço, e "apelido · e-mail" (ou só o e-mail) embaixo;
+// - em grupo de um serviço só (serviço e logo já estão no cabeçalho): o apelido, ou a parte local do
+//   e-mail, vira título, e embaixo vem o e-mail inteiro (com apelido) ou o domínio (sem apelido).
+internal fun accountRowTexts(account: Account, inSingleServiceGroup: Boolean): Pair<String, String?> {
+    val nickname = account.nickname?.takeIf { it.isNotBlank() }
+    val label = account.label.takeIf { it.isNotBlank() }
+    if (!inSingleServiceGroup) {
+        return account.issuer to listOfNotNull(nickname, label).joinToString(" · ").ifEmpty { null }
+    }
+    if (nickname != null) return nickname to label
+    val at = account.label.indexOf('@')
+    return if (at > 0) account.label.substring(0, at) to account.label.substring(at) else account.label to null
+}
+
+// A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp fixos em todos os estados.
+// O código é medido primeiro e tem largura fixa; título e subtítulo dividem o que sobra e cortam
+// (emissor no fim, e-mail no meio), então nada passa por cima do código.
+@Composable
+fun AccountRow(
+    account: Account,
+    code: String,
+    secondsLeft: Int,
+    copied: Boolean,
+    inSingleServiceGroup: Boolean,
+    onCopy: () -> Unit,
+    onMenu: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val reduceMotion = LocalReduceMotion.current
+    val background by animateColorAsState(
+        when {
+            copied -> KlefkiColors.accentSoft
+            pressed -> KlefkiColors.surface
+            else -> KlefkiColors.ground
+        },
+        tween(if (reduceMotion) 0 else 160),
+    )
+    val (title, subtitle) = accountRowTexts(account, inSingleServiceGroup)
+    Column(
+        modifier
+            .testTag("account-row")
+            .fillMaxWidth()
+            .height(88.dp)
+            .background(background)
+            .combinedClickable(
+                interactionSource = source,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = "Copiar código",
+                onLongClickLabel = "Abrir menu da conta",
+                onClick = onCopy,
+                onLongClick = onMenu,
+            )
+            .padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s3),
+    ) {
+        Row(
+            Modifier.height(40.dp),
+            horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ServiceIcon(account.issuer)
+            Column(Modifier.weight(1f)) {
+                BasicText(
+                    title,
+                    style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (subtitle != null) {
+                    BasicText(
+                        subtitle,
+                        style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
+                CodeDigits(code, if (copied) CodeState.Copied else CodeState.Visible, long = account.digits > 6)
+                KIcon(
+                    if (copied) IconName.Check else IconName.Copy,
+                    size = 20.dp,
+                    tint = if (copied) KlefkiColors.accent else KlefkiColors.inkFaint,
+                )
+            }
+        }
+        Spacer(Modifier.height(KlefkiSpacing.s2))
+        PeriodTimer(secondsLeft, account.periodSeconds, Modifier.padding(start = 52.dp))
+    }
+}
