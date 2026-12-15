@@ -210,9 +210,7 @@ class CodesScreenTest {
 
     @Test
     fun accountWithAnInvalidSecretShowsItsRowWithoutCodeAndNeverCopies() = runComposeUiTest {
-        val f = Fixture(SERVICES.take(2), NORMAL)
         val broken = Account("bad", "DigitalOcean", "sidney@sidroberto.dev", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
-        f.scope.cancel()
         val platform = FakePlatform()
         platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken)))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
