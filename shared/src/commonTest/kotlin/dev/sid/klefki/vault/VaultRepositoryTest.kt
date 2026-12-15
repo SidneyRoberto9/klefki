@@ -205,6 +205,42 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun restoreRejectsNewerVersionWithoutWriting() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        assertFailsWith<IllegalArgumentException> { r.restore(Vault(version = VaultCodec.CURRENT_VERSION + 1)) }
+        assertEquals(0, store.writes)
+        assertEquals(Vault(), r.vault.value)
+    }
+
+    @Test
+    fun restoreDropsAccountsWithUnusableParameters() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        fun account(id: String, secret: String = "JBSWY3DPEHPK3PXP", digits: Int = 6, period: Int = 30) =
+            Account(id, "X", id, null, secret, dev.sid.klefki.totp.HashAlgorithm.SHA1, digits, period, null, 1L)
+        val good = account("good")
+        r.restore(
+            Vault(
+                accounts = listOf(
+                    good,
+                    account("bad-chars", secret = "1!?"),
+                    account("empty", secret = ""),
+                    account("padding-only", secret = "===="),
+                    account("digits", digits = 7),
+                    account("period", period = 45),
+                ),
+            ),
+        )
+        assertEquals(listOf(good), r.vault.value.accounts)
+        val reloaded = repo(store)
+        reloaded.load()
+        assertEquals(listOf(good), reloaded.vault.value.accounts)
+    }
+
+    @Test
     fun restoreFromOkReplacesEverything() = runTest {
         val store = FakeSecureStore()
         val r = repo(store)

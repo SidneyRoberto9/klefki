@@ -4,6 +4,7 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
+import dev.sid.klefki.model.params
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
 import kotlinx.coroutines.CancellationException
@@ -78,10 +79,14 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /**
      * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
      * Works from Ok, Empty or Corrupt; call only after the user confirms, since it overwrites the stored data.
+     * Throws [IllegalArgumentException] (nothing written) for a vault newer than [VaultCodec.CURRENT_VERSION], which
+     * the next [load] would refuse; accounts whose secret or parameters cannot generate a code are dropped.
      */
     suspend fun restore(v: Vault) = mutex.withLock {
-        store.write(VaultCodec.encode(v))
-        state.value = v
+        require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
+        val clean = v.copy(accounts = v.accounts.filter { runCatching { it.params() }.isSuccess })
+        store.write(VaultCodec.encode(clean))
+        state.value = clean
         writable = true
     }
 
