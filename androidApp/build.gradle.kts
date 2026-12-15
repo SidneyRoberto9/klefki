@@ -18,6 +18,17 @@ android {
         versionName = "0.1.0"
     }
 
+    // Um APK por arquitetura: o leitor de QR do ML Kit traz ~5 MB de biblioteca nativa por ABI. O celular instala
+    // o arm64-v8a (o armeabi-v7a cobre aparelhos 32 bits); o x86_64 é só para o emulador.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
