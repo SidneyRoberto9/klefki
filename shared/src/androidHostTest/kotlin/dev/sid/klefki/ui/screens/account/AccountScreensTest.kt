@@ -232,7 +232,7 @@ class AccountScreensTest {
         onNodeWithText("Excluir").performClick()
         settle()
         onNodeWithText("Excluir GitHub?").assertExists()
-        onNodeWithText("sidneyroberto9 deixa de gerar códigos neste aparelho", substring = true).assertExists()
+        onNodeWithText("A conta deixa de gerar códigos neste aparelho", substring = true).assertExists()
         onNodeWithText("Cancelar").performClick()
         waitForIdle()
         assertEquals(6, f.accounts.size)

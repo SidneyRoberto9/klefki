@@ -134,7 +134,6 @@ private fun Divider(margin: Dp) =
 @Composable
 internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val name = account.label.ifBlank { "Esta conta" }
     Dialog(
         "Excluir ${account.displayName}?",
         onDismiss = onDismiss,
@@ -153,7 +152,7 @@ internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () 
         },
     ) {
         BasicText(
-            "$name deixa de gerar códigos neste aparelho. Você pode desfazer por alguns segundos; depois disso o segredo só volta com um backup.",
+            "A conta deixa de gerar códigos neste aparelho. Você pode desfazer por alguns segundos; depois disso o segredo só volta com um backup.",
             style = KlefkiType.md.copy(color = KlefkiColors.inkDim),
         )
     }
