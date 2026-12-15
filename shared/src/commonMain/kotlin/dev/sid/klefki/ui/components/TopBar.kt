@@ -17,6 +17,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -53,7 +55,7 @@ fun TopBar(
         } else {
             BasicText(
                 title.orEmpty(),
-                Modifier.weight(1f),
+                Modifier.weight(1f).semantics { heading() },
                 style = KlefkiType.lg.copy(color = KlefkiColors.ink),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
