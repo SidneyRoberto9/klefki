@@ -68,7 +68,7 @@ class AppState(
 
     val account = AccountState(repo, platform)
 
-    val settings = SettingsState(repo, platform)
+    val settings = SettingsState(repo, platform, clock)
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null

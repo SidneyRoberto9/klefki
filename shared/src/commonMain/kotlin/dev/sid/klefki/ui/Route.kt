@@ -13,6 +13,7 @@ sealed interface Route {
     data class CreateGroup(val editId: String?, val preselect: String? = null) : Route
     data class GroupActions(val id: String) : Route
     data object Settings : Route
+    data object ClockSync : Route
     data object ExportBackup : Route
     data object Import : Route
 

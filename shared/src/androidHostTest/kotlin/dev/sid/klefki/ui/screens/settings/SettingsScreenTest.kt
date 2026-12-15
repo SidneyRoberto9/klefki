@@ -39,10 +39,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
+// 52_367 s = 14:32:47 em UTC, a hora do aparelho no frame 6.6.
 private class Fixture(offset: Long? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform().also { it.networkTime.offset = offset }
-    val app = AppState(platform, { 13L }, scope, start = Route.Settings)
+    val app = AppState(platform, { 52_367L }, scope, start = Route.Settings)
 
     init {
         runBlocking { app.repo.load() }
@@ -116,7 +117,7 @@ class SettingsScreenTest {
         show(f)
         waitUntil(timeoutMillis = 2_000) { onAllNodesWithTextCount("Sincronia do relógio") == 1 }
         onNodeWithText("-20 s").assertExists()
-        onNodeWithText("Relógio do aparelho atrasado").assertExists()
+        onNodeWithText("Comparado à hora de rede").assertExists()
         f.scope.cancel()
     }
 
@@ -170,6 +171,58 @@ class SettingsScreenTest {
         waitUntil(timeoutMillis = 2_000) { onAllNodesWithTextCount("Sincronia do relógio") == 1 }
         onNodeWithText("Versão").performScrollTo()
         capture("settings-6-6-end")
+        f.scope.cancel()
+    }
+
+    private fun ComposeUiTest.openClockSync(f: Fixture) {
+        show(f)
+        waitUntil(timeoutMillis = 2_000) { onAllNodesWithTextCount("Sincronia do relógio") == 1 }
+        onNodeWithText("Sincronia do relógio").performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun tappingTheWarnClockRowOpensTheClockSyncScreenOfFrame66() = runComposeUiTest {
+        val f = Fixture(offset = -47)
+        openClockSync(f)
+        assertEquals(Route.ClockSync, f.app.route.value)
+        listOf(
+            "+47 s", "relógio do aparelho adiantado", "Hora do aparelho", "14:32:47", "Hora da rede", "14:32:00", "Fonte",
+            "hora de rede do Android", "Abrir ajustes de data e hora", "Verificar de novo",
+            "O TOTP depende da hora. Com mais de 30 s de diferença, o serviço recusa o código, mesmo digitado certo.",
+            "Ative “Data e hora automáticas” no Android e volte aqui.",
+            "Compara com a hora de rede do Android. É uma dica, não segurança.",
+        ).forEach { onNodeWithText(it).assertExists() }
+        capture("settings-6-6-clock")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun anOkClockRowIsNotClickable() = runComposeUiTest {
+        val f = Fixture(offset = 1)
+        openClockSync(f)
+        assertEquals(Route.Settings, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun checkAgainReadsTheNetworkTimeAgain() = runComposeUiTest {
+        val f = Fixture(offset = -47)
+        openClockSync(f)
+        f.platform.networkTime.offset = -50
+        onNodeWithText("Verificar de novo").performClick()
+        waitUntil(timeoutMillis = 2_000) { onAllNodesWithTextCount("+50 s") == 1 }
+        onNodeWithText("+47 s").assertDoesNotExist()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun openDateSettingsCallsThePlatform() = runComposeUiTest {
+        val f = Fixture(offset = -47)
+        openClockSync(f)
+        onNodeWithText("Abrir ajustes de data e hora").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.clockSettings.opened)
         f.scope.cancel()
     }
 

@@ -41,12 +41,13 @@ private enum class Choice { LockAfter, ClipboardClear }
 private const val SAVE_FAILED = "Não foi possível salvar o ajuste."
 
 // Ajustes (frames 6.1 e 6.6): segurança, códigos, backup e sobre. As duas escolhas de tempo abrem uma folha com um Radio por opção.
-// Computadores pareados entra com o plano 4. A linha do relógio só existe quando o aparelho sabe a hora de rede.
+// Computadores pareados entra com o plano 4. A linha do relógio só existe quando o aparelho sabe a hora de rede,
+// e só leva ao detalhe quando está fora de sincronia (o frame 6.6 só tem esse estado).
 @Composable
 fun SettingsScreen(app: AppState) {
     val state = app.settings
     val vault by app.repo.vault.collectAsState()
-    val clock by state.clockOffset.collectAsState()
+    val clock by state.clockReading.collectAsState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var choice by remember { mutableStateOf<Choice?>(null) }
@@ -80,11 +81,12 @@ fun SettingsScreen(app: AppState) {
                     icon = { KIcon(IconName.Paste) },
                     trailing = { ListItemValue(durationLabel(vault.settings.clipboardClearSeconds), KlefkiColors.ink) },
                 )
-                clock?.let { offset ->
-                    val row = clockRow(offset)
+                clock?.let { reading ->
+                    val row = clockRow(reading.offset)
                     ListItem(
                         "Sincronia do relógio",
                         supporting = row.supporting,
+                        onClick = if (row.warn) ({ app.push(Route.ClockSync) }) else null,
                         icon = { KIcon(IconName.Clock) },
                         trailing = { ListItemValue(row.value, if (row.warn) KlefkiColors.warn else KlefkiColors.ok) },
                     )

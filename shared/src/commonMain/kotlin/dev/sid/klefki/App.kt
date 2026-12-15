@@ -29,6 +29,7 @@ import dev.sid.klefki.ui.screens.codes.CodesScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
 import dev.sid.klefki.ui.screens.lock.LockScreen
+import dev.sid.klefki.ui.screens.settings.ClockSyncScreen
 import dev.sid.klefki.ui.screens.settings.SettingsScreen
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
@@ -96,6 +97,7 @@ internal fun AppRoutes(app: AppState) {
             is Route.ShowSecret -> ShowSecretScreen(route.id, app)
             Route.Reorder -> ReorderScreen(app)
             Route.Settings -> SettingsScreen(app)
+            Route.ClockSync -> ClockSyncScreen(app)
             else -> Placeholder(route)
         }
     }
