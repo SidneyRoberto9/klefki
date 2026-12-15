@@ -1,5 +1,6 @@
 package dev.sid.klefki.platform
 
+import android.os.SystemClock
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -24,6 +25,23 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
+/**
+ * Suppresses a text seen again within [windowMs]. The window slides on every sighting, so a QR that stays
+ * in view is reported once, and aiming at it again after looking away (or dismissing a result) scans it again.
+ */
+internal class ScanDeduper(private val windowMs: Long = 2_000, private val now: () -> Long) {
+    private var last: String? = null
+    private var lastAt = 0L
+
+    fun accept(text: String): Boolean {
+        val t = now()
+        val repeat = text == last && t - lastAt < windowMs
+        last = text
+        lastAt = t
+        return !repeat
+    }
+}
+
 /** Camera preview bound to the activity lifecycle; ML Kit (bundled model) decodes QR codes only. */
 class AndroidQrScanner(private val activity: FragmentActivity) : QrScannerView {
     @Composable
@@ -40,7 +58,7 @@ class AndroidQrScanner(private val activity: FragmentActivity) : QrScannerView {
             )
             var provider: ProcessCameraProvider? = null
             var disposed = false
-            var last: String? = null
+            val deduper = ScanDeduper(now = SystemClock::elapsedRealtime)
 
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -51,25 +69,36 @@ class AndroidQrScanner(private val activity: FragmentActivity) : QrScannerView {
                     proxy.close()
                     return@setAnalyzer
                 }
-                scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
-                    .addOnSuccessListener(mainExecutor) { codes ->
-                        val text = codes.firstNotNullOfOrNull { it.rawValue }
-                        if (!disposed && text != null && text != last) {
-                            last = text
-                            currentOnScan(text)
+                try {
+                    scanner.process(InputImage.fromMediaImage(image, proxy.imageInfo.rotationDegrees))
+                        .addOnSuccessListener(mainExecutor) { codes ->
+                            val text = codes.firstNotNullOfOrNull { it.rawValue }
+                            if (!disposed && text != null && deduper.accept(text)) currentOnScan(text)
                         }
-                    }
-                    .addOnCompleteListener(mainExecutor) { proxy.close() }
+                        .addOnCompleteListener(mainExecutor) { proxy.close() }
+                } catch (e: Exception) {
+                    proxy.close()
+                }
             }
 
             val future = ProcessCameraProvider.getInstance(activity)
             future.addListener({
                 if (disposed) return@addListener
-                val cameraProvider = future.get()
-                provider = cameraProvider
-                val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
-                cameraProvider.unbindAll()
-                camera = cameraProvider.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                // No camera or CameraX failed to start: leave the preview empty instead of crashing.
+                try {
+                    val cameraProvider = future.get()
+                    provider = cameraProvider
+                    val selector = when {
+                        cameraProvider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
+                        cameraProvider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
+                        else -> return@addListener
+                    }
+                    val preview = Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+                    cameraProvider.unbindAll()
+                    camera = cameraProvider.bindToLifecycle(activity, selector, preview, analysis)
+                } catch (e: Exception) {
+                    camera = null
+                }
             }, mainExecutor)
 
             onDispose {
