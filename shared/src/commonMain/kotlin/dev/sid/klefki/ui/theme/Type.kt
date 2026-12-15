@@ -3,6 +3,7 @@ package dev.sid.klefki.ui.theme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -50,7 +51,7 @@ internal fun rememberKlefkiTypes(): KlefkiTypes {
         Font(Res.font.JetBrainsMono_Regular, FontWeight.Normal),
         Font(Res.font.JetBrainsMono_SemiBold, FontWeight.SemiBold),
     )
-    return androidx.compose.runtime.remember(family) { KlefkiTypes(family) }
+    return remember(family) { KlefkiTypes(family) }
 }
 
 object KlefkiType {
