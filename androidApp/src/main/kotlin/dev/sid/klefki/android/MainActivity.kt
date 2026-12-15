@@ -1,15 +1,28 @@
 package dev.sid.klefki.android
 
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
 import dev.sid.klefki.platform.AndroidPlatform
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : FragmentActivity() {
+    private val windowFocused = MutableStateFlow(true)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this)
-        setContent { App(platform) }
+        // "Remover animações" do Android zera a escala de duração das animações.
+        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        setContent { App(platform, windowFocused, reduceMotion) }
+    }
+
+    // A limpeza da área de transferência só funciona com a janela em foco (Android 10+), então o app
+    // avisa a lista de códigos quando o foco volta.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        windowFocused.value = hasFocus
     }
 }
