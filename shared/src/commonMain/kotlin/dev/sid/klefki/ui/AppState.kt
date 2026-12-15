@@ -26,6 +26,9 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.plus
 
+/** As telas que o fluxo de importar do cofre corrompido (aberto da tela de bloqueio) percorre. */
+private val LOCK_FLOW = setOf(Route.Import, Route.ScanQr)
+
 /** Maior ausência que um fluxo externo (ver [AppState.external]) segura sem bloquear: a maior opção de "Bloquear após". */
 private val EXTERNAL_HOLD_MAX = 5.minutes
 
@@ -148,11 +151,15 @@ class AppState(
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */
     fun consumeUnlockFade(): Boolean = fadeCodes.also { fadeCodes = false }
 
+    // Com o bloqueio na raiz só o caminho de importar (Corrupt -> Importar -> Ler QR) navega: um toque que chega
+    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele.
+    private fun List<Route>.allows(r: Route) = first() != Route.Lock || r in LOCK_FLOW
+
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
-    fun push(r: Route) = _stack.update { if (it.last() == r) it else it + r }
+    fun push(r: Route) = _stack.update { if (it.last() == r || !it.allows(r)) it else it + r }
 
     /** Troca a tela do topo (a folha de escolha some e o Voltar da nova tela vai direto à lista). */
-    fun replace(r: Route) = _stack.update { it.dropLast(1) + r }
+    fun replace(r: Route) = _stack.update { if (it.allows(r)) it.dropLast(1) + r else it }
 
     /** Desempilha até [r] ficar no topo; sem [r] na pilha não faz nada. */
     fun popTo(r: Route) = _stack.update { stack ->
