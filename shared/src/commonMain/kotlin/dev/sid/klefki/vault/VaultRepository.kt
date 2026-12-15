@@ -104,9 +104,13 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(accounts = v.accounts + account) to AddResult.Added(account)
     }
 
+    /** The secret is validated only when it changes, so an account whose stored secret is unusable can still be renamed. */
     suspend fun update(a: Account) = mutate { v ->
-        require(runCatching { Base32.decode(a.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
-            "Não foi possível usar esse segredo."
+        val current = v.accounts.firstOrNull { it.id == a.id }
+        if (current == null || a.secretBase32 != current.secretBase32) {
+            require(runCatching { Base32.decode(a.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
+                "Não foi possível usar esse segredo."
+            }
         }
         v.copy(accounts = v.accounts.map { if (it.id == a.id) a else it }) to Unit
     }
@@ -115,10 +119,14 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(accounts = v.accounts.filterNot { it.id == id }) to Unit
     }
 
-    /** Puts back an account deleted a moment ago, at [index] (clamped); does nothing if its id is already there. */
+    /**
+     * Puts back an account deleted a moment ago, at [index] (clamped); does nothing if its id is already there.
+     * A group that was deleted in the meantime is dropped from the account.
+     */
     suspend fun undelete(a: Account, index: Int) = mutate { v ->
         if (v.accounts.any { it.id == a.id }) return@mutate v to Unit
-        v.copy(accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), a) }) to Unit
+        val back = if (a.groupId != null && v.groups.none { it.id == a.groupId }) a.copy(groupId = null) else a
+        v.copy(accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), back) }) to Unit
     }
 
     suspend fun move(id: String, toIndex: Int) = mutate { v ->

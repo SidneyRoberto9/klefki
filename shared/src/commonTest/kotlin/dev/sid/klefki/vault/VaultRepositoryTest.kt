@@ -6,6 +6,7 @@ import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -129,6 +130,37 @@ class VaultRepositoryTest {
         r.delete(c.id)
         r.undelete(c, 99)
         assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+    }
+
+    @Test
+    fun updateKeepsAnInvalidSecretWhenOnlyTheNamesChange() = runTest {
+        val broken = Account("bad", "DigitalOcean", "sid", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
+        val store = FakeSecureStore(VaultCodec.encode(Vault(accounts = listOf(broken))))
+        val r = repo(store)
+        r.load()
+        r.update(broken.copy(issuer = "DO", nickname = "Pessoal"))
+        assertEquals(broken.copy(issuer = "DO", nickname = "Pessoal"), r.vault.value.accounts.single())
+        assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "2!?")) }
+        assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "")) }
+        assertEquals("DO", r.vault.value.accounts.single().issuer)
+    }
+
+    @Test
+    fun undeleteDropsAGroupThatNoLongerExists() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b) = r.addAll("a", "b")
+        r.upsertGroup(Group("g", "G"), listOf(b.id))
+        val grouped = r.vault.value.accounts.first { it.id == b.id }
+        r.delete(b.id)
+        r.deleteGroup("g")
+        r.undelete(grouped, 1)
+        assertEquals(listOf(a.id, b.id), r.vault.value.accounts.map { it.id })
+        assertNull(r.vault.value.accounts.last().groupId)
+        r.delete(b.id)
+        r.upsertGroup(Group("g2", "G2"), listOf(a.id))
+        r.undelete(grouped.copy(groupId = "g2"), 1)
+        assertEquals("g2", r.vault.value.accounts.last().groupId)
     }
 
     @Test
