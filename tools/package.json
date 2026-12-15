@@ -1,0 +1,11 @@
+{
+  "name": "klefki-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen-icons": "node gen-icons.mjs"
+  },
+  "devDependencies": {
+    "lucide-static": "1.82.0"
+  }
+}
