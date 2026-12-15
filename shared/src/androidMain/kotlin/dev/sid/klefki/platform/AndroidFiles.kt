@@ -10,8 +10,15 @@ import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -21,13 +28,54 @@ import java.io.InputStream
 class AndroidFiles(private val activity: FragmentActivity) : Files {
     private var pending: CompletableDeferred<Uri?>? = null
 
-    private val createLauncher = activity.registerForActivityResult(CreateDocumentOfType()) { pending?.complete(it) }
-    private val openLauncher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { pending?.complete(it) }
+    private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val createLauncher = activity.registerForActivityResult(CreateDocumentOfType()) { deliver(it, created = true) }
+    private val openLauncher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(it, created = false) }
+
+    /**
+     * The picker's answer goes to whoever still waits for it. A save picker that is answered after its caller gave up
+     * (cancelled while the picker was open) has already created an empty document that nobody will write: delete it.
+     * Returns that cleanup, for tests.
+     */
+    internal fun deliver(uri: Uri?, created: Boolean): Job? {
+        val waiting = pending
+        if (waiting != null && waiting.isActive) {
+            waiting.complete(uri)
+            return null
+        }
+        if (!created || uri == null) return null
+        return cleanup.launch { deleteIfEmpty(uri) }
+    }
 
     override suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean {
-        val uri = pick { createLauncher.launch(mime to suggestedName) } ?: return false
-        write(uri, bytes)
+        val uri = pick(created = true) { createLauncher.launch(mime to suggestedName) } ?: return false
+        saveTo(uri, bytes)
         return true
+    }
+
+    // The picker created the document before this runs; if the write never happens (cancelled first) or fails before
+    // the stream opens, it would stay behind empty. [write] already deletes what it opened.
+    internal suspend fun saveTo(uri: Uri, bytes: ByteArray) {
+        try {
+            write(uri, bytes)
+        } catch (e: Throwable) {
+            withContext(NonCancellable + Dispatchers.IO) { deleteIfEmpty(uri) }
+            throw e
+        }
+    }
+
+    // Only a document the provider says is empty goes: a size that is non-zero or unknown may be the user's own file
+    // (a provider that reuses the name) that was never truncated.
+    private fun deleteIfEmpty(uri: Uri) {
+        try {
+            val size = activity.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null
+            }
+            if (size == 0L) DocumentsContract.deleteDocument(activity.contentResolver, uri)
+        } catch (e: Exception) {
+            // Best effort: a provider that refuses leaves the empty file, which is all it was.
+        }
     }
 
     // Uma falha no meio deixaria um .totp pela metade na pasta escolhida: some com ele (se o provedor deixar) e repassa o erro.
@@ -72,7 +120,8 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
     } ?: uri.lastPathSegment ?: "arquivo"
 
     /** Launches on the main thread and waits for the picked Uri; null on cancel or when no picker app exists. */
-    internal suspend fun pick(launch: () -> Unit): Uri? {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun pick(created: Boolean = false, launch: () -> Unit): Uri? {
         val done = withContext(Dispatchers.Main.immediate) {
             pending?.complete(null)
             val deferred = CompletableDeferred<Uri?>().also { pending = it }
@@ -84,7 +133,16 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
                 null
             }
         }
-        return done?.await()
+        return try {
+            done?.await()
+        } catch (e: CancellationException) {
+            // The answer may have landed in the instant before the cancellation was seen; a created document is then lost.
+            val lost = if (created && done?.isCompleted == true && !done.isCancelled) done.getCompleted() else null
+            // A picker still open will answer into the void: [deliver] must know nobody waits.
+            done?.cancel()
+            if (lost != null) cleanup.launch { deleteIfEmpty(lost) }
+            throw e
+        }
     }
 
     // Backups and JSON exports are tiny; the cap also covers providers that report no size.

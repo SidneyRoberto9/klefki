@@ -9,14 +9,21 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import android.view.WindowManager
 import androidx.fragment.app.FragmentActivity
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.yield
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -143,6 +150,70 @@ class AndroidPlatformTest {
         assertEquals(emptyList(), ProbeProvider.deleted)
     }
 
+    // The save picker already created the document when the Uri came back; a write that never starts leaves it empty.
+    @Test
+    fun aSaveThatFailsBeforeTheStreamOpensDeletesTheEmptyDocument() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val uri = Uri.parse("content://probe.docs/document/empty.totp")
+
+        assertFailsWith<IOException> { runBlocking { AndroidFiles(activity).saveTo(uri, byteArrayOf(1)) } }
+
+        assertEquals(listOf(uri), ProbeProvider.deleted)
+    }
+
+    @Test
+    fun aFailedSaveNeverDeletesADocumentThatMayStillHoldAnOlderBackup() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val files = AndroidFiles(activity)
+
+        // Not truncated yet and non-empty, or a provider that does not report the size: could be the user's own file.
+        listOf("full.totp", "unknown.totp").forEach {
+            val uri = Uri.parse("content://probe.docs/document/$it")
+            assertFailsWith<IOException> { runBlocking { files.saveTo(uri, byteArrayOf(1)) } }
+        }
+
+        assertEquals(emptyList(), ProbeProvider.deleted)
+    }
+
+    @Test
+    fun aPickerResultThatArrivesAfterCancellingDeletesTheEmptyDocumentButNeverAnOpenedFile() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val files = AndroidFiles(activity)
+        val created = Uri.parse("content://probe.docs/document/empty.totp")
+        val chosen = Uri.parse("content://probe.docs/document/empty-too.totp")
+
+        runBlocking {
+            val picking = launch(Dispatchers.Unconfined) { files.pick { } }
+            picking.cancelAndJoin()
+            files.deliver(chosen, created = false)
+            files.deliver(created, created = true)?.join()
+        }
+
+        assertEquals(listOf(created), ProbeProvider.deleted)
+    }
+
+    @Test
+    fun aDocumentCreatedAtTheSameMomentTheCallerIsCancelledIsDeleted() {
+        ProbeProvider.deleted.clear()
+        Robolectric.setupContentProvider(ProbeProvider::class.java, "probe.docs")
+        val files = AndroidFiles(activity)
+        val created = Uri.parse("content://probe.docs/document/empty.totp")
+
+        runBlocking {
+            val picking = launch { files.pick(created = true) { } }
+            yield()
+            // The answer lands, and the caller is cancelled before it resumes: the Uri would be lost.
+            files.deliver(created, created = true)
+            picking.cancelAndJoin()
+            delay(200)
+        }
+
+        assertEquals(listOf(created), ProbeProvider.deleted)
+    }
+
     @Test
     fun deduperSuppressesRepeatsUntilTheCodeLeavesView() {
         var now = 0L
@@ -214,7 +285,16 @@ class ProbeProvider : ContentProvider() {
         return Bundle()
     }
 
-    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? = null
+    // A provider that reports sizes for some documents: "empty*" holds nothing, "full*" an older backup, the rest do not say.
+    override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor? {
+        val name = uri.lastPathSegment.orEmpty()
+        val size = when {
+            name.startsWith("empty") -> 0L
+            name.startsWith("full") -> 42L
+            else -> return null
+        }
+        return MatrixCursor(arrayOf(OpenableColumns.SIZE)).apply { addRow(arrayOf<Any>(size)) }
+    }
 
     override fun getType(uri: Uri): String? = null
 
