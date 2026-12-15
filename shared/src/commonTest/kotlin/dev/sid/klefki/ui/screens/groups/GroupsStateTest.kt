@@ -235,4 +235,55 @@ class GroupsStateTest {
         assertTrue(s.repo.vault.value.groups.isEmpty())
         assertNull(s.groups.notice.value)
     }
+
+    @Test
+    fun undoingACreationPutsMovedAccountsBackInTheirOldGroup() = runTest {
+        val s = setup()
+        s.googles(3)
+        s.add("AWS", "root")
+        s.groups.save(null, "A", s.ids("Google").take(2))
+        val a = s.repo.vault.value.groups.single().id
+        val moved = s.ids("Google").take(2)
+
+        s.groups.save(null, "B", moved)
+        val b = s.repo.vault.value.groups.first { it.name == "B" }.id
+        assertTrue(s.repo.vault.value.accounts.filter { it.id in moved }.all { it.groupId == b })
+        s.groups.undo(s.groups.notice.value!!)
+        runCurrent()
+
+        val vault = s.repo.vault.value
+        assertEquals(listOf("A"), vault.groups.map { it.name })
+        assertTrue(vault.accounts.filter { it.id in moved }.all { it.groupId == a })
+        assertNull(vault.accounts.first { it.issuer == "AWS" }.groupId)
+    }
+
+    @Test
+    fun undoSkipsAnOldGroupThatNoLongerExists() = runTest {
+        val s = setup()
+        s.googles(2)
+        s.groups.save(null, "A", s.ids("Google"))
+        val a = s.repo.vault.value.groups.single().id
+        s.groups.save(null, "B", s.ids("Google"))
+        s.groups.delete(a)
+        s.groups.undo(s.groups.notice.value!!)
+        runCurrent()
+        assertEquals(emptyList(), s.repo.vault.value.groups)
+        assertTrue(s.repo.vault.value.accounts.all { it.groupId == null })
+    }
+
+    @Test
+    fun issuerSpellingVariantsCountAsOneForSuggestionAndSingleIssuer() = runTest {
+        val s = setup()
+        s.add("Google", "a@gmail.com")
+        s.add("google ", "b@gmail.com")
+        s.add("GOOGLE", "c@gmail.com")
+        s.add("Google", "d@gmail.com")
+        s.add("Góogle", "e@gmail.com")
+        assertEquals(GroupSuggestion("Google", 5), s.codes.suggestion.value)
+
+        s.groups.acceptSuggestion(s.codes.suggestion.value!!)
+        runCurrent()
+        assertEquals(5, s.repo.vault.value.accounts.count { it.groupId != null })
+        assertEquals("Google", (s.items().first() as CodesItem.Header).singleIssuer)
+    }
 }
