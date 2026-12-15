@@ -30,6 +30,7 @@ import dev.sid.klefki.ui.theme.rememberEnter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Clock
+import kotlin.time.TimeSource
 
 const val APP_NAME = "Klefki"
 
@@ -44,13 +45,15 @@ fun App(
     windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
     visible: StateFlow<Boolean> = MutableStateFlow(true),
     reduceMotion: Boolean = false,
+    // Relógio do "bloquear após"; a casca da plataforma passa um que conta o aparelho em suspensão (no Android, elapsedRealtime).
+    timeSource: TimeSource = TimeSource.Monotonic,
 ) {
     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
         KlefkiTheme {
             val scope = rememberCoroutineScope()
             val app = remember {
                 val millis = { Clock.System.now().toEpochMilliseconds() }
-                AppState(platform, { millis() / 1_000 }, scope, windowFocused, visible, millis)
+                AppState(platform, { millis() / 1_000 }, scope, windowFocused, visible, millis, timeSource = timeSource)
             }
             val stack by app.stack.collectAsState()
             BackHandler(enabled = stack.size > 1) { app.pop() }

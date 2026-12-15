@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
 import dev.sid.klefki.platform.AndroidPlatform
+import dev.sid.klefki.platform.ElapsedRealtimeTimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : FragmentActivity() {
@@ -17,7 +18,7 @@ class MainActivity : FragmentActivity() {
         val platform = AndroidPlatform(this)
         // "Remover animações" do Android zera a escala de duração das animações.
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        setContent { App(platform, windowFocused, visible, reduceMotion) }
+        setContent { App(platform, windowFocused, visible, reduceMotion, ElapsedRealtimeTimeSource) }
     }
 
     // O relógio dos códigos só anda com a Activity pelo menos STARTED.
