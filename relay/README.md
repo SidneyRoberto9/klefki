@@ -27,7 +27,7 @@ The image runs as the non-root `node` user and has a health check on `/healthz`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | Port the HTTP server listens on. |
-| `TRUST_PROXY` | unset | Set to `1` when the server sits behind a reverse proxy. The client IP is then taken from the first entry of `X-Forwarded-For`, which is used for rate limiting. |
+| `TRUST_PROXY` | unset (the Docker image sets `1`) | Set to `1` when the server sits behind a reverse proxy. The client IP is then taken from the first entry of `X-Forwarded-For`, which is used for rate limiting. |
 
 ## API
 
@@ -47,4 +47,9 @@ Behaviour to know:
 - A GET does not delete the blob. The consumer calls DELETE when it is done.
 - `wait` is capped at 25 seconds.
 - Limits: 10 000 live entries, and 120 requests per minute per IP.
-- CORS is open (`Access-Control-Allow-Origin: *`).
+- CORS is open: `Access-Control-Allow-Origin: *`, methods `GET, PUT, DELETE, OPTIONS`, header `content-type`.
+
+## Deployment
+
+The production relay runs on Coolify at `https://relay.naofoibugfoifeature.com.br`, built from this
+folder's Dockerfile, behind Coolify's proxy (so `TRUST_PROXY=1`).
