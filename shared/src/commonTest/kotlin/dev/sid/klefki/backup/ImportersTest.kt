@@ -142,6 +142,9 @@ class ImportersTest {
         assertEquals("Acme", list[0].issuer)
         assertEquals("JBSWY3DPEHPK3PXP", list[0].secret())
         assertIs<BackupError.WrongPassword>(read(ImportSource.KlefkiBackup(bytes, "x")).exceptionOrNull())
+        val nicknamed = Vault(accounts = listOf(vault.accounts.single().copy(nickname = "Pessoal")))
+        val withNick = read(ImportSource.KlefkiBackup(BackupFile.write(nicknamed, "pw"), "pw")).getOrThrow()
+        assertEquals("Pessoal", withNick.single().nickname)
         assertIs<BackupError.NotBackup>(read(ImportSource.KlefkiBackup("{}".encodeToByteArray(), "pw")).exceptionOrNull())
     }
 

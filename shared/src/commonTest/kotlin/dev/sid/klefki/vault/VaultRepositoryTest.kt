@@ -231,4 +231,13 @@ class VaultRepositoryTest {
         assertIs<AddResult.Added>(both)
         assertEquals(2, r.vault.value.accounts.size)
     }
+
+    @Test
+    fun addAndImportKeepNickname() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        r.add(ParsedAccount("A", "a", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP")), "Pessoal"))
+        r.importAccounts(listOf(ParsedAccount("B", "b", TotpParams(Base32.decode("GEZDGNBVGY3TQOJQ")), "Trabalho")))
+        assertEquals(listOf("Pessoal", "Trabalho"), r.vault.value.accounts.map { it.nickname })
+    }
 }

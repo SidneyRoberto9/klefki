@@ -12,7 +12,12 @@ sealed class OtpAuthError(message: String) : Exception(message) {
     data class BadParameter(val name: String) : OtpAuthError("Não foi possível usar o parâmetro $name.")
 }
 
-data class ParsedAccount(val issuer: String, val label: String, val params: TotpParams)
+data class ParsedAccount(
+    val issuer: String,
+    val label: String,
+    val params: TotpParams,
+    val nickname: String? = null,
+)
 
 object OtpAuthUri {
     private const val PREFIX = "otpauth://"

@@ -38,7 +38,7 @@ object Importers {
             when (source) {
                 is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map { vault ->
                     vault.accounts.mapNotNull { a ->
-                        runCatching { a.params() }.getOrNull()?.let { ParsedAccount(a.issuer, a.label, it) }
+                        runCatching { a.params() }.getOrNull()?.let { ParsedAccount(a.issuer, a.label, it, a.nickname) }
                     }
                 }
                 is ImportSource.Json -> runCatching { json(source.bytes) }

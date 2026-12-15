@@ -157,6 +157,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         id = Uuid.random().toString(),
         issuer = p.issuer,
         label = p.label,
+        nickname = p.nickname,
         secretBase32 = Base32.encode(p.params.secret),
         algorithm = p.params.algorithm,
         digits = p.params.digits,
