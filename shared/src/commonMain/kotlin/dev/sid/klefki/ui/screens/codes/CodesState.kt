@@ -1,0 +1,151 @@
+package dev.sid.klefki.ui.screens.codes
+
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.params
+import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.Totp
+import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+// A Task 6 acrescenta cabeçalhos de grupo aqui.
+sealed interface CodesItem {
+    val key: String
+
+    /** [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). */
+    data class Row(val account: Account, val code: String?, val secondsLeft: Int, val copied: Boolean) : CodesItem {
+        override val key get() = account.id
+    }
+}
+
+private const val COPIED_MILLIS = 1_200L
+
+// ponytail: o relógio é em segundos, então o tick de 250 ms só limita o atraso da virada (<= 250 ms);
+// o recálculo é por janela de período e o fluxo só emite quando algo muda.
+private const val TICK_MILLIS = 250L
+
+class CodesState(
+    private val repo: VaultRepository,
+    private val platform: Platform,
+    private val clock: () -> Long,
+    private val scope: CoroutineScope,
+    private val windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
+) {
+    val query = MutableStateFlow("")
+
+    private val copiedId = MutableStateFlow<String?>(null)
+    private val cache = HashMap<String, Cached>()
+    private val toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private var copyJob: Job? = null
+    private var clearJob: Job? = null
+    private var pendingClear: PendingClear? = null
+
+    /** Recados passageiros ("Código copiado", só antes do Android 13, que já confirma sozinho). */
+    val snackbars: SharedFlow<String> = toasts
+
+    val accountCount: StateFlow<Int> =
+        repo.vault.map { it.accounts.size }.stateIn(scope, SharingStarted.Eagerly, repo.vault.value.accounts.size)
+
+    val items: StateFlow<List<CodesItem>> = combine(
+        repo.vault,
+        flow { while (true) { emit(clock()); delay(TICK_MILLIS) } }.distinctUntilChanged(),
+        query,
+        copiedId,
+    ) { vault, now, query, copied ->
+        val ids = vault.accounts.mapTo(HashSet()) { it.id }
+        cache.keys.retainAll(ids)
+        val needle = query.fold()
+        vault.accounts
+            .filter { needle.isEmpty() || it.matches(needle) }
+            .map { CodesItem.Row(it, cachedCode(it, now), secondsLeft(it, now), it.id == copied) }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    init {
+        scope.launch { windowFocused.collect { if (it) clearIfDue() } }
+    }
+
+    fun copy(id: String) {
+        val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
+        val now = clock()
+        val code = runCatching { Totp.code(account.params(), now) }.getOrNull() ?: return
+        platform.clipboard.copySensitive(code)
+        copiedId.value = id
+        copyJob?.cancel()
+        copyJob = scope.launch {
+            delay(COPIED_MILLIS)
+            copiedId.value = null
+        }
+        if (!platform.isAndroid13OrNewer) toasts.tryEmit("Código copiado")
+        scheduleClear(code, now)
+    }
+
+    // Só limpa com a janela em foco (no Android 10+ fora de foco a leitura da área vem vazia). Se o prazo
+    // vence em segundo plano, a limpeza fica pendente e roda quando o foco volta.
+    private fun scheduleClear(code: String, now: Long) {
+        val seconds = repo.vault.value.settings.clipboardClearSeconds
+        clearJob?.cancel()
+        if (seconds <= 0) return
+        pendingClear = PendingClear(code, now + seconds)
+        clearJob = scope.launch {
+            delay(seconds * 1_000L)
+            if (windowFocused.value) clearPending()
+        }
+    }
+
+    private fun clearIfDue() {
+        if (pendingClear?.let { clock() >= it.deadline } == true) clearPending()
+    }
+
+    private fun clearPending() {
+        val pending = pendingClear ?: return
+        pendingClear = null
+        platform.clipboard.clearIfStill(pending.code)
+    }
+
+    // Recalcula o código só quando a janela do período mudou (ou a conta mudou de segredo/parâmetros).
+    private fun cachedCode(a: Account, now: Long): String? {
+        val key = ParamsKey(a.secretBase32, a.algorithm, a.digits, a.periodSeconds)
+        val window = if (a.periodSeconds > 0) now / a.periodSeconds else -1L
+        val hit = cache[a.id]
+        if (hit != null && hit.key == key && hit.window == window) return hit.code
+        val params = hit?.takeIf { it.key == key }?.params ?: runCatching { a.params() }.getOrNull()
+        val code = params?.let { runCatching { Totp.code(it, now) }.getOrNull() }
+        cache[a.id] = Cached(key, params, window, code)
+        return code
+    }
+
+    private fun secondsLeft(a: Account, now: Long) =
+        if (a.periodSeconds > 0) a.periodSeconds - (now % a.periodSeconds).toInt() else 0
+
+    private data class ParamsKey(val secret: String, val algorithm: HashAlgorithm, val digits: Int, val period: Int)
+
+    private class Cached(val key: ParamsKey, val params: TotpParams?, val window: Long, val code: String?)
+
+    private class PendingClear(val code: String, val deadline: Long)
+}
+
+private fun Account.matches(needle: String) =
+    issuer.fold().contains(needle) || label.fold().contains(needle) || nickname.orEmpty().fold().contains(needle)
+
+private const val ACCENTED = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ"
+private const val PLAIN = "aaaaaaceeeeiiiinooooouuuuyy"
+
+// Sem caixa e sem acentos do latim (cobre pt-BR e o resto do latim-1); o resto passa como está.
+internal fun String.fold(): String = lowercase().map { c ->
+    val i = ACCENTED.indexOf(c)
+    if (i >= 0) PLAIN[i] else c
+}.joinToString("").trim()
