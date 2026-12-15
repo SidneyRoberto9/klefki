@@ -29,6 +29,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.components.accountRowTexts
 import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.launch
 
@@ -72,10 +73,10 @@ fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null)
                 item { SectionLabel("contas · as de outro grupo mudam para este") }
                 items(vault.accounts, key = { it.id }) { a ->
                     val other = a.groupId?.takeIf { it != editing?.id }?.let(groupNames::get)
-                    val sub = a.label.takeIf { it.isNotBlank() }
+                    val (title, sub) = accountRowTexts(a, inSingleServiceGroup = false)
                     val supporting = if (other != null) listOfNotNull("em $other", sub).joinToString(" · ") else sub
                     ListItem(
-                        title = a.issuer,
+                        title = title,
                         supporting = supporting,
                         supportingMaxLines = 1,
                         supportingOverflow = TextOverflow.MiddleEllipsis,
