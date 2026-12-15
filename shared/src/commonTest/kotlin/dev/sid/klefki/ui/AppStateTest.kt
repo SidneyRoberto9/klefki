@@ -1,0 +1,26 @@
+package dev.sid.klefki.ui
+
+import dev.sid.klefki.testing.FakePlatform
+import kotlinx.coroutines.test.TestScope
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class AppStateTest {
+    @Test
+    fun navigationIsAStackAndPopFailsAtTheRoot() {
+        val app = AppState(FakePlatform(), { 0L }, TestScope())
+        assertEquals(Route.Codes, app.route.value)
+        assertFalse(app.pop())
+
+        app.push(Route.AddChoice)
+        app.push(Route.EditAccount("a"))
+        assertEquals(Route.EditAccount("a"), app.route.value)
+        assertTrue(app.pop())
+        assertEquals(Route.AddChoice, app.route.value)
+        assertTrue(app.pop())
+        assertFalse(app.pop())
+        assertEquals(Route.Codes, app.route.value)
+    }
+}

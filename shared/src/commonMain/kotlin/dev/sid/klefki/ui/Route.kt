@@ -1,0 +1,23 @@
+package dev.sid.klefki.ui
+
+sealed interface Route {
+    data object Lock : Route
+    data object Codes : Route
+    data object AddChoice : Route
+    data object ScanQr : Route
+    data object EnterKey : Route
+    data class AccountActions(val id: String) : Route
+    data class EditAccount(val id: String) : Route
+    data class ShowSecret(val id: String) : Route
+    data object Reorder : Route
+    data class CreateGroup(val editId: String?) : Route
+    data class GroupActions(val id: String) : Route
+    data object Settings : Route
+    data object ExportBackup : Route
+    data object Import : Route
+
+    // Usadas no plano 4 (pareamento com a extensão).
+    data object PairedComputers : Route
+    data object PairComputer : Route
+    data object Request : Route
+}
