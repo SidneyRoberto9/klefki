@@ -94,14 +94,15 @@ fun SettingsScreen(app: AppState) {
                 SectionLabel("backup")
                 ListItem(
                     "Exportar backup",
+                    supporting = state.lastBackup(vault.settings),
                     onClick = { app.push(Route.ExportBackup) },
                     icon = { KIcon(IconName.Download) },
                     trailing = { KIcon(IconName.ChevronRight) },
                 )
                 ListItem(
-                    "Importar",
+                    "Importar backup",
                     onClick = { app.push(Route.Import) },
-                    icon = { KIcon(IconName.Upload) },
+                    icon = { KIcon(IconName.FileUp) },
                     trailing = { KIcon(IconName.ChevronRight) },
                 )
                 SectionLabel("sobre")

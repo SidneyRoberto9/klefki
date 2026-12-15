@@ -36,7 +36,10 @@ data class ImportResult(val added: Int, val skippedDuplicates: Int)
 class VaultRepository(private val store: SecureStore, private val clock: () -> Long) {
     private val state = MutableStateFlow(Vault())
     private val mutex = Mutex()
-    private var writable = false
+
+    /** false before [load] and while the stored vault is unreadable; only [restore] makes it true again from there. */
+    var writable = false
+        private set
 
     val vault: StateFlow<Vault> = state.asStateFlow()
 

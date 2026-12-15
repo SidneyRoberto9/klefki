@@ -112,6 +112,12 @@ object BackupFile {
         return "klefki-${y.toString().padStart(4, '0')}-${m.toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}.totp"
     }
 
+    /** "dd/MM/yyyy" do dia [epochDay] (dias desde a época). */
+    fun civilDate(epochDay: Long): String {
+        val (y, m, d) = civilFromDays(epochDay)
+        return "${d.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}/${y.toString().padStart(4, '0')}"
+    }
+
     private suspend fun key(password: String, salt: ByteArray): AES.GCM.Key = withContext(Dispatchers.Default) {
         val raw = provider.get(PBKDF2).secretDerivation(
             digest = SHA256,

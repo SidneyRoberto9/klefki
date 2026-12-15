@@ -1,5 +1,7 @@
 package dev.sid.klefki.ui.screens.settings
 
+import dev.sid.klefki.model.VaultSettings
+import dev.sid.klefki.testing.FakeClockSettings
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -141,5 +143,42 @@ class SettingsStateTest {
     @Test
     fun durationsReadAsInTheFrames() {
         assertEquals(listOf("Imediatamente", "30 s", "1 min", "5 min"), listOf(0, 30, 60, 300).map(::durationLabel))
+    }
+
+    private val day = 86_400L
+
+    private suspend fun lastBackup(backupAt: Long?, utcOffset: Int = 0, now: Long = 3 * day + 52_367L): String? {
+        val platform = FakePlatform(clockSettings = FakeClockSettings(utcOffset))
+        val repo = VaultRepository(platform.secureStore) { 0L }
+        repo.load()
+        val state = SettingsState(repo, platform) { now }
+        return state.lastBackup(VaultSettings(lastBackupAt = backupAt, lastBackupAccounts = 12))
+    }
+
+    @Test
+    fun lastBackupIsNullUntilThereIsOne() = runTest {
+        assertNull(lastBackup(null))
+    }
+
+    @Test
+    fun lastBackupSaysTodayYesterdayOrTheDate() = runTest {
+        assertEquals("Último: hoje às 09:12 · 12 contas", lastBackup(3 * day + 9 * 3_600 + 12 * 60))
+        assertEquals("Último: ontem às 23:59 · 12 contas", lastBackup(2 * day + 23 * 3_600 + 59 * 60))
+        assertEquals("Último: 01/01/1970 às 00:00 · 12 contas", lastBackup(0))
+    }
+
+    @Test
+    fun lastBackupUsesTheLocalDay() = runTest {
+        // 01:00 UTC do dia 3 é 22:00 do dia 2 em UTC-3; agora (14:32 UTC) já é dia 3 no fuso local.
+        assertEquals("Último: ontem às 22:00 · 12 contas", lastBackup(3 * day + 3_600, utcOffset = -3 * 3_600))
+    }
+
+    @Test
+    fun lastBackupWithOneAccountIsSingular() = runTest {
+        val platform = FakePlatform()
+        val repo = VaultRepository(platform.secureStore) { 0L }
+        repo.load()
+        val text = SettingsState(repo, platform) { 3 * day }.lastBackup(VaultSettings(lastBackupAt = 3 * day + 60, lastBackupAccounts = 1))
+        assertEquals("Último: hoje às 00:01 · 1 conta", text)
     }
 }

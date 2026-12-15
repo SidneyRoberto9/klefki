@@ -31,6 +31,10 @@ data class VaultSettings(
     val groupSuggestionDismissed: Boolean = false,
     /** Segundos fora do app até pedir a digital de novo; 0 = ao voltar. */
     val lockAfterSeconds: Int = 30,
+    /** Quando o último backup foi salvo (segundos desde a época, do relógio do app); null = nunca. */
+    val lastBackupAt: Long? = null,
+    /** Quantas contas o último backup levou. */
+    val lastBackupAccounts: Int? = null,
 )
 
 @Serializable

@@ -82,7 +82,7 @@ class SettingsScreenTest {
         show(f)
         listOf(
             "Ajustes", "segurança", "Bloquear após", "Bloquear capturas de tela", "códigos", "Limpar área de transferência",
-            "Só com o app aberto", "backup", "Exportar backup", "Importar", "sobre", "Versão", "1.0.0",
+            "Só com o app aberto", "backup", "Exportar backup", "Importar backup", "sobre", "Versão", "1.0.0",
         ).forEach { onNodeWithText(it).assertExists() }
         assertEquals(2, onAllNodesWithTextCount("30 s"))
         onNodeWithText("Sincronia do relógio").assertDoesNotExist()
@@ -158,9 +158,18 @@ class SettingsScreenTest {
         waitForIdle()
         assertEquals(Route.ExportBackup, f.app.route.value)
         f.app.pop()
-        onNodeWithText("Importar").performClick()
+        onNodeWithText("Importar backup").performClick()
         waitForIdle()
         assertEquals(Route.Import, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun exportBackupSaysWhenTheLastBackupWasMade() = runComposeUiTest {
+        val f = Fixture()
+        runBlocking { f.app.repo.updateSettings { it.copy(lastBackupAt = 32_752L, lastBackupAccounts = 12) } }
+        show(f)
+        onNodeWithText("Último: hoje às 09:05 · 12 contas").assertExists()
         f.scope.cancel()
     }
 

@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.settings
 
+import dev.sid.klefki.backup.BackupFile
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.vault.VaultRepository
@@ -50,6 +51,9 @@ internal fun timeOfDay(epochSeconds: Long, utcOffsetSeconds: Int): String {
     return "${(day / 3_600).pad()}:${(day % 3_600 / 60).pad()}:${(day % 60).pad()}"
 }
 
+/** "1 conta", "12 contas". */
+internal fun accountsLabel(count: Int) = if (count == 1) "1 conta" else "$count contas"
+
 private fun Long.pad() = toString().padStart(2, '0')
 
 /** [offset] medido quando a hora do aparelho era [deviceEpochSeconds] (segundos desde a época). */
@@ -88,6 +92,24 @@ class SettingsState(
                 null
             }
         }
+    }
+
+    /** "Último: hoje às 09:12 · 12 contas" (frame 6.1), ou null quando nunca houve backup. */
+    fun lastBackup(settings: VaultSettings): String? {
+        val at = settings.lastBackupAt ?: return null
+        val now = clock()
+        val offset = platform.clockSettings
+        val shifted = at + offset.utcOffsetSeconds(at)
+        val today = (now + offset.utcOffsetSeconds(now)).floorDiv(DAY_SECONDS)
+        val day = shifted.floorDiv(DAY_SECONDS)
+        val whenText = when (day) {
+            today -> "hoje"
+            today - 1 -> "ontem"
+            else -> BackupFile.civilDate(day)
+        }
+        val time = timeOfDay(at, offset.utcOffsetSeconds(at)).take(5)
+        val accounts = settings.lastBackupAccounts?.let { " · ${accountsLabel(it)}" }.orEmpty()
+        return "Último: $whenText às $time$accounts"
     }
 
     suspend fun setBlockScreenshots(on: Boolean): Boolean = save({ it.copy(blockScreenshots = on) }) {

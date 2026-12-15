@@ -11,6 +11,7 @@ import dev.sid.klefki.totp.TotpParams
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -340,5 +341,24 @@ class VaultRepositoryTest {
         r.updateSettings { it.copy(lockAfterSeconds = 300) }
         assertEquals(60, r.vault.value.settings.clipboardClearSeconds)
         assertEquals(300, r.vault.value.settings.lockAfterSeconds)
+    }
+
+    @Test
+    fun aVaultSavedBeforeTheLastBackupFieldsStillLoads() = runTest {
+        val old = """{"version":1,"accounts":[],"groups":[],"settings":{"clipboardClearSeconds":30,"blockScreenshots":true,"groupSuggestionDismissed":false,"lockAfterSeconds":30}}"""
+        val r = repo(FakeSecureStore(old.encodeToByteArray()))
+        assertEquals(LoadResult.Ok, r.load())
+        assertNull(r.vault.value.settings.lastBackupAt)
+        assertNull(r.vault.value.settings.lastBackupAccounts)
+    }
+
+    @Test
+    fun writableIsFalseBeforeLoadAndWhileCorruptAndTrueAfterRestore() = runTest {
+        val r = repo(FakeSecureStore("isto não é json".encodeToByteArray()))
+        assertFalse(r.writable)
+        assertEquals(LoadResult.Corrupt, r.load())
+        assertFalse(r.writable)
+        r.restore(Vault())
+        assertTrue(r.writable)
     }
 }
