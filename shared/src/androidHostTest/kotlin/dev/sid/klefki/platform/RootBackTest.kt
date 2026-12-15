@@ -55,6 +55,14 @@ class RootBackTest {
     }
 
     @Test
+    @Config(sdk = [31])
+    fun fromApi31TheSystemOwnsBackAtTheRootSoNothingIsRegistered() {
+        val activity = Robolectric.buildActivity(BackTestActivity::class.java).create().get()
+        activity.moveTaskToBackOnRootBack()
+        assertFalse(activity.onBackPressedDispatcher.hasEnabledCallbacks())
+    }
+
+    @Test
     fun backOnADeeperScreenPopsTheStack() {
         val (activity, app) = launch()
         app.push(Route.Settings)
