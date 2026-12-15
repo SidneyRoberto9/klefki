@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -81,7 +83,8 @@ private fun String.underlined(needle: String): AnnotatedString {
     }
 }
 
-// A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp fixos em todos os estados.
+// A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp em todos os estados com a fonte a 100%;
+// com fonte maior o texto cresce e a linha acompanha (altura mínima, nunca fixa, senão o subtítulo é cortado).
 // invalid (frame 1.4, "Segredo inválido"): sem código, copiar nem trilho; o toque (onCopy) passa a editar a conta.
 // O código é medido primeiro e tem largura fixa; título e subtítulo dividem o que sobra e cortam
 // (emissor no fim, e-mail no meio), então nada passa por cima do código.
@@ -117,7 +120,7 @@ fun AccountRow(
         modifier
             .testTag("account-row")
             .fillMaxWidth()
-            .height(88.dp)
+            .heightIn(min = 88.dp)
             .background(background)
             .combinedClickable(
                 interactionSource = source,
@@ -132,7 +135,7 @@ fun AccountRow(
             .padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s3),
     ) {
         Row(
-            Modifier.height(40.dp),
+            Modifier.heightIn(min = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -156,7 +159,12 @@ fun AccountRow(
             if (invalid) {
                 InvalidSecret()
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2), verticalAlignment = Alignment.CenterVertically) {
+                // O código (32sp) tem linha mais alta que os 40dp da linha; limitado a 40dp na escala da fonte, ele não empurra a altura.
+                Row(
+                    Modifier.heightIn(max = 40.dp * LocalDensity.current.fontScale),
+                    horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CodeDigits(code, if (copied) CodeState.Copied else CodeState.Visible, long = account.digits > 6)
                     KIcon(
                         if (copied) IconName.Check else IconName.Copy,

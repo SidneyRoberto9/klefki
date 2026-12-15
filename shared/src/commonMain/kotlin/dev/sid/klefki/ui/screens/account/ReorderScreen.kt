@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -340,7 +341,7 @@ private fun ReorderRow(
             Row(
                 Modifier
                     .padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s3)
-                    .height(40.dp),
+                    .heightIn(min = 40.dp),
                 horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

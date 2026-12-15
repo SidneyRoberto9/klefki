@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
@@ -48,6 +49,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.model.Account
@@ -353,6 +355,36 @@ class PatternsTest {
         val issuerRight = onNodeWithText(issuer, useUnmergedTree = true).getBoundsInRoot().right
         assertTrue(subtitleRight <= codeLeft, "subtitle $subtitleRight > code $codeLeft")
         assertTrue(issuerRight <= codeLeft, "issuer $issuerRight > code $codeLeft")
+    }
+
+    @Test
+    fun rowKeepsItsHeightAt100PercentInEveryStateAndGrowsWithBigFonts() = runComposeUiTest {
+        var copied by mutableStateOf(false)
+        var left by mutableStateOf(18)
+        var scale by mutableStateOf(1f)
+        setContent(
+            still {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+                    Box(Modifier.width(360.dp)) {
+                        AccountRow(account("Google", "sidney@gmail.com", nickname = "Pessoal"), "309241", left, copied, false, {}, {})
+                    }
+                }
+            },
+        )
+        onNodeWithTag("account-row").assertHeightIsEqualTo(88.dp)
+        copied = true
+        left = 3
+        waitForIdle()
+        onNodeWithTag("account-row").assertHeightIsEqualTo(88.dp)
+        scale = 1.3f
+        waitForIdle()
+        val row = onNodeWithTag("account-row").getBoundsInRoot()
+        val subtitle = onNodeWithText("Pessoal · sidney@gmail.com", useUnmergedTree = true).getBoundsInRoot()
+        // o subtítulo mede 17,5 dp a 100%, então 22,75 dp a 130%: com a altura fixa o texto era medido numa fatia menor e cortado.
+        assertTrue(row.bottom - row.top > 88.dp, "row ${row.bottom - row.top}")
+        assertTrue(subtitle.bottom - subtitle.top >= 22.dp, "subtitle ${subtitle.bottom - subtitle.top}")
+        assertTrue(subtitle.bottom <= row.bottom, "subtitle ${subtitle.bottom} > row ${row.bottom}")
     }
 
     @Test
