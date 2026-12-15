@@ -13,7 +13,6 @@ object VaultCodec {
     const val CURRENT_VERSION = 1
 
     private val json = Json {
-        ignoreUnknownKeys = true
         encodeDefaults = true
     }
 

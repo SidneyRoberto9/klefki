@@ -160,4 +160,28 @@ class VaultRepositoryTest {
         r.load()
         assertEquals(ImportResult(1, 1), r.importAccounts(listOf(parsed("A", "x"), parsed("A", "x"))))
     }
+
+    @Test
+    fun unknownKeyIsCorruptAndNeverOverwritten() = runTest {
+        val json = VaultCodec.encode(Vault()).decodeToString().replaceFirst("{", "{\"novo\":1,")
+        val store = FakeSecureStore(json.encodeToByteArray())
+        val r = repo(store)
+        assertIs<VaultError.Corrupt>(VaultCodec.decode(store.bytes!!).exceptionOrNull())
+        assertEquals(LoadResult.Corrupt, r.load())
+        assertFailsWith<IllegalStateException> { r.updateSettings(VaultSettings()) }
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun updateWithInvalidSecretThrowsAndDoesNotWrite() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        val (a) = r.addAll("a")
+        val writes = store.writes
+        assertFailsWith<IllegalArgumentException> { r.update(a.copy(secretBase32 = "1!?")) }
+        assertFailsWith<IllegalArgumentException> { r.update(a.copy(secretBase32 = "")) }
+        assertEquals(writes, store.writes)
+        assertEquals(a, r.vault.value.accounts.single())
+    }
 }

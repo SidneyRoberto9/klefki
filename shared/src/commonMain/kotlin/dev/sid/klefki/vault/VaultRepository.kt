@@ -9,6 +9,7 @@ import dev.sid.klefki.totp.Base32
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.ExperimentalUuidApi
@@ -29,7 +30,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     private val mutex = Mutex()
     private var writable = false
 
-    val vault: StateFlow<Vault> = state
+    val vault: StateFlow<Vault> = state.asStateFlow()
 
     suspend fun load(): LoadResult = mutex.withLock {
         val bytes = try {
@@ -75,6 +76,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     }
 
     suspend fun update(a: Account) = mutate { v ->
+        require(runCatching { Base32.decode(a.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
+            "Não foi possível usar esse segredo."
+        }
         v.copy(accounts = v.accounts.map { if (it.id == a.id) a else it }) to Unit
     }
 
@@ -124,7 +128,8 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     }
 
     private fun Account.matches(p: ParsedAccount) =
-        issuer == p.issuer && label == p.label && Base32.decode(secretBase32).contentEquals(p.params.secret)
+        issuer == p.issuer && label == p.label &&
+            runCatching { Base32.decode(secretBase32) }.getOrNull()?.contentEquals(p.params.secret) == true
 
     @OptIn(ExperimentalUuidApi::class)
     private fun newAccount(p: ParsedAccount) = Account(

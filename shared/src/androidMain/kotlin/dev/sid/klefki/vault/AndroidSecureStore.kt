@@ -1,6 +1,7 @@
 package dev.sid.klefki.vault
 
 import android.content.Context
+import android.util.AtomicFile
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.Dispatchers
@@ -16,11 +17,11 @@ import javax.crypto.spec.GCMParameterSpec
 /** Vault file layout: IV(12) || AES-256-GCM(json). The AES key never leaves the Android Keystore. */
 class AndroidSecureStore(context: Context) : SecureStore {
     private val file = File(context.filesDir, "vault.bin")
-    private val tmp = File(context.filesDir, "vault.bin.tmp")
+    private val atomicFile = AtomicFile(file)
 
     override suspend fun read(): ByteArray? = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext null
-        val data = file.readBytes()
+        val data = atomicFile.readFully()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
         cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
@@ -29,8 +30,15 @@ class AndroidSecureStore(context: Context) : SecureStore {
     override suspend fun write(bytes: ByteArray) = withContext(Dispatchers.IO) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        tmp.writeBytes(cipher.iv + cipher.doFinal(bytes))
-        if (!tmp.renameTo(file)) throw IOException("Não foi possível gravar o cofre.")
+        val data = cipher.iv + cipher.doFinal(bytes)
+        val out = atomicFile.startWrite()
+        try {
+            out.write(data)
+            atomicFile.finishWrite(out)
+        } catch (e: IOException) {
+            atomicFile.failWrite(out)
+            throw e
+        }
     }
 
     // ponytail: chave sem setUserAuthenticationRequired; trocar por chave presa à biometria se o modelo de ameaça pedir.
