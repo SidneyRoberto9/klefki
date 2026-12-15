@@ -8,6 +8,7 @@ import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,6 +26,20 @@ private class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
     override suspend fun write(bytes: ByteArray) {
         writes++
         this.bytes = bytes
+    }
+}
+
+// Grava no disco e só então espera [release]: como um arquivo já escrito cuja volta é cancelada (withContext(IO) devolve CancellationException).
+private class SlowAckStore(var bytes: ByteArray? = null) : SecureStore {
+    val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val written = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    override suspend fun read() = bytes
+
+    override suspend fun write(bytes: ByteArray) {
+        this.bytes = bytes
+        written.complete(Unit)
+        release.await()
     }
 }
 
@@ -360,5 +375,43 @@ class VaultRepositoryTest {
         assertFalse(r.writable)
         r.restore(Vault())
         assertTrue(r.writable)
+    }
+
+    @Test
+    fun cancelingWhileAMutationIsBeingWrittenLeavesMemoryAndDiskTheSame() = runTest {
+        val store = SlowAckStore()
+        val r = repo(store)
+        r.load()
+        val job = launch { r.add(parsed("GitHub", "sid")) }
+        store.written.await()
+
+        job.cancel()
+        store.release.complete(Unit)
+        job.join()
+
+        val reloaded = repo(store)
+        reloaded.load()
+        assertEquals(reloaded.vault.value, r.vault.value)
+        assertEquals(1, r.vault.value.accounts.size)
+    }
+
+    @Test
+    fun cancelingWhileARestoreIsBeingWrittenLeavesMemoryAndDiskTheSame() = runTest {
+        val store = SlowAckStore("isto não é json".encodeToByteArray())
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        val restored = Vault(accounts = listOf(Account("a", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 1L)))
+        val job = launch { r.restore(restored) }
+        store.written.await()
+
+        job.cancel()
+        store.release.complete(Unit)
+        job.join()
+
+        assertEquals(restored, r.vault.value)
+        assertTrue(r.writable)
+        val reloaded = repo(store)
+        assertEquals(LoadResult.Ok, reloaded.load())
+        assertEquals(restored, reloaded.vault.value)
     }
 }

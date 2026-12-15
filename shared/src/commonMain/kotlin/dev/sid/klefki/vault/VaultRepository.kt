@@ -8,6 +8,8 @@ import dev.sid.klefki.model.params
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,10 +74,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     private suspend fun <T> mutate(block: (Vault) -> Pair<Vault, T>): T = mutex.withLock {
         check(writable) { "Não foi possível alterar o cofre sem carregá-lo antes." }
         val (next, result) = block(state.value)
-        if (next != state.value) {
-            store.write(VaultCodec.encode(next))
-            state.value = next
-        }
+        if (next != state.value) commit(next)
         result
     }
 
@@ -88,9 +87,14 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     suspend fun restore(v: Vault) = mutex.withLock {
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
         val clean = v.copy(accounts = v.accounts.filter { runCatching { it.params() }.isSuccess })
-        store.write(VaultCodec.encode(clean))
-        state.value = clean
+        commit(clean)
         writable = true
+    }
+
+    // A cancellation that lands after the bytes reach the disk must not leave memory on the old vault: write and publish as one step.
+    private suspend fun commit(next: Vault) = withContext(NonCancellable) {
+        store.write(VaultCodec.encode(next))
+        state.value = next
     }
 
     /** Same rule as [add]: issuer, label and secret all match an existing account. */
