@@ -322,4 +322,10 @@ class LockStateTest {
         s.hideFor(300.seconds)
         assertEquals(Route.Lock, s.app.route.value)
     }
+
+    @Test
+    fun unlockAppliesTheStoredScreenshotSettingOnce() = runTest {
+        val s = unlockedWith(VaultSettings(blockScreenshots = false))
+        assertFalse(s.platform.screenSecurity.blocked)
+    }
 }

@@ -83,6 +83,12 @@ class LockState(
     }
 
     private suspend fun open() {
-        if (repo.load() == LoadResult.Corrupt) _ui.value = LockUi.Corrupt else onOpen()
+        if (repo.load() == LoadResult.Corrupt) {
+            _ui.value = LockUi.Corrupt
+            return
+        }
+        // FLAG_SECURE nasce ligado; aqui o ajuste do usuário passa a valer, uma vez por desbloqueio.
+        platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
+        onOpen()
     }
 }
