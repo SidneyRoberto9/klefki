@@ -53,6 +53,14 @@ class AppStateTest {
     }
 
     @Test
+    fun theScannerIsRefusedAboveTheLockScreen() {
+        val app = AppState(FakePlatform(), { 0L }, TestScope())
+        app.push(Route.ScanQr)
+        app.replace(Route.ScanQr)
+        assertEquals(listOf<Route>(Route.Lock), app.stack.value)
+    }
+
+    @Test
     fun theLockScreenStillReachesImportFromACorruptVault() {
         val app = AppState(FakePlatform(), { 0L }, TestScope())
         app.lock.importBackup()
