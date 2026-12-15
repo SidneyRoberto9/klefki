@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.test.assertContentEquals
@@ -389,6 +390,33 @@ class LockStateTest {
             s.app.external { }
             s.hideFor(1.seconds)
             assertEquals(Route.Codes, s.app.route.value)
+        }
+    }
+
+    @Test
+    fun anExternalFlowHoldsTheLockForLessThanFiveMinutesAway() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+        s.app.external {
+            s.hideFor(4.minutes + 59.seconds)
+            assertEquals(Route.Codes, s.app.route.value)
+        }
+    }
+
+    @Test
+    fun anExternalFlowDoesNotHoldTheLockForFiveMinutesAway() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+        s.app.external {
+            s.hideFor(5.minutes)
+            assertEquals(Route.Lock, s.app.route.value)
+        }
+    }
+
+    @Test
+    fun anExternalFlowNeverHoldsALongerLockDelayPastItsOwnLimit() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 30))
+        s.app.external {
+            s.hideFor(10.minutes)
+            assertEquals(Route.Lock, s.app.route.value)
         }
     }
 }

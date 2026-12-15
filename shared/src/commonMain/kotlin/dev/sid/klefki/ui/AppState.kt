@@ -19,10 +19,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.plus
+
+/** Maior ausência que um fluxo externo (ver [AppState.external]) segura sem bloquear: a maior opção de "Bloquear após". */
+private val EXTERNAL_HOLD_MAX = 5.minutes
 
 /**
  * Estado raiz do app: o cofre, a pilha de navegação e o estado da lista de códigos (que precisa viver
@@ -90,8 +94,9 @@ class AppState(
     // Bloquear após o tempo dos ajustes (frame 6.6; padrão 30 s), contado com relógio monotônico: mudar a hora do sistema não burla o bloqueio.
     // Um prompt aberto na tela de bloqueio nunca é derrubado: no Android 26-29 o PIN do aparelho é outra Activity,
     // que tira o app de vista e o devolve com a autenticação ainda em andamento.
-    // Idem enquanto um fluxo externo (seletor de arquivos, ver [external]) está aberto: com "Imediatamente" (0 s) qualquer
-    // ida e volta bloquearia e o resultado do fluxo se perderia.
+    // Um fluxo externo aberto (seletor de arquivos, ver [external]) também segura o bloqueio, mas só até [EXTERNAL_HOLD_MAX]:
+    // com "Imediatamente" (0 s) qualquer ida e volta bloquearia e o resultado do fluxo se perderia, e sem teto uma ausência
+    // longa deixaria o cofre aberto na volta. O prompt da tela de bloqueio não tem teto: ele nunca mostra o cofre.
     private fun onVisibility(isVisible: Boolean) {
         if (!isVisible) {
             if (hiddenAt == null) hiddenAt = timeSource.markNow()
@@ -101,12 +106,15 @@ class AppState(
         hiddenAt = null
         val promptOpen = _stack.value.last() == Route.Lock && lock.prompting
         val lockAfter = repo.vault.value.settings.lockAfterSeconds.seconds
-        if (mark.elapsedNow() >= lockAfter && !promptOpen && externalFlows == 0) lockNow()
+        val away = mark.elapsedNow()
+        val externalHolds = externalFlows > 0 && away < EXTERNAL_HOLD_MAX
+        if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
     }
 
     /**
      * Roda [block] (um seletor de arquivos ou outra tela do sistema que tira o app de vista) sem que o app bloqueie ao
-     * voltar, para o resultado chegar a quem o espera. Solto quando [block] termina, mesmo com exceção.
+     * voltar, para o resultado chegar a quem o espera. Solto quando [block] termina, mesmo com exceção; a ausência de
+     * [EXTERNAL_HOLD_MAX] ou mais bloqueia mesmo assim. Chame de uma corrotina da thread principal: o contador é um var simples.
      */
     suspend fun <T> external(block: suspend () -> T): T {
         externalFlows++
