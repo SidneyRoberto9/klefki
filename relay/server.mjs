@@ -180,4 +180,5 @@ export function createRelay({
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8080
   createRelay({ trustProxy: process.env.TRUST_PROXY === '1' }).listen(port)
+  process.on('SIGTERM', () => process.exit(0))
 }
