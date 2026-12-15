@@ -82,6 +82,17 @@ private fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
 // O Doop separa os grupos com word-spacing de 4px; aqui o espaço ganha tracking extra (Compose não tem word-spacing).
 private val GROUP_GAP = 0.3.em
 
+internal class FieldEdit(val field: TextFieldValue, val emit: String?)
+
+// Uma edição vinda do teclado: [emit] é o texto a avisar ao pai, ou null se o texto não mudou (só o cursor).
+// Compara com o que o campo mostrava e nunca com o `value` do pai, que fica velho entre duas edições rápidas
+// (digitar e apagar antes de recompor perderia o apagar). Secret descarta `\n`.
+internal fun editField(current: TextFieldValue, incoming: TextFieldValue, secret: Boolean): FieldEdit {
+    val text = if (secret) incoming.text.replace("\n", "") else incoming.text
+    val field = if (text == incoming.text) incoming else TextFieldValue(text, TextRange(text.length))
+    return FieldEdit(field, text.takeIf { it != current.text })
+}
+
 // Insere um espaço a cada 4 caracteres só na exibição: o valor guardado segue sem espaços.
 private object SecretGrouping : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
@@ -178,9 +189,11 @@ fun TextField(
             BasicTextField(
                 value = field,
                 onValueChange = {
-                    field = it
-                    val text = if (variant == TextFieldVariant.Secret) it.text.replace("\n", "") else it.text
-                    if (text != value) onValueChange(text)
+                    // Compara com o que o campo mostrava (não com `value`, que pode estar velho entre duas
+                    // edições rápidas): só avisa o pai quando o texto mudou de fato.
+                    val edit = editField(field, it, variant == TextFieldVariant.Secret)
+                    field = edit.field
+                    edit.emit?.let(onValueChange)
                 },
                 modifier = Modifier
                     .weight(1f)
