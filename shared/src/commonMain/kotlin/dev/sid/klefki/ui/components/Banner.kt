@@ -27,7 +27,7 @@ import dev.sid.klefki.ui.theme.KlefkiType
 enum class BannerTone { Warn, Danger, Ok, Info }
 
 // Aviso que fica, preso à tela. actionLabel + onAction = botão ghost no fim; onDismiss != null = x de 48dp
-// (só em lembretes que podem esperar: bloqueio e relógio não são dispensáveis).
+// (só em lembretes que podem esperar: bloqueio e relógio não são dispensáveis). icon troca o glifo do tom (aviso neutro com triângulo).
 @Composable
 fun Banner(
     text: String,
@@ -36,6 +36,7 @@ fun Banner(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
+    icon: IconName? = null,
 ) {
     val shape = RoundedCornerShape(KlefkiShapes.control)
     val color: Color = when (tone) {
@@ -45,7 +46,7 @@ fun Banner(
         BannerTone.Info -> KlefkiColors.inkDim
     }
     val borderColor = if (tone == BannerTone.Info) KlefkiColors.line else color
-    val icon = when (tone) {
+    val glyph = icon ?: when (tone) {
         BannerTone.Warn, BannerTone.Danger -> IconName.AlertTriangle
         BannerTone.Info -> IconName.Info
         BannerTone.Ok -> IconName.CircleCheck
@@ -63,7 +64,7 @@ fun Banner(
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.align(Alignment.Top).padding(vertical = KlefkiSpacing.s3)) { KIcon(icon, size = 20.dp, tint = color) }
+        Box(Modifier.align(Alignment.Top).padding(vertical = KlefkiSpacing.s3)) { KIcon(glyph, size = 20.dp, tint = color) }
         Spacer(Modifier.width(KlefkiSpacing.s3))
         BasicText(
             text,

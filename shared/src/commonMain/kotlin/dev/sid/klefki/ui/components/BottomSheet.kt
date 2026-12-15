@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
@@ -28,7 +29,7 @@ import dev.sid.klefki.ui.theme.rememberEnter
 // Folha inferior modal, na árvore da tela (um Box que preenche o pai; ver Dialog). Sobe 250 ms ease-out sobre
 // o véu; encosta na borda de baixo e pinta por baixo da barra de gestos, com o conteúdo acima dela. header
 // substitui o título em texto (ícone + nome, como no menu de um grupo); title segue sendo o nome da folha no TalkBack.
-// scrim = false deixa o que está por trás à vista e ao toque (o leitor de QR com o resultado em baixo); o Voltar ainda fecha.
+// handleGap é o espaço entre a alça e o que vem abaixo. scrim = false deixa o que está por trás à vista e ao toque (o leitor de QR com o resultado em baixo); o Voltar ainda fecha.
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BottomSheet(
@@ -37,6 +38,7 @@ fun BottomSheet(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     scrim: Boolean = true,
+    handleGap: Dp = KlefkiSpacing.s2,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val enter by rememberEnter(250)
@@ -60,7 +62,7 @@ fun BottomSheet(
         ) {
             Box(
                 Modifier
-                    .padding(top = KlefkiSpacing.s3, bottom = KlefkiSpacing.s2)
+                    .padding(top = KlefkiSpacing.s3, bottom = handleGap)
                     .align(Alignment.CenterHorizontally)
                     .size(32.dp, 4.dp)
                     .background(KlefkiColors.inkFaint, RoundedCornerShape(KlefkiShapes.track)),
