@@ -30,6 +30,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.qrose)
+            implementation(libs.compose.backhandler)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
