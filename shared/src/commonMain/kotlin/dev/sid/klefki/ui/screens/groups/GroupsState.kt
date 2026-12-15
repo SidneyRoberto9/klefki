@@ -4,6 +4,7 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -35,13 +36,32 @@ internal fun groupSuggestion(vault: Vault): GroupSuggestion? {
     return GroupSuggestion(best.first().issuer.trim(), best.size)
 }
 
-/** Ações de grupo sobre o cofre. Todas gravam pelo repositório; a lista reage ao `vault`. */
+private const val SAVE_FAILED = "Não foi possível salvar o grupo."
+private const val UPDATE_FAILED = "Não foi possível atualizar o grupo."
+private const val DELETE_FAILED = "Não foi possível excluir o grupo."
+private const val UNDO_FAILED = "Não foi possível desfazer."
+
+/**
+ * Ações de grupo sobre o cofre. Todas gravam pelo repositório; a lista reage ao `vault`. Cada uma devolve false
+ * quando o cofre não grava, depois de avisar por [onFailure] (o recado que a lista de códigos mostra): a falha de
+ * disco nunca derruba a corrotina da tela que chamou.
+ */
 @OptIn(ExperimentalUuidApi::class)
-class GroupsState(private val repo: VaultRepository) {
+class GroupsState(private val repo: VaultRepository, private val onFailure: (String) -> Unit = {}) {
     val notice = MutableStateFlow<GroupNotice?>(null)
 
+    private suspend fun attempt(failure: String, block: suspend () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        onFailure(failure)
+        false
+    }
+
     /** Cria (editId == null) ou edita; [accountIds] é a lista completa de membros. Editar mantém aberto/fechado. */
-    suspend fun save(editId: String?, name: String, accountIds: List<String>) {
+    suspend fun save(editId: String?, name: String, accountIds: List<String>): Boolean = attempt(SAVE_FAILED) {
         val trimmed = name.trim()
         val existing = editId?.let { id -> repo.vault.value.groups.firstOrNull { it.id == id } }
         val group = existing?.copy(name = trimmed) ?: Group(Uuid.random().toString(), trimmed)
@@ -52,41 +72,47 @@ class GroupsState(private val repo: VaultRepository) {
         if (existing == null) notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
     }
 
-    suspend fun rename(id: String, name: String) {
-        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return
+    suspend fun rename(id: String, name: String): Boolean = attempt(SAVE_FAILED) {
+        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return@attempt
         val ids = repo.vault.value.accounts.filter { it.groupId == id }.map { it.id }
         repo.upsertGroup(group.copy(name = name.trim()), ids)
     }
 
-    suspend fun delete(id: String) = repo.deleteGroup(id)
+    suspend fun delete(id: String): Boolean = attempt(DELETE_FAILED) { repo.deleteGroup(id) }
 
-    suspend fun toggle(id: String) {
-        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return
+    suspend fun toggle(id: String): Boolean = attempt(UPDATE_FAILED) {
+        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return@attempt
         repo.setGroupExpanded(id, !group.expanded)
     }
 
-    suspend fun acceptSuggestion(suggestion: GroupSuggestion) {
+    suspend fun acceptSuggestion(suggestion: GroupSuggestion): Boolean {
         val vault = repo.vault.value
         val groupIds = vault.groups.mapTo(HashSet()) { it.id }
         val key = suggestion.issuer.fold()
         val ids = vault.accounts
             .filter { (it.groupId == null || it.groupId !in groupIds) && it.issuer.fold() == key }
             .map { it.id }
-        save(null, suggestion.issuer, ids)
+        return save(null, suggestion.issuer, ids)
     }
 
-    suspend fun dismissSuggestion() = repo.updateSettings { it.copy(groupSuggestionDismissed = true) }
+    suspend fun dismissSuggestion(): Boolean = attempt(UPDATE_FAILED) {
+        repo.updateSettings { it.copy(groupSuggestionDismissed = true) }
+    }
 
     // Apaga o grupo novo e devolve cada conta movida ao grupo de origem (se ele ainda existe; as demais ficam soltas).
-    suspend fun undo(notice: GroupNotice) {
-        repo.deleteGroup(notice.groupId)
-        for ((oldId, moved) in notice.previous.entries.groupBy({ it.value }, { it.key })) {
-            val vault = repo.vault.value
-            val old = vault.groups.firstOrNull { it.id == oldId } ?: continue
-            val members = vault.accounts.filter { it.groupId == oldId }.map { it.id }
-            repo.upsertGroup(old, members + moved)
+    // Se falha, o recado some junto: o Desfazer já não promete o que o cofre não fez.
+    suspend fun undo(notice: GroupNotice): Boolean {
+        val done = attempt(UNDO_FAILED) {
+            repo.deleteGroup(notice.groupId)
+            for ((oldId, moved) in notice.previous.entries.groupBy({ it.value }, { it.key })) {
+                val vault = repo.vault.value
+                val old = vault.groups.firstOrNull { it.id == oldId } ?: continue
+                val members = vault.accounts.filter { it.groupId == oldId }.map { it.id }
+                repo.upsertGroup(old, members + moved)
+            }
         }
         if (this.notice.value == notice) this.notice.value = null
+        return done
     }
 
     fun clearNotice() {

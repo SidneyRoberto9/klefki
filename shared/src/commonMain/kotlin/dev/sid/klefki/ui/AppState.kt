@@ -67,7 +67,7 @@ class AppState(
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
-    val groups = GroupsState(repo)
+    val groups = GroupsState(repo) { codes.pendingToast.value = it }
 
     /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
     val litBounds = MutableStateFlow<Rect?>(null)

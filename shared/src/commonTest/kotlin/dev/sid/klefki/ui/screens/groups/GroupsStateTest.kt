@@ -26,7 +26,8 @@ class GroupsStateTest {
         val platform = FakePlatform()
         val repo = VaultRepository(platform.secureStore) { now }
         val codes = CodesState(repo, platform, { now }, scope.backgroundScope)
-        val groups = GroupsState(repo)
+        val toasts = mutableListOf<String>()
+        val groups = GroupsState(repo) { toasts += it }
 
         suspend fun add(issuer: String, label: String) {
             repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(SECRET))))
@@ -285,5 +286,60 @@ class GroupsStateTest {
         runCurrent()
         assertEquals(5, s.repo.vault.value.accounts.count { it.groupId != null })
         assertEquals("Google", (s.items().first() as CodesItem.Header).singleIssuer)
+    }
+
+    // Gravação que falha (disco cheio): cada ação de grupo devolve false e avisa, em vez de derrubar o app.
+    @Test
+    fun failedWritesReportInsteadOfCrashing() = runTest {
+        val s = setup()
+        s.googles(5)
+        val ids = s.ids("Google")
+        s.groups.save(null, "Google", ids)
+        val group = s.repo.vault.value.groups.single().id
+        s.groups.notice.value = null
+
+        s.platform.secureStore.failWrites = true
+        assertEquals(false, s.groups.save(null, "Novo", ids))
+        assertEquals(false, s.groups.rename(group, "Outro"))
+        assertEquals(false, s.groups.delete(group))
+        assertEquals(false, s.groups.toggle(group))
+        assertEquals(false, s.groups.dismissSuggestion())
+        assertEquals(
+            listOf(
+                "Não foi possível salvar o grupo.",
+                "Não foi possível salvar o grupo.",
+                "Não foi possível excluir o grupo.",
+                "Não foi possível atualizar o grupo.",
+                "Não foi possível atualizar o grupo.",
+            ),
+            s.toasts,
+        )
+        assertNull(s.groups.notice.value)
+    }
+
+    @Test
+    fun failedAcceptSuggestionReportsAndFailedUndoClearsTheNotice() = runTest {
+        val s = setup()
+        s.googles(5)
+        s.platform.secureStore.failWrites = true
+        assertEquals(false, s.groups.acceptSuggestion(GroupSuggestion("Google", 5)))
+        assertEquals(listOf("Não foi possível salvar o grupo."), s.toasts)
+
+        s.platform.secureStore.failWrites = false
+        s.groups.save(null, "Google", s.ids("Google"))
+        val notice = s.groups.notice.value!!
+        s.platform.secureStore.failWrites = true
+        assertEquals(false, s.groups.undo(notice))
+        assertEquals("Não foi possível desfazer.", s.toasts.last())
+        assertNull(s.groups.notice.value)
+    }
+
+    @Test
+    fun successfulActionsReturnTrueAndStaySilent() = runTest {
+        val s = setup()
+        s.googles(2)
+        assertEquals(true, s.groups.save(null, "Google", s.ids("Google")))
+        assertEquals(true, s.groups.toggle(s.repo.vault.value.groups.single().id))
+        assertEquals(emptyList(), s.toasts)
     }
 }

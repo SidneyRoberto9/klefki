@@ -15,6 +15,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -332,6 +333,52 @@ class GroupsScreenTest {
         onNodeWithText("3 de 5").performClick()
         waitForIdle()
         assertEquals(false, f.app.repo.vault.value.groups.single().expanded)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aHeaderToggleAndASuggestionThatCannotBeSavedShowTheErrorInsteadOfCrashing() = runComposeUiTest {
+        val f = Fixture(GOOGLE, WORK)
+        val work = f.group("Trabalho", f.ids("DigitalOcean") + f.ids("AWS") + f.ids("Cloudflare"), expanded = false)
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        f.platform.secureStore.failWrites = true
+
+        onNodeWithText("Trabalho").performClick()
+        waitForIdle()
+        onNodeWithText("Não foi possível atualizar o grupo.").assertExists()
+        assertEquals(false, f.app.repo.vault.value.groups.first { it.id == work }.expanded)
+
+        onNodeWithText("Agrupar").performClick()
+        waitForIdle()
+        onNodeWithText("Não foi possível salvar o grupo.").assertExists()
+        assertEquals(1, f.app.repo.vault.value.groups.size)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun renamingAndDeletingAGroupThatCannotBeSavedShowTheErrorOnTheList() = runComposeUiTest {
+        val f = Fixture(GOOGLE)
+        val id = f.group("Google", f.ids("Google"))
+        f.app.push(Route.GroupActions(id))
+        setContent { Phone { Routed(f) } }
+        f.platform.secureStore.failWrites = true
+        onNodeWithText("Renomear").performClick()
+        waitForIdle()
+        onNode(hasSetTextAction()).performTextInput(" 2")
+        onNodeWithText("Salvar").performClick()
+        waitForIdle()
+        onNodeWithText("Não foi possível salvar o grupo.").assertExists()
+        assertEquals("Google", f.app.repo.vault.value.groups.single().name)
+        assertEquals(Route.Codes, f.app.route.value)
+
+        f.app.push(Route.GroupActions(id))
+        waitForIdle()
+        onNodeWithText("Excluir grupo").performClick()
+        waitForIdle()
+        onAllNodesWithText("Excluir grupo").onLast().performClick()
+        waitForIdle()
+        onNodeWithText("Não foi possível excluir o grupo.").assertExists()
+        assertEquals(1, f.app.repo.vault.value.groups.size)
         f.scope.cancel()
     }
 }
