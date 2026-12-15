@@ -43,6 +43,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.launch
 
@@ -57,9 +58,14 @@ fun GroupActionsSheet(id: String, app: AppState) {
     var mode by remember { mutableStateOf(Mode.Menu) }
     val scope = rememberCoroutineScope()
     val close = { app.pop(); Unit }
-    // Grupo que sumiu por fora (ex.: desfazer): a rota não tem mais o que mostrar.
+    // Sai só se esta ainda é a rota do topo: o grupo que some (excluir, desfazer) dispara o LaunchedEffect
+    // abaixo e o pop explícito logo depois do mesmo gesto; sem a guarda os dois desempilhariam.
+    val closeIfStillOpen = {
+        if (app.route.value == Route.GroupActions(id)) app.pop()
+        Unit
+    }
     LaunchedEffect(group == null) {
-        if (group == null && app.route.value == Route.GroupActions(id)) app.pop()
+        if (group == null) closeIfStillOpen()
     }
     if (group == null) return
     val members = vault.accounts.filter { it.groupId == id }
@@ -80,7 +86,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
         Mode.Rename -> RenameDialog(group.name, onDismiss = close) { name ->
             scope.launch {
                 app.groups.rename(id, name)
-                app.pop()
+                closeIfStillOpen()
             }
         }
         Mode.Delete -> Dialog(
@@ -93,7 +99,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
                     {
                         scope.launch {
                             app.groups.delete(id)
-                            app.pop()
+                            closeIfStillOpen()
                         }
                     },
                     tone = ButtonTone.Danger,
@@ -110,7 +116,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
 
 @Composable
 private fun SheetHeader(group: Group, issuers: List<String>, count: String) {
-    val single = issuers.map { it.trim().lowercase() }.distinct().size == 1
+    val single = issuers.map { it.fold() }.distinct().size == 1
     Column {
         Row(
             Modifier.fillMaxWidth().padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = KlefkiSpacing.s5),

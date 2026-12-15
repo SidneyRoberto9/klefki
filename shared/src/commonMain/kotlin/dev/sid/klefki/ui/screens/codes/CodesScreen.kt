@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -135,6 +136,11 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 else -> {
                     // Contas que já existem (inclusive as de grupos fechados) não animam ao aparecer; só as novas.
                     val seen = remember { app.repo.vault.value.accounts.mapTo(HashSet()) { it.id } }
+                    // Abrir: 200 ms ease-out com 20 ms de atraso por linha; fechar: 160 ms, todas juntas.
+                    // O resto da lista desliza junto (placement) em vez de pular.
+                    val move = if (reduceMotion) null else tween<IntOffset>(200, easing = EaseOut)
+                    val exit = if (reduceMotion) null else tween<Float>(160, easing = EaseOut)
+                    fun enter(index: Int) = if (reduceMotion) null else tween<Float>(200, index * 20, EaseOut)
                     LazyColumn(
                         Modifier.fillMaxSize().testTag("codes-list"),
                         state = listState,
@@ -143,7 +149,12 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         // Com grupos na busca o cabeçalho já traz a contagem ("3 de 5"); o rótulo só vale sem eles.
                         val found = rows.count { it is CodesItem.Row }
                         if (searching && query.isNotBlank() && rows.none { it is CodesItem.Header }) {
-                            item(key = "count") { SectionLabel(if (found == 1) "1 conta" else "$found contas") }
+                            item(key = "count") {
+                                SectionLabel(
+                                    if (found == 1) "1 conta" else "$found contas",
+                                    Modifier.animateItem(fadeInSpec = enter(0), placementSpec = move, fadeOutSpec = exit),
+                                )
+                            }
                         }
                         if (!searching && suggestion != null) {
                             item(key = "suggestion") {
@@ -151,7 +162,9 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                 if (current != null) {
                                     Banner(
                                         current.text,
-                                        Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2),
+                                        Modifier
+                                            .animateItem(fadeInSpec = enter(0), placementSpec = move, fadeOutSpec = exit)
+                                            .padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2),
                                         tone = BannerTone.Info,
                                         actionLabel = "Agrupar",
                                         onAction = { groupScope.launch { app.groups.acceptSuggestion(current) } },
@@ -161,14 +174,9 @@ fun CodesScreen(state: CodesState, app: AppState) {
                             }
                         }
                         items(rows, key = { it.key }) { item ->
-                            // Abrir: 200 ms ease-out com 20 ms de atraso por linha; fechar: 160 ms, todas juntas.
-                            // O resto da lista desliza junto (placement) em vez de pular.
-                            val move = if (reduceMotion) null else tween<androidx.compose.ui.unit.IntOffset>(200, easing = EaseOut)
-                            val enter = if (reduceMotion) null else tween<Float>(200, (layout.cascade[item.key] ?: 0) * 20, EaseOut)
-                            val exit = if (reduceMotion) null else tween<Float>(160, easing = EaseOut)
                             val end = item.key in layout.groupEnds
                             val motion = Modifier
-                                .animateItem(fadeInSpec = enter, placementSpec = move, fadeOutSpec = exit)
+                                .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = exit)
                                 .drawWithContent {
                                     drawContent()
                                     if (end) {
@@ -181,7 +189,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                     group = item.group,
                                     count = item.count,
                                     singleIssuer = item.singleIssuer,
-                                    onToggle = { groupScope.launch { app.groups.toggle(item.group.id) } },
+                                    // Na busca o grupo aparece aberto à força; tocar nele não mexe no estado salvo.
+                                    onToggle = { if (item.matched == null) groupScope.launch { app.groups.toggle(item.group.id) } },
                                     onMenu = { app.push(Route.GroupActions(item.group.id)) },
                                     modifier = motion,
                                     matched = item.matched,

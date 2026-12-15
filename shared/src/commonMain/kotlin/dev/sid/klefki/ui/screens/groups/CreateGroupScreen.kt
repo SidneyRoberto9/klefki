@@ -48,7 +48,7 @@ fun CreateGroupScreen(app: AppState, editId: String?) {
     val label = if (selected.isEmpty()) verb else "$verb · $count"
 
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
-        TopBar(title = if (editing == null) "Novo grupo" else "Editar grupo", onBack = { app.pop() })
+        TopBar(title = if (editing == null) "Novo grupo" else "Escolher contas", onBack = { app.pop() })
         Box(Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize()) {
                 item {

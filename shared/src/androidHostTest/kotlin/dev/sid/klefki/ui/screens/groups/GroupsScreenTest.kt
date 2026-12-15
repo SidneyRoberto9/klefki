@@ -174,6 +174,8 @@ class GroupsScreenTest {
         val id = f.group("Google", f.ids("Google").take(2))
         f.app.push(Route.CreateGroup(id))
         setContent { Phone { CreateGroupScreen(f.app, id) } }
+        onNodeWithText("Escolher contas").assertExists()
+        onNodeWithText("Editar grupo").assertDoesNotExist()
         onNodeWithText("Salvar · 2 contas").assertExists()
         onNodeWithText(GOOGLE[2].label, substring = true).performClick()
         onNodeWithText("Salvar · 3 contas").performClick()
@@ -312,6 +314,20 @@ class GroupsScreenTest {
         setContent { Phone { CodesScreen(f.app.codes, f.app) } }
         assertEquals(0, onAllNodesWithTag("group-header").fetchSemanticsNodes().size)
         assertNull(f.app.groups.notice.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun tappingAHeaderWhileSearchingDoesNotChangeTheSavedState() = runComposeUiTest {
+        val f = Fixture(GOOGLE, LOOSE)
+        f.group("Google", f.ids("Google"), expanded = false)
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        onNodeWithContentDescription("Buscar").performClick()
+        f.app.codes.query.value = "gmail"
+        waitForIdle()
+        onNodeWithText("3 de 5").performClick()
+        waitForIdle()
+        assertEquals(false, f.app.repo.vault.value.groups.single().expanded)
         f.scope.cancel()
     }
 }
