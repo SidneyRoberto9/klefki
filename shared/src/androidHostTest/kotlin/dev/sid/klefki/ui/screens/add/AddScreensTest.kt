@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -35,6 +36,7 @@ import dev.sid.klefki.testing.FakeCameraAccess
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.AppRoutes
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.capture
 import dev.sid.klefki.ui.screens.codes.CodesScreen
@@ -69,6 +71,9 @@ private val SEEDED = listOf(
     "otpauth://totp/Bitwarden:sid@proton.me?secret=JBSWY3DPEHPK3PXP&issuer=Bitwarden",
     "otpauth://totp/Discord:sidroberto?secret=JBSWY3DPEHPK3PXP&issuer=Discord",
 )
+
+// Mais linhas que cabem na tela (844dp / 88dp): a conta nova, no fim, começa fora do quadro.
+private val MANY = (1..14).map { "otpauth://totp/Servico$it:conta$it?secret=JBSWY3DPEHPK3PXP&issuer=Servico$it" }
 
 private class Fixture(
     camera: CameraStatus = CameraStatus.Granted,
@@ -454,6 +459,26 @@ class AddScreensTest {
         waitForIdle()
         assertEquals("GitHub", f.accounts.single().issuer)
         assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aNewAccountOnALongListShowsTheNoticeAndScrollsToItsRow() = runComposeUiTest {
+        val f = Fixture(seed = MANY)
+        f.open(Route.EnterKey)
+        setContent {
+            CompositionLocalProvider(LocalReduceMotion provides false) {
+                KlefkiTheme { Box(Modifier.fillMaxSize().background(KlefkiColors.ground)) { AppRoutes(f.app) } }
+            }
+        }
+        waitForIdle()
+        onNodeWithContentDescription("Serviço").performTextInput("Zeta")
+        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNodeWithText("Salvar conta").performClick()
+        waitForIdle()
+        mainClock.advanceTimeBy(1500)
+        onNodeWithText("Zeta adicionada").assertIsDisplayed()
+        onNodeWithText("Zeta").assertIsDisplayed()
         f.scope.cancel()
     }
 

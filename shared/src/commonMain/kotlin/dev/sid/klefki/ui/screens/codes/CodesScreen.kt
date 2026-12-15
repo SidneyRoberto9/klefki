@@ -28,8 +28,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -71,11 +73,16 @@ import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val SNACKBAR_MILLIS = 3_000L
+
+// Quanto esperar a conta nova aparecer em `items` (o cofre já a tem; a lista a recebe um instante depois) antes de desistir de rolar.
+private const val REVEAL_WAIT_MILLIS = 1_000L
 
 // "Conta X excluída" fica 8 s na tela, para dar tempo ao Desfazer (frame 4.6).
 private const val UNDO_MILLIS = 8_000L
@@ -144,6 +151,21 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val firstRun = count == 0
     val noResults = !firstRun && rows.isEmpty() && query.isNotBlank()
     val layout = remember(rows) { groupLayout(rows) }
+    // Itens que vêm antes das linhas na LazyColumn: o rótulo "N contas" da busca e o convite para agrupar.
+    // Com grupos na busca o cabeçalho já traz a contagem ("3 de 5"); o rótulo só vale sem eles.
+    val showCount = searching && query.isNotBlank() && rows.none { it is CodesItem.Header }
+    val showSuggestion = !searching && suggestion != null
+    val leading by rememberUpdatedState((if (showCount) 1 else 0) + (if (showSuggestion) 1 else 0))
+    // Conta nova (Ler QR, Digitar chave): entra no fim da lista, então a lista rola até ela quando volta.
+    LaunchedEffect(state) {
+        state.reveal.filterNotNull().collect { id ->
+            val list = withTimeoutOrNull(REVEAL_WAIT_MILLIS) { state.items.first { l -> l.any { it is CodesItem.Row && it.account.id == id } } }
+            state.reveal.value = null
+            val at = list?.indexOfFirst { it is CodesItem.Row && it.account.id == id } ?: return@collect
+            withFrameNanos { }
+            if (reduceMotion) listState.scrollToItem(leading + at) else listState.animateScrollToItem(leading + at)
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         Column(Modifier.fillMaxSize()) {
@@ -179,9 +201,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         state = listState,
                         contentPadding = PaddingValues(bottom = 104.dp),
                     ) {
-                        // Com grupos na busca o cabeçalho já traz a contagem ("3 de 5"); o rótulo só vale sem eles.
                         val found = rows.count { it is CodesItem.Row }
-                        if (searching && query.isNotBlank() && rows.none { it is CodesItem.Header }) {
+                        if (showCount) {
                             item(key = "count") {
                                 SectionLabel(
                                     accountsLabel(found),
@@ -189,7 +210,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                 )
                             }
                         }
-                        if (!searching && suggestion != null) {
+                        if (showSuggestion) {
                             item(key = "suggestion") {
                                 val current = suggestion
                                 if (current != null) {

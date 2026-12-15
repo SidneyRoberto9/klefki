@@ -53,9 +53,7 @@ class AddState(private val repo: VaultRepository) {
     suspend fun save(p: ParsedAccount): AddResult = repo.add(p)
 
     /** "Manter as duas": outra entrada com o mesmo nome. */
-    suspend fun keepBoth(p: ParsedAccount) {
-        repo.add(p, allowDuplicate = true)
-    }
+    suspend fun keepBoth(p: ParsedAccount): String? = (repo.add(p, allowDuplicate = true) as? AddResult.Added)?.account?.id
 
     /** "Substituir": a conta salva fica (id, apelido, grupo) e ganha o segredo e os parâmetros novos. */
     suspend fun replace(existing: Account, p: ParsedAccount) = repo.update(
@@ -79,9 +77,13 @@ internal val HashAlgorithm.label: String
 internal val ParsedAccount.displayName: String
     get() = accountDisplayName(issuer, label)
 
-/** Fim do fluxo: volta à lista, que mostra "<nome> <verb>" ("GitHub adicionada") quando voltar a ser composta. */
-internal fun AppState.finishAdd(p: ParsedAccount, verb: String) {
+/**
+ * Fim do fluxo: volta à lista, que mostra "<nome> <verb>" ("GitHub adicionada") quando voltar a ser composta e
+ * rola até a conta [revealId] (a nova entra no fim, fora da tela). A importação, que traz várias, não passa [revealId].
+ */
+internal fun AppState.finishAdd(p: ParsedAccount, verb: String, revealId: String? = null) {
     codes.pendingToast.value = "${p.displayName} $verb"
+    codes.reveal.value = revealId
     popTo(Route.Codes)
 }
 
@@ -91,7 +93,7 @@ internal fun AppState.finishAdd(p: ParsedAccount, verb: String) {
  */
 internal suspend fun AppState.saveNew(p: ParsedAccount, onDuplicate: (Account) -> Unit): String? = try {
     when (val r = add.save(p)) {
-        is AddResult.Added -> finishAdd(p, "adicionada")
+        is AddResult.Added -> finishAdd(p, "adicionada", r.account.id)
         is AddResult.Duplicate -> onDuplicate(r.existing)
     }
     null

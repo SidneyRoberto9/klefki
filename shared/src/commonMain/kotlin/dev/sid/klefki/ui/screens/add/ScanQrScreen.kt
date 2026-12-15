@@ -186,12 +186,11 @@ internal fun DuplicateDialog(p: ParsedAccount, existing: Account, app: AppState,
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val name = listOf(p.issuer, p.label).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { p.displayName }
-    fun run(verb: String, action: suspend () -> Unit) {
+    fun run(verb: String, action: suspend () -> String?) {
         busy = true
         scope.launch {
             try {
-                action()
-                app.finishAdd(p, verb)
+                app.finishAdd(p, verb, action())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -206,7 +205,7 @@ internal fun DuplicateDialog(p: ParsedAccount, existing: Account, app: AppState,
         actions = {
             val state = if (busy) ButtonState.Disabled else ButtonState.Rest
             Button("Manter as duas", { run("adicionada") { app.add.keepBoth(p) } }, tone = ButtonTone.Ghost, state = state)
-            Button("Substituir", { run("atualizada") { app.add.replace(existing, p) } }, tone = ButtonTone.Danger, state = state)
+            Button("Substituir", { run("atualizada") { app.add.replace(existing, p); existing.id } }, tone = ButtonTone.Danger, state = state)
         },
     ) {
         BasicText(

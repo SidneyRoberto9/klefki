@@ -87,6 +87,9 @@ class CodesState(
      */
     val pendingToast = MutableStateFlow<String?>(null)
 
+    /** Id da conta que a lista deve rolar até mostrar quando voltar (conta nova, [pendingToast] vem junto). */
+    val reveal = MutableStateFlow<String?>(null)
+
     val accountCount: StateFlow<Int> =
         repo.vault.map { it.accounts.size }.stateIn(scope, SharingStarted.Eagerly, repo.vault.value.accounts.size)
 
@@ -152,6 +155,7 @@ class CodesState(
         copyJob?.cancel()
         copiedId.value = null
         pendingToast.value = null
+        reveal.value = null
     }
 
     fun copy(id: String) {
