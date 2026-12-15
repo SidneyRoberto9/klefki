@@ -1,4 +1,7 @@
-# Sem regras próprias de propósito. kotlinx-serialization, CameraX, ML Kit, Compose e coroutines trazem as suas
-# (consumer rules); e o R8 troca o ServiceLoader do cryptography-kotlin por uma chamada direta.
-# Verificado olhando mapping.txt/seeds.txt de um assembleRelease sem este arquivo: os $$serializer do cofre e do backup ficam.
-# Regra nova só entra com um crash em aparelho que a justifique.
+# kotlinx-serialization, CameraX, Compose e coroutines trazem as suas regras (consumer rules); o R8 troca o
+# ServiceLoader do cryptography-kotlin por uma chamada direta. Regra nova só entra com um crash que a justifique.
+
+# ML Kit cria cada ComponentRegistrar por reflexão (construtor vazio, lido do manifesto). A regra que vem na
+# biblioteca guarda a classe mas não o construtor, e o R8 em modo completo o remove: BarcodeScanning.getClient()
+# recebia nulo e o app fechava ao abrir o leitor de QR (reproduzido no emulador, API 36).
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
