@@ -71,7 +71,7 @@ fun AccountActionsSheet(id: String, app: AppState) {
                     supporting = if (count == 1) "1 conta" else "$count contas",
                     onClick = {
                         scope.launch {
-                            if (account.groupId != group.id) app.account.moveToGroup(id, group.id)
+                            if (account.groupId != group.id) moveToGroup(app, id, group.id)
                             close()
                         }
                     },
@@ -80,12 +80,17 @@ fun AccountActionsSheet(id: String, app: AppState) {
                 )
             }
             if (account.groupId != null) {
-                ListItem("Sem grupo", onClick = { scope.launch { app.account.moveToGroup(id, null); close() } }, icon = { Slot { KIcon(IconName.Ungroup) } })
+                ListItem("Sem grupo", onClick = { scope.launch { moveToGroup(app, id, null); close() } }, icon = { Slot { KIcon(IconName.Ungroup) } })
             }
-            ListItem("Novo grupo", onClick = { app.replace(Route.CreateGroup(null)) }, icon = { Slot { KIcon(IconName.FolderPlus) } })
+            ListItem("Novo grupo", onClick = { app.replace(Route.CreateGroup(null, preselect = id)) }, icon = { Slot { KIcon(IconName.FolderPlus) } })
         }
         Mode.Delete -> DeleteAccountDialog(account, app, onDismiss = close)
     }
+}
+
+// A falha aparece como recado na lista de códigos, que é para onde a folha fecha.
+private suspend fun moveToGroup(app: AppState, id: String, groupId: String?) {
+    if (!app.account.moveToGroup(id, groupId)) app.codes.pendingToast.value = "Não foi possível mover a conta."
 }
 
 @Composable

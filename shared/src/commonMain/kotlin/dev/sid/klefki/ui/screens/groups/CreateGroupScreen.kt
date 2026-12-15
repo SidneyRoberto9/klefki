@@ -33,13 +33,13 @@ import kotlinx.coroutines.launch
 
 // Criar grupo / escolher contas (frame 1.7): nome + lista de todas as contas com caixa de seleção. Quem já está
 // em outro grupo mostra "em <grupo> · <conta>" e muda para este ao salvar (cada conta tem um grupo só).
-// editId != null = editar: começa com o nome e os membros atuais.
+// editId != null = editar: começa com o nome e os membros atuais. preselect = conta que já vem marcada ("Novo grupo" do menu da conta).
 @Composable
-fun CreateGroupScreen(app: AppState, editId: String?) {
+fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null) {
     val vault by app.repo.vault.collectAsState()
     val editing = remember { editId?.let { id -> vault.groups.firstOrNull { it.id == id } } }
     var name by remember { mutableStateOf(editing?.name.orEmpty()) }
-    var selected by remember { mutableStateOf(editing?.let { g -> vault.accounts.filter { it.groupId == g.id }.mapTo(HashSet()) { it.id } } ?: emptySet()) }
+    var selected by remember { mutableStateOf(editing?.let { g -> vault.accounts.filter { it.groupId == g.id }.mapTo(HashSet()) { it.id } } ?: setOfNotNull(preselect)) }
     val scope = rememberCoroutineScope()
     val groupNames = vault.groups.associate { it.id to it.name }
     val ready = name.isNotBlank() && selected.isNotEmpty()

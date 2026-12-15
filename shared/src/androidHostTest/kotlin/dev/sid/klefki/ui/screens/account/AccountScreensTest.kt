@@ -11,11 +11,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.longClick
@@ -91,12 +97,18 @@ private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? 
     fun id(issuer: String) = accounts.first { it.issuer == issuer }.id
 
     fun open(route: Route) = app.push(route)
+
+    fun group(name: String, vararg ids: String): String = runBlocking {
+        app.groups.save(null, name, ids.toList())
+        app.groups.notice.value = null
+        app.repo.vault.value.groups.first { it.name == name }.id
+    }
 }
 
 // Barra de status (24dp) e área de gestos (52dp) não existem no Robolectric; os espaçadores fazem a captura bater com o frame.
 @Composable
-private fun Phone(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalReduceMotion provides true) {
+private fun Phone(reduceMotion: Boolean = true, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
         KlefkiTheme {
             Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
                 Box(Modifier.height(24.dp))
@@ -114,7 +126,20 @@ private const val GROUPED_SECRET = "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
 class AccountScreensTest {
-    private fun ComposeUiTest.show(f: Fixture) = setContent { Phone { AppRoutes(f.app) } }
+    private fun ComposeUiTest.show(f: Fixture, reduceMotion: Boolean = true) =
+        setContent { Phone(reduceMotion) { AppRoutes(f.app) } }
+
+    // Excluir espera um quadro para a lista escolher a saída da linha; o relógio de teste precisa andar.
+    private fun ComposeUiTest.settle() {
+        mainClock.advanceTimeBy(100)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.rowTitles() = onAllNodesWithTag("reorder-row").fetchSemanticsNodes()
+        .map { it.config[SemanticsProperties.Text].first().text }
+
+    private fun SemanticsNodeInteraction.actionLabels() =
+        fetchSemanticsNode().config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
 
     private fun ComposeUiTest.handles() = onAllNodesWithTag("reorder-handle", useUnmergedTree = true)
 
@@ -197,7 +222,7 @@ class AccountScreensTest {
         f.open(Route.AccountActions(f.id("GitHub")))
         show(f)
         onNodeWithText("Excluir").performClick()
-        waitForIdle()
+        settle()
         onNodeWithText("Excluir GitHub?").assertExists()
         onNodeWithText("sidneyroberto9 deixa de gerar códigos neste aparelho", substring = true).assertExists()
         onNodeWithText("Cancelar").performClick()
@@ -208,9 +233,9 @@ class AccountScreensTest {
         f.open(Route.AccountActions(f.id("GitHub")))
         waitForIdle()
         onNodeWithText("Excluir").performClick()
-        waitForIdle()
+        settle()
         onNodeWithText("Excluir").performClick()
-        waitForIdle()
+        settle()
         assertEquals(listOf("Google", "Cloudflare", "AWS", "Bitwarden", "Discord"), f.accounts.map { it.issuer })
         assertEquals(Route.Codes, f.app.route.value)
         onNodeWithText("Conta GitHub excluída").assertExists()
@@ -270,7 +295,7 @@ class AccountScreensTest {
         onNodeWithText("Excluir GitHub?").assertExists()
         capture("account-4-5-delete-confirm")
         onNodeWithText("Excluir").performClick()
-        waitForIdle()
+        settle()
         assertTrue(f.accounts.none { it.issuer == "GitHub" })
         assertEquals(listOf(Route.Codes), f.app.stack.value)
         capture("account-4-5-deleted")
@@ -278,7 +303,7 @@ class AccountScreensTest {
     }
 
     @Test
-    fun anAccountWithAnInvalidSecretOpensForEditingAndCanBeDeleted() = runComposeUiTest {
+    fun anAccountWithAnInvalidSecretCanBeRenamedAndDeleted() = runComposeUiTest {
         val broken = Account("bad", "DigitalOcean", "sidney@sidroberto.dev", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
         val f = Fixture(seed = emptyList(), broken = broken)
         f.open(Route.EditAccount("bad"))
@@ -288,11 +313,16 @@ class AccountScreensTest {
         waitForIdle()
         onNodeWithText("Salvar").performClick()
         waitForIdle()
-        onNodeWithText("Não foi possível salvar a conta.").assertExists()
+        assertEquals("x", f.accounts.single().nickname)
+        assertEquals("1!?", f.accounts.single().secretBase32)
+        assertEquals(Route.Codes, f.app.route.value)
+
+        f.open(Route.EditAccount("bad"))
+        waitForIdle()
         onNodeWithText("Excluir conta").performClick()
         waitForIdle()
         onNodeWithText("Excluir").performClick()
-        waitForIdle()
+        settle()
         assertTrue(f.accounts.isEmpty())
         assertEquals(Route.Codes, f.app.route.value)
         f.scope.cancel()
@@ -437,6 +467,183 @@ class AccountScreensTest {
         waitForIdle()
         assertEquals("GitHub", f.accounts.first().issuer)
         assertNull(onAllNodesWithTag("reorder-row")[5].customAction("Mover para baixo"))
+        f.scope.cancel()
+    }
+
+    private fun grouped(): Triple<Fixture, String, String> {
+        val f = Fixture(listOf("GitHub" to "sidneyroberto9", "Google" to "sidney@gmail.com", "Cloudflare" to "sidney@sidroberto.dev", "AWS" to "root"))
+        f.group("Pessoal", f.id("GitHub"), f.id("Cloudflare"))
+        return Triple(f, f.id("GitHub"), f.id("Cloudflare"))
+    }
+
+    @Test
+    fun reorderShowsTheBlocksInTheOrderTheCodesListShows() = runComposeUiTest {
+        val (f, _, _) = grouped()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        onNodeWithText("Pessoal").assertExists()
+        assertEquals(listOf("GitHub", "Cloudflare", "Google", "AWS"), rowTitles())
+        val position = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
+        onAllNodesWithTag("reorder-row")[0].assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "posição 1 de 2"))
+        onAllNodesWithTag("reorder-row")[1].assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "posição 2 de 2"))
+        onAllNodesWithTag("reorder-row")[2].assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "posição 1 de 2"))
+        onAllNodesWithTag("reorder-row")[3].assert(position)
+        capture("account-4-4-reorder-groups")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theMoveActionsStopAtTheEdgesOfTheirBlock() = runComposeUiTest {
+        val (f, _, _) = grouped()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        val rows = onAllNodesWithTag("reorder-row")
+        assertEquals(listOf("Mover para baixo"), rows[0].actionLabels())
+        assertEquals(listOf("Mover para cima"), rows[1].actionLabels())
+        assertEquals(listOf("Mover para baixo"), rows[2].actionLabels())
+        assertEquals(listOf("Mover para cima"), rows[3].actionLabels())
+        f.scope.cancel()
+    }
+
+    @Test
+    fun movingInsideAGroupIsSavedAndTheCodesListShowsIt() = runComposeUiTest {
+        val (f, github, cloudflare) = grouped()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        handles()[1].performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -100f))
+            moveBy(Offset(0f, -100f))
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("Cloudflare", "GitHub", "Google", "AWS"), rowTitles())
+        val shown = f.app.codes.items.value.filterIsInstance<dev.sid.klefki.ui.screens.codes.CodesItem.Row>().map { it.account.id }
+        assertEquals(listOf(cloudflare, github), shown.take(2))
+
+        runOnUiThread { onAllNodesWithTag("reorder-row")[0].fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Mover para baixo" }.action() }
+        waitForIdle()
+        assertEquals(listOf("GitHub", "Cloudflare", "Google", "AWS"), rowTitles())
+        f.scope.cancel()
+    }
+
+    @Test
+    fun draggingNeverLeavesTheBlock() = runComposeUiTest {
+        val (f, github, cloudflare) = grouped()
+        val groupOf = f.accounts.associate { it.id to it.groupId }
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        handles()[0].performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -200f))
+            moveBy(Offset(0f, -200f))
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("GitHub", "Cloudflare", "Google", "AWS"), rowTitles())
+
+        handles()[0].performTouchInput {
+            down(center)
+            for (i in 1..6) moveBy(Offset(0f, 150f))
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("Cloudflare", "GitHub", "Google", "AWS"), rowTitles())
+        assertEquals(listOf("Google", "Cloudflare", "GitHub", "AWS"), f.accounts.map { it.issuer })
+        assertEquals(groupOf, f.accounts.associate { it.id to it.groupId })
+        assertEquals(setOf(github, cloudflare), f.accounts.filter { it.groupId != null }.mapTo(HashSet()) { it.id })
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theReorderHandleIsAtLeast48dpSquare() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        handles()[0].assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aMoveThatCannotBeSavedSaysSoInsteadOfFailingSilently() = runComposeUiTest {
+        val (f, _, _) = grouped()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        f.platform.secureStore.failWrites = true
+        runOnUiThread { onAllNodesWithTag("reorder-row")[0].fetchSemanticsNode().config[SemanticsActions.CustomActions].first { it.label == "Mover para baixo" }.action() }
+        waitForIdle()
+        onNodeWithText("Não foi possível mover a conta.").assertExists()
+        assertEquals(listOf("GitHub", "Cloudflare", "Google", "AWS"), rowTitles())
+
+        handles()[0].performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 100f))
+            moveBy(Offset(0f, 100f))
+            up()
+        }
+        waitForIdle()
+        onNodeWithText("Não foi possível mover a conta.").assertExists()
+        assertEquals(listOf("GitHub", "Cloudflare", "Google", "AWS"), rowTitles())
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aGroupMoveThatCannotBeSavedShowsTheErrorOnTheList() = runComposeUiTest {
+        val (f, _, _) = grouped()
+        f.open(Route.AccountActions(f.id("Google")))
+        show(f)
+        waitForIdle()
+        f.platform.secureStore.failWrites = true
+        onNodeWithText("Mover para grupo").performClick()
+        waitForIdle()
+        onAllNodesWithText("Pessoal").onLast().performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        onNodeWithText("Não foi possível mover a conta.").assertExists()
+        assertNull(f.accounts.first { it.issuer == "Google" }.groupId)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aNewGroupFromTheAccountMenuStartsWithThatAccountSelected() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.AccountActions(f.id("Google")))
+        show(f)
+        waitForIdle()
+        onNodeWithText("Mover para grupo").performClick()
+        waitForIdle()
+        onNodeWithText("Novo grupo").performClick()
+        waitForIdle()
+        assertEquals(Route.CreateGroup(null, f.id("Google")), f.app.route.value)
+        assertEquals(listOf(Route.Codes, Route.CreateGroup(null, f.id("Google"))), f.app.stack.value)
+        onNode(hasSetTextAction()).performTextInput("Pessoal")
+        waitForIdle()
+        onNodeWithText("Criar grupo · 1 conta").performClick()
+        waitForIdle()
+        val group = f.app.repo.vault.value.groups.single()
+        assertEquals(listOf("Google"), f.accounts.filter { it.groupId == group.id }.map { it.issuer })
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theDeletedSnackbarLeavesWithAnExitAnimation() = runComposeUiTest {
+        val f = Fixture()
+        show(f, reduceMotion = false)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        runBlocking { f.app.account.delete(f.id("GitHub")) }
+        mainClock.advanceTimeBy(50)
+        onNodeWithText("Conta GitHub excluída").assertExists()
+        mainClock.advanceTimeBy(8_000)
+        onNodeWithText("Conta GitHub excluída").assertExists()
+        mainClock.advanceTimeBy(600)
+        onAllNodesWithText("Conta GitHub excluída").assertCountEquals(0)
         f.scope.cancel()
     }
 

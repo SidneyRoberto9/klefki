@@ -10,7 +10,7 @@ sealed interface Route {
     data class EditAccount(val id: String) : Route
     data class ShowSecret(val id: String) : Route
     data object Reorder : Route
-    data class CreateGroup(val editId: String?) : Route
+    data class CreateGroup(val editId: String?, val preselect: String? = null) : Route
     data class GroupActions(val id: String) : Route
     data object Settings : Route
     data object ExportBackup : Route

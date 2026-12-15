@@ -88,7 +88,7 @@ internal fun AppRoutes(app: AppState) {
                     if (route == Route.AddChoice) AddChoiceSheet(app)
                 }
             }
-            is Route.CreateGroup -> CreateGroupScreen(app, route.editId)
+            is Route.CreateGroup -> CreateGroupScreen(app, route.editId, route.preselect)
             Route.ScanQr -> ScanQrScreen(app)
             Route.EnterKey -> EnterKeyScreen(app)
             is Route.EditAccount -> EditAccountScreen(route.id, app)

@@ -1,7 +1,12 @@
 package dev.sid.klefki.ui.screens.codes
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +40,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.AppState
@@ -71,6 +77,8 @@ private const val SNACKBAR_MILLIS = 3_000L
 // "Conta X excluída" fica 8 s na tela, para dar tempo ao Desfazer (frame 4.6).
 private const val UNDO_MILLIS = 8_000L
 
+private class SnackSpec(val text: String, val action: String?, val onAction: () -> Unit)
+
 // Lista de códigos (frames 1.1 a 1.5): barra com busca e menu, linhas que copiam ao toque, FAB que recolhe
 // ao rolar para baixo, estado de primeira vez e de busca sem resultado.
 @OptIn(ExperimentalComposeUiApi::class)
@@ -83,9 +91,11 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val suggestion by state.suggestion.collectAsState()
     val notice by app.groups.notice.collectAsState()
     val deleted by app.account.deleted.collectAsState()
+    val deleting by app.account.deleting.collectAsState()
     val groupScope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
     val reduceMotion = LocalReduceMotion.current
+    val density = LocalDensity.current
     val listState = rememberLazyListState()
     var fabExpanded by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
@@ -155,6 +165,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     // O resto da lista desliza junto (placement) em vez de pular.
                     val move = if (reduceMotion) null else tween<IntOffset>(200, easing = EaseOut)
                     val exit = if (reduceMotion) null else tween<Float>(160, easing = EaseOut)
+                    // A conta excluída colapsa em 200 ms (frame 4.6); as demais saídas seguem em 160 ms.
+                    val exitDeleted = if (reduceMotion) null else tween<Float>(200, easing = EaseOut)
                     fun enter(index: Int) = if (reduceMotion) null else tween<Float>(200, index * 20, EaseOut)
                     LazyColumn(
                         Modifier.fillMaxSize().testTag("codes-list"),
@@ -191,7 +203,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         items(rows, key = { it.key }) { item ->
                             val end = item.key in layout.groupEnds
                             val motion = Modifier
-                                .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = exit)
+                                .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = if (item.key == deleting) exitDeleted else exit)
                                 .drawWithContent {
                                     drawContent()
                                     if (end) {
@@ -236,24 +248,25 @@ fun CodesScreen(state: CodesState, app: AppState) {
         ) {
             val created = notice
             val removed = deleted
-            if (removed != null) {
-                Snackbar(
-                    "Conta ${removed.account.displayName} excluída",
-                    Modifier.fillMaxWidth(),
-                    actionLabel = "Desfazer",
-                    onAction = {
-                        groupScope.launch {
-                            if (!app.account.undoDelete(removed)) {
-                                app.account.clear()
-                                state.pendingToast.value = "Não foi possível desfazer."
-                            }
+            val snack = when {
+                removed != null -> SnackSpec("Conta ${removed.account.displayName} excluída", "Desfazer") {
+                    groupScope.launch {
+                        if (!app.account.undoDelete(removed)) {
+                            app.account.clear()
+                            state.pendingToast.value = "Não foi possível desfazer."
                         }
-                    },
-                )
-            } else if (created != null) {
-                Snackbar(created.text, Modifier.fillMaxWidth(), actionLabel = "Desfazer", onAction = { groupScope.launch { app.groups.undo(created) } })
-            } else {
-                toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }
+                    }
+                }
+                created != null -> SnackSpec(created.text, "Desfazer") { groupScope.launch { app.groups.undo(created) } }
+                else -> toast?.let { SnackSpec(it, null) {} }
+            }
+            // O recado sai em 160 ms (fade + desce 16 dp) segurando o último conteúdo; com movimento reduzido some direto.
+            val last = remember { arrayOfNulls<SnackSpec>(1) }
+            if (snack != null) last[0] = snack
+            val exitSnack = if (reduceMotion) ExitTransition.None else fadeOut(tween(160, easing = EaseOut)) +
+                slideOutVertically(tween(160, easing = EaseOut)) { with(density) { 16.dp.roundToPx() } }
+            AnimatedVisibility(snack != null, Modifier.fillMaxWidth(), enter = EnterTransition.None, exit = exitSnack) {
+                (snack ?: last[0])?.let { Snackbar(it.text, Modifier.fillMaxWidth(), actionLabel = it.action, onAction = it.onAction) }
             }
             if (!firstRun && !noResults && !searching) {
                 Fab("Adicionar conta", { app.push(Route.AddChoice) }, expanded = fabExpanded)
