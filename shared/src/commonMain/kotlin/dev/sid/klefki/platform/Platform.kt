@@ -11,6 +11,7 @@ interface Platform {
     val camera: CameraAccess
     val qrScanner: QrScannerView
     val networkTime: NetworkTime
+    val clockSettings: ClockSettings
     val files: Files
     val screenSecurity: ScreenSecurity
     val deviceName: String
@@ -58,6 +59,14 @@ fun interface QrScannerView {
 interface NetworkTime {
     /** Network time minus system time, in whole seconds; null when unavailable. */
     fun offsetSeconds(): Long?
+}
+
+interface ClockSettings {
+    /** Opens the system date and time settings. */
+    fun openDateSettings()
+
+    /** Local time zone offset from UTC at [epochSeconds], in seconds. */
+    fun utcOffsetSeconds(epochSeconds: Long): Int
 }
 
 interface Files {

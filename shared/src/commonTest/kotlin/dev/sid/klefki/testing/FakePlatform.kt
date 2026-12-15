@@ -8,6 +8,7 @@ import dev.sid.klefki.platform.Biometric
 import dev.sid.klefki.platform.CameraAccess
 import dev.sid.klefki.platform.CameraStatus
 import dev.sid.klefki.platform.Clipboard
+import dev.sid.klefki.platform.ClockSettings
 import dev.sid.klefki.platform.Files
 import dev.sid.klefki.platform.NetworkTime
 import dev.sid.klefki.platform.Platform
@@ -121,7 +122,20 @@ class FakeQrScanner : QrScannerView {
 }
 
 class FakeNetworkTime(var offset: Long? = null) : NetworkTime {
-    override fun offsetSeconds() = offset
+    /** Quando não nulo, a leitura lança (o serviço de hora do sistema falhou). */
+    var error: Exception? = null
+
+    override fun offsetSeconds() = error?.let { throw it } ?: offset
+}
+
+class FakeClockSettings(var utcOffsetSeconds: Int = 0) : ClockSettings {
+    var opened = 0
+
+    override fun openDateSettings() {
+        opened++
+    }
+
+    override fun utcOffsetSeconds(epochSeconds: Long) = utcOffsetSeconds
 }
 
 class FakeFiles : Files {
@@ -150,6 +164,7 @@ class FakePlatform(
     override val clipboard: FakeClipboard = FakeClipboard(),
     override val camera: FakeCameraAccess = FakeCameraAccess(),
     override val networkTime: FakeNetworkTime = FakeNetworkTime(),
+    override val clockSettings: FakeClockSettings = FakeClockSettings(),
     override val files: FakeFiles = FakeFiles(),
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
     override val qrScanner: FakeQrScanner = FakeQrScanner(),

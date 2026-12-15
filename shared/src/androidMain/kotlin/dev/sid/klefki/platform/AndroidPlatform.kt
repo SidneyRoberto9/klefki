@@ -14,6 +14,7 @@ class AndroidPlatform(activity: FragmentActivity) : Platform {
     override val camera: CameraAccess = AndroidCamera(activity)
     override val qrScanner: QrScannerView = AndroidQrScanner(activity)
     override val networkTime: NetworkTime = AndroidNetworkTime()
+    override val clockSettings: ClockSettings = AndroidClockSettings(activity.applicationContext)
     override val files: Files = AndroidFiles(activity)
     override val screenSecurity: ScreenSecurity = AndroidScreenSecurity(activity)
     override val deviceName: String =
