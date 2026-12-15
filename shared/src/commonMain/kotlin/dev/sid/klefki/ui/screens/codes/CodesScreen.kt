@@ -1,5 +1,7 @@
 package dev.sid.klefki.ui.screens.codes
 
+import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,12 +31,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.AccountRow
+import dev.sid.klefki.ui.components.Banner
+import dev.sid.klefki.ui.components.BannerTone
+import dev.sid.klefki.ui.components.GroupHeader
 import dev.sid.klefki.ui.components.Button
 import dev.sid.klefki.ui.components.ButtonTone
 import dev.sid.klefki.ui.components.ButtonWidth
@@ -47,9 +55,11 @@ import dev.sid.klefki.ui.components.Snackbar
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.LocalReduceMotion
 import dev.sid.klefki.ui.theme.rememberEnter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 private const val SNACKBAR_MILLIS = 3_000L
 
@@ -62,7 +72,11 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val count by state.accountCount.collectAsState()
     val query by state.query.collectAsState()
     val searching by state.searching.collectAsState()
+    val suggestion by state.suggestion.collectAsState()
+    val notice by app.groups.notice.collectAsState()
+    val groupScope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
+    val reduceMotion = LocalReduceMotion.current
     val listState = rememberLazyListState()
     var fabExpanded by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
@@ -81,6 +95,12 @@ fun CodesScreen(state: CodesState, app: AppState) {
             toast = null
         }
     }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            delay(SNACKBAR_MILLIS)
+            app.groups.clearNotice()
+        }
+    }
     LaunchedEffect(listState) {
         var last = 0
         snapshotFlow { listState.firstVisibleItemIndex * 100_000 + listState.firstVisibleItemScrollOffset }.collect {
@@ -93,6 +113,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val rows = items.filterNot { it is CodesItem.Row && it.code == null }
     val firstRun = count == 0
     val noResults = !firstRun && rows.isEmpty() && query.isNotBlank()
+    val layout = remember(rows) { groupLayout(rows) }
 
     Box(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         Column(Modifier.fillMaxSize()) {
@@ -112,24 +133,66 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 firstRun -> FirstRun(onAdd = { app.push(Route.AddChoice) }, onImport = { app.push(Route.Import) })
                 noResults -> NoResults(query.trim(), onAdd = { app.push(Route.AddChoice) })
                 else -> {
-                    val seen = remember { rows.mapTo(HashSet()) { it.key } }
+                    // Contas que já existem (inclusive as de grupos fechados) não animam ao aparecer; só as novas.
+                    val seen = remember { app.repo.vault.value.accounts.mapTo(HashSet()) { it.id } }
                     LazyColumn(
                         Modifier.fillMaxSize().testTag("codes-list"),
                         state = listState,
                         contentPadding = PaddingValues(bottom = 104.dp),
                     ) {
-                        if (searching && query.isNotBlank()) {
-                            item(key = "count") { SectionLabel(if (rows.size == 1) "1 conta" else "${rows.size} contas") }
+                        // Com grupos na busca o cabeçalho já traz a contagem ("3 de 5"); o rótulo só vale sem eles.
+                        val found = rows.count { it is CodesItem.Row }
+                        if (searching && query.isNotBlank() && rows.none { it is CodesItem.Header }) {
+                            item(key = "count") { SectionLabel(if (found == 1) "1 conta" else "$found contas") }
+                        }
+                        if (!searching && suggestion != null) {
+                            item(key = "suggestion") {
+                                val current = suggestion
+                                if (current != null) {
+                                    Banner(
+                                        current.text,
+                                        Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2),
+                                        tone = BannerTone.Info,
+                                        actionLabel = "Agrupar",
+                                        onAction = { groupScope.launch { app.groups.acceptSuggestion(current) } },
+                                        onDismiss = { groupScope.launch { app.groups.dismissSuggestion() } },
+                                    )
+                                }
+                            }
                         }
                         items(rows, key = { it.key }) { item ->
-                            if (item is CodesItem.Row) {
-                                EnterFade(item.key, seen) {
+                            // Abrir: 200 ms ease-out com 20 ms de atraso por linha; fechar: 160 ms, todas juntas.
+                            // O resto da lista desliza junto (placement) em vez de pular.
+                            val move = if (reduceMotion) null else tween<androidx.compose.ui.unit.IntOffset>(200, easing = EaseOut)
+                            val enter = if (reduceMotion) null else tween<Float>(200, (layout.cascade[item.key] ?: 0) * 20, EaseOut)
+                            val exit = if (reduceMotion) null else tween<Float>(160, easing = EaseOut)
+                            val end = item.key in layout.groupEnds
+                            val motion = Modifier
+                                .animateItem(fadeInSpec = enter, placementSpec = move, fadeOutSpec = exit)
+                                .drawWithContent {
+                                    drawContent()
+                                    if (end) {
+                                        val inset = KlefkiSpacing.s4.toPx()
+                                        drawLine(KlefkiColors.line, Offset(inset, size.height - 0.5f), Offset(size.width - inset, size.height - 0.5f), 1.dp.toPx())
+                                    }
+                                }
+                            when (item) {
+                                is CodesItem.Header -> GroupHeader(
+                                    group = item.group,
+                                    count = item.count,
+                                    singleIssuer = item.singleIssuer,
+                                    onToggle = { groupScope.launch { app.groups.toggle(item.group.id) } },
+                                    onMenu = { app.push(Route.GroupActions(item.group.id)) },
+                                    modifier = motion,
+                                    matched = item.matched,
+                                )
+                                is CodesItem.Row -> EnterFade(item.key, seen, motion) {
                                     AccountRow(
                                         account = item.account,
                                         code = item.code.orEmpty(),
                                         secondsLeft = item.secondsLeft,
                                         copied = item.copied,
-                                        inSingleServiceGroup = false,
+                                        inSingleServiceGroup = item.inSingleServiceGroup,
                                         onCopy = { state.copy(item.account.id) },
                                         onMenu = { app.push(Route.AccountActions(item.account.id)) },
                                     )
@@ -145,7 +208,12 @@ fun CodesScreen(state: CodesState, app: AppState) {
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
         ) {
-            toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }
+            val created = notice
+            if (created != null) {
+                Snackbar(created.text, Modifier.fillMaxWidth(), actionLabel = "Desfazer", onAction = { groupScope.launch { app.groups.undo(created) } })
+            } else {
+                toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }
+            }
             if (!firstRun && !noResults && !searching) {
                 Fab("Adicionar conta", { app.push(Route.AddChoice) }, expanded = fabExpanded)
             }
@@ -155,12 +223,12 @@ fun CodesScreen(state: CodesState, app: AppState) {
 
 // Conta nova na lista: fade com subida de 8dp em 160 ms. As que já estavam (ou já foram vistas) não animam.
 @Composable
-private fun EnterFade(key: String, seen: MutableSet<String>, content: @Composable () -> Unit) {
+private fun EnterFade(key: String, seen: MutableSet<String>, modifier: Modifier, content: @Composable () -> Unit) {
     val animate = remember { key !in seen }
     SideEffect { seen += key }
     val enter = if (animate) rememberEnter(160).value else 1f
     Box(
-        Modifier.graphicsLayer {
+        modifier.graphicsLayer {
             alpha = enter
             translationY = 8.dp.toPx() * (1f - enter)
         },
@@ -192,4 +260,22 @@ private fun NoResults(query: String, onAdd: () -> Unit) {
             action = { Button("Adicionar conta", onAdd, tone = ButtonTone.Secondary, icon = IconName.Plus) },
         )
     }
+}
+
+// Posição de cada linha dentro do grupo (a cascata de 20 ms) e a última linha de cada grupo (leva o fio que o fecha).
+private class GroupLayout(val cascade: Map<String, Int>, val groupEnds: Set<String>)
+
+private fun groupLayout(items: List<CodesItem>): GroupLayout {
+    val cascade = HashMap<String, Int>()
+    val ends = HashSet<String>()
+    var index = 0
+    items.forEachIndexed { i, item ->
+        if (item is CodesItem.Header) index = 0
+        if (item is CodesItem.Row && item.inGroup) cascade[item.key] = index++
+        val member = item is CodesItem.Header || (item is CodesItem.Row && item.inGroup)
+        val next = items.getOrNull(i + 1)
+        val continues = next is CodesItem.Row && next.inGroup
+        if (member && !continues) ends += item.key
+    }
+    return GroupLayout(cascade, ends)
 }

@@ -21,6 +21,8 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.codes.CodesScreen
+import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
+import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.KlefkiType
@@ -60,7 +62,12 @@ fun App(
             Box(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
                 if (loaded) {
                     when (val route = stack.last()) {
-                        Route.Codes -> CodesScreen(app.codes, app)
+                        // Um só ponto de composição para a lista (a rolagem sobrevive); as folhas entram depois dela.
+                        Route.Codes, is Route.GroupActions -> Box(Modifier.fillMaxSize()) {
+                            CodesScreen(app.codes, app)
+                            if (route is Route.GroupActions) GroupActionsSheet(route.id, app)
+                        }
+                        is Route.CreateGroup -> CreateGroupScreen(app, route.editId)
                         else -> Placeholder(route)
                     }
                 }
