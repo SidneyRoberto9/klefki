@@ -67,7 +67,7 @@ class SettingsState(private val repo: VaultRepository, private val platform: Pla
         change: (VaultSettings) -> VaultSettings,
         applied: () -> Unit = {},
     ): Boolean = try {
-        repo.updateSettings(change(repo.vault.value.settings))
+        repo.updateSettings(change)
         applied()
         true
     } catch (e: CancellationException) {

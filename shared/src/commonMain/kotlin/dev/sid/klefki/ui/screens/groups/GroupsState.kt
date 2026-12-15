@@ -75,7 +75,7 @@ class GroupsState(private val repo: VaultRepository) {
         save(null, suggestion.issuer, ids)
     }
 
-    suspend fun dismissSuggestion() = repo.updateSettings(repo.vault.value.settings.copy(groupSuggestionDismissed = true))
+    suspend fun dismissSuggestion() = repo.updateSettings { it.copy(groupSuggestionDismissed = true) }
 
     // Apaga o grupo novo e devolve cada conta movida ao grupo de origem (se ele ainda existe; as demais ficam soltas).
     suspend fun undo(notice: GroupNotice) {

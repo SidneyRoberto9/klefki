@@ -299,7 +299,7 @@ class LockStateTest {
     private suspend fun TestScope.unlockedWith(settings: VaultSettings, platform: FakePlatform = FakePlatform()): Setup {
         val seed = VaultRepository(platform.secureStore) { 0L }
         seed.load()
-        seed.updateSettings(settings)
+        seed.updateSettings { settings }
         val s = setup(platform)
         s.lock.unlock()
         runCurrent()

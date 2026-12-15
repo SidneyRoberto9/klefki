@@ -383,7 +383,7 @@ class AccountScreensTest {
     @Test
     fun theScreenIsSecureWhileTheSecretShowsAndRestoresTheSettingAfter() = runComposeUiTest {
         val f = Fixture()
-        runBlocking { f.app.repo.updateSettings(f.app.repo.vault.value.settings.copy(blockScreenshots = false)) }
+        runBlocking { f.app.repo.updateSettings { it.copy(blockScreenshots = false) } }
         f.platform.screenSecurity.blocked = false
         f.open(Route.ShowSecret(f.id("GitHub")))
         show(f)
@@ -398,7 +398,7 @@ class AccountScreensTest {
     @Test
     fun lockingTheAppDropsTheSecretScreenAndRestoresTheScreenSetting() = runComposeUiTest {
         val f = Fixture()
-        runBlocking { f.app.repo.updateSettings(f.app.repo.vault.value.settings.copy(blockScreenshots = false)) }
+        runBlocking { f.app.repo.updateSettings { it.copy(blockScreenshots = false) } }
         f.open(Route.ShowSecret(f.id("GitHub")))
         show(f)
         waitForIdle()

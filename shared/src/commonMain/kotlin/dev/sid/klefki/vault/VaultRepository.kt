@@ -159,7 +159,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(groups = v.groups.map { if (it.id == id) it.copy(expanded = expanded) else it }) to Unit
     }
 
-    suspend fun updateSettings(s: VaultSettings) = mutate { v -> v.copy(settings = s) to Unit }
+    /** [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields. */
+    suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) =
+        mutate { v -> v.copy(settings = transform(v.settings)) to Unit }
 
     suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->
         var accounts = v.accounts

@@ -264,7 +264,7 @@ class CodesStateTest {
         val s = setup()
         s.add("GitHub", "sid")
         s.state.copy(s.rows().single().account.id)
-        s.repo.updateSettings(s.repo.vault.value.settings.copy(clipboardClearSeconds = 0))
+        s.repo.updateSettings { it.copy(clipboardClearSeconds = 0) }
         s.state.copy(s.rows().single().account.id)
         s.focused.value = false
         runCurrent()

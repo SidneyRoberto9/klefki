@@ -43,7 +43,7 @@ class VaultRepositoryTest {
         val r = repo(store)
         assertEquals(LoadResult.Empty, r.load())
         val added = (r.add(parsed("GitHub", "sid")) as AddResult.Added).account
-        r.updateSettings(VaultSettings(clipboardClearSeconds = 10, blockScreenshots = false))
+        r.updateSettings { VaultSettings(clipboardClearSeconds = 10, blockScreenshots = false) }
         r.upsertGroup(Group("g1", "Trabalho", expanded = false), listOf(added.id))
 
         val reloaded = repo(store)
@@ -171,7 +171,7 @@ class VaultRepositoryTest {
         assertEquals(LoadResult.Corrupt, r.load())
         assertEquals(Vault(), r.vault.value)
         assertFailsWith<IllegalStateException> { r.add(parsed("GitHub", "sid")) }
-        assertFailsWith<IllegalStateException> { r.updateSettings(VaultSettings()) }
+        assertFailsWith<IllegalStateException> { r.updateSettings { VaultSettings() } }
         assertEquals(0, store.writes)
         assertTrue(garbage.contentEquals(store.bytes))
     }
@@ -215,7 +215,7 @@ class VaultRepositoryTest {
         val r = repo(store)
         assertIs<VaultError.Corrupt>(VaultCodec.decode(store.bytes!!).exceptionOrNull())
         assertEquals(LoadResult.Corrupt, r.load())
-        assertFailsWith<IllegalStateException> { r.updateSettings(VaultSettings()) }
+        assertFailsWith<IllegalStateException> { r.updateSettings { VaultSettings() } }
         assertEquals(0, store.writes)
     }
 
@@ -248,7 +248,7 @@ class VaultRepositoryTest {
         val reloaded = repo(store)
         assertEquals(LoadResult.Ok, reloaded.load())
         assertEquals(restored, reloaded.vault.value)
-        r.updateSettings(VaultSettings())
+        r.updateSettings { VaultSettings() }
     }
 
     @Test
@@ -330,5 +330,15 @@ class VaultRepositoryTest {
         val settings = VaultCodec.decode(old.encodeToByteArray()).getOrThrow().settings
         assertEquals(30, settings.lockAfterSeconds)
         assertEquals(15, settings.clipboardClearSeconds)
+    }
+
+    @Test
+    fun updateSettingsAppliesTheChangeToTheLatestSettings() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        r.updateSettings { it.copy(clipboardClearSeconds = 60) }
+        r.updateSettings { it.copy(lockAfterSeconds = 300) }
+        assertEquals(60, r.vault.value.settings.clipboardClearSeconds)
+        assertEquals(300, r.vault.value.settings.lockAfterSeconds)
     }
 }
