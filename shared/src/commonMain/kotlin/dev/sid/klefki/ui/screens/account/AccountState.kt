@@ -36,38 +36,53 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     /** Recado "Conta X excluída" com Desfazer; vive aqui para sobreviver à volta à lista (ela pode nem estar composta). */
     val deleted = MutableStateFlow<DeletedAccount?>(null)
 
-    /** false quando o cofre não aceita a conta (segredo inválido) ou não grava; a tela mostra o erro. */
-    suspend fun save(form: EditForm): Boolean {
-        val current = repo.vault.value.accounts.firstOrNull { it.id == form.original.id } ?: return false
-        val next = current.copy(
-            issuer = form.issuer.trim(),
-            label = form.label.trim(),
-            nickname = form.nickname.trim().ifEmpty { null },
-        )
-        return try {
-            repo.update(next)
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
-        }
+    // Todas as ações gravam no cofre; false quando ele recusa (segredo inválido) ou não grava, e a tela mostra o erro.
+    private suspend fun attempt(block: suspend () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        false
     }
 
-    suspend fun delete(id: String) {
+    suspend fun save(form: EditForm): Boolean = attempt {
+        val current = repo.vault.value.accounts.first { it.id == form.original.id }
+        repo.update(
+            current.copy(
+                issuer = form.issuer.trim(),
+                label = form.label.trim(),
+                nickname = form.nickname.trim().ifEmpty { null },
+            ),
+        )
+    }
+
+    suspend fun delete(id: String): Boolean = attempt {
         val index = repo.vault.value.accounts.indexOfFirst { it.id == id }
-        if (index < 0) return
         val account = repo.vault.value.accounts[index]
         repo.delete(id)
         deleted.value = DeletedAccount(account, index)
     }
 
-    suspend fun undoDelete(notice: DeletedAccount) {
+    suspend fun undoDelete(notice: DeletedAccount): Boolean = attempt {
         repo.undelete(notice.account, notice.index)
         if (deleted.value == notice) deleted.value = null
     }
 
-    suspend fun move(id: String, toIndex: Int) = repo.move(id, toIndex)
+    suspend fun move(id: String, toIndex: Int): Boolean = attempt { repo.move(id, toIndex) }
+
+    /** [groupId] null tira a conta do grupo em que está. */
+    suspend fun moveToGroup(id: String, groupId: String?): Boolean = attempt {
+        val vault = repo.vault.value
+        val account = vault.accounts.first { it.id == id }
+        val target = vault.groups.firstOrNull { it.id == groupId }
+        val old = vault.groups.firstOrNull { it.id == account.groupId }
+        if (target != null) {
+            repo.upsertGroup(target, vault.accounts.filter { it.groupId == target.id }.map { it.id } + id)
+        } else if (old != null) {
+            repo.upsertGroup(old, vault.accounts.filter { it.groupId == old.id && it.id != id }.map { it.id })
+        }
+    }
 
     /** Mostrar o segredo pede a digital de novo a cada vez, mesmo com o app já desbloqueado. */
     suspend fun authenticate(account: Account): AuthResult =

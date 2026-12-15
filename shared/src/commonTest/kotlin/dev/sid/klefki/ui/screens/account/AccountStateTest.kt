@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui.screens.account
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.AuthResult
@@ -124,6 +125,23 @@ class AccountStateTest {
         s.add("C", "c")
         s.account.move(s.accounts()[2].id, 0)
         assertEquals(listOf("C", "A", "B"), s.accounts().map { it.issuer })
+    }
+
+    @Test
+    fun movingToAGroupAndOutKeepsTheOtherMembers() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        s.add("C", "c")
+        val (a, b, c) = s.accounts().map { it.id }
+        s.repo.upsertGroup(Group("g1", "Um"), listOf(a))
+        s.repo.upsertGroup(Group("g2", "Dois"), listOf(b))
+        assertTrue(s.account.moveToGroup(c, "g1"))
+        assertEquals(mapOf(a to "g1", b to "g2", c to "g1"), s.accounts().associate { it.id to it.groupId })
+        assertTrue(s.account.moveToGroup(a, "g2"))
+        assertEquals(mapOf(a to "g2", b to "g2", c to "g1"), s.accounts().associate { it.id to it.groupId })
+        assertTrue(s.account.moveToGroup(b, null))
+        assertEquals(mapOf(a to "g2", b to null, c to "g1"), s.accounts().associate { it.id to it.groupId })
     }
 
     @Test
