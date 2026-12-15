@@ -24,12 +24,14 @@ import dev.sid.klefki.ui.theme.KlefkiType
 import dev.sid.klefki.ui.theme.rememberEnter
 
 // Folha inferior modal, na árvore da tela (um Box que preenche o pai; ver Dialog). Sobe 250 ms ease-out sobre
-// o véu; encosta na borda de baixo e pinta por baixo da barra de gestos, com o conteúdo acima dela.
+// o véu; encosta na borda de baixo e pinta por baixo da barra de gestos, com o conteúdo acima dela. header
+// substitui o título em texto (ícone + nome, como no menu de um grupo); title segue sendo o nome da folha no TalkBack.
 @Composable
 fun BottomSheet(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val enter by rememberEnter(250)
@@ -58,11 +60,15 @@ fun BottomSheet(
                     .size(32.dp, 4.dp)
                     .background(KlefkiColors.inkFaint, RoundedCornerShape(KlefkiShapes.track)),
             )
-            BasicText(
-                title,
-                Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s3),
-                style = KlefkiType.lg.copy(color = KlefkiColors.ink),
-            )
+            if (header != null) {
+                header()
+            } else {
+                BasicText(
+                    title,
+                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s3),
+                    style = KlefkiType.lg.copy(color = KlefkiColors.ink),
+                )
+            }
             Column(content = content)
         }
     }
