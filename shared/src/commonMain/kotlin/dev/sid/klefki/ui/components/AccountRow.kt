@@ -43,8 +43,11 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 // - fora de grupo: serviço, e "apelido · e-mail" (ou só o e-mail) embaixo;
 // - em grupo de um serviço só (serviço e logo já estão no cabeçalho): o apelido, ou a parte local do
 //   e-mail, vira título, e embaixo vem o e-mail inteiro (com apelido) ou o domínio (sem apelido).
-// Sem serviço o título segue a regra de ParsedAccount.displayName: o nome da conta, ou "Conta sem nome".
+// Sem serviço o título segue a regra de [accountDisplayName]: o nome da conta, ou "Conta sem nome".
 internal const val UNNAMED_ACCOUNT = "Conta sem nome"
+
+/** Como uma conta é chamada nas confirmações e recados: serviço, senão o nome da conta, senão [UNNAMED_ACCOUNT]. */
+internal fun accountDisplayName(issuer: String, label: String): String = issuer.ifBlank { label }.ifBlank { UNNAMED_ACCOUNT }
 
 internal fun accountRowTexts(account: Account, inSingleServiceGroup: Boolean): Pair<String, String?> {
     val nickname = account.nickname?.takeIf { it.isNotBlank() }

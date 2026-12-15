@@ -5,7 +5,7 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Platform
-import dev.sid.klefki.ui.components.UNNAMED_ACCOUNT
+import dev.sid.klefki.ui.components.accountDisplayName
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Como a conta é chamada nas confirmações e recados: serviço, senão o nome da conta, senão "Conta sem nome". */
 internal val Account.displayName: String
-    get() = issuer.ifBlank { label }.ifBlank { UNNAMED_ACCOUNT }
+    get() = accountDisplayName(issuer, label)
 
 /** Conta excluída que o Desfazer ainda devolve, no [index] onde estava. */
 data class DeletedAccount(val account: Account, val index: Int)

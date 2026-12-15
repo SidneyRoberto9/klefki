@@ -11,6 +11,7 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.components.accountDisplayName
 import dev.sid.klefki.vault.AddResult
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
@@ -76,7 +77,7 @@ internal val HashAlgorithm.label: String
 
 /** Como a conta é chamada na confirmação e no recado: serviço, senão o nome da conta, senão "Conta sem nome". */
 internal val ParsedAccount.displayName: String
-    get() = issuer.ifBlank { label }.ifBlank { "Conta sem nome" }
+    get() = accountDisplayName(issuer, label)
 
 /** Fim do fluxo: volta à lista, que mostra "<nome> <verb>" ("GitHub adicionada") quando voltar a ser composta. */
 internal fun AppState.finishAdd(p: ParsedAccount, verb: String) {
