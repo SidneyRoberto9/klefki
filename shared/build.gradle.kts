@@ -29,6 +29,7 @@ kotlin {
             implementation(libs.cryptography.provider.optimal)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.qrose)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
