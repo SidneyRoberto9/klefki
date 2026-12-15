@@ -11,7 +11,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
 import dev.sid.klefki.vault.SecureStore
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
 
 // Duplo de teste reutilizável da Platform: tudo em memória, com o que cada teste precisa observar exposto.
 class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
@@ -42,12 +42,17 @@ class FakeBiometric(var result: AuthResult = AuthResult.Success) : Biometric {
     var settingsOpened = 0
     val prompts = mutableListOf<Pair<String, String>>()
 
-    /** true = o prompt fica aberto até ser cancelado (a folha do sistema na tela). */
+    /** true = o prompt fica aberto até [complete] ou até ser cancelado (a folha do sistema na tela). */
     var hold = false
+    private var gate: CompletableDeferred<AuthResult>? = null
+
+    fun complete(r: AuthResult) {
+        gate?.complete(r)
+    }
 
     override suspend fun authenticate(title: String, subtitle: String): AuthResult {
         prompts += title to subtitle
-        if (hold) awaitCancellation()
+        if (hold) return CompletableDeferred<AuthResult>().also { gate = it }.await()
         return result
     }
 

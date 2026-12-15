@@ -39,6 +39,9 @@ class LockState(
 
     private var job: Job? = null
 
+    /** Há uma autenticação em andamento (a folha do sistema está aberta). */
+    val prompting: Boolean get() = job?.isActive == true
+
     /** Pede a biometria. Toques repetidos com o prompt aberto não abrem outro. */
     fun unlock() {
         if (job?.isActive == true) return
@@ -55,17 +58,18 @@ class LockState(
 
     /**
      * Prompt automático: uma vez quando a tela aparece e ao voltar do segundo plano (o bloqueio volta o estado para
-     * [LockUi.Prompting]). Depois de cancelar ou falhar espera o toque do usuário, sem laço.
+     * [LockUi.Prompting]). Sem bloqueio de tela ([LockUi.NoCredential]) tenta de novo a cada volta ao app, para achar o
+     * bloqueio que o usuário acabou de definir nos ajustes. Depois de cancelar ou falhar espera o toque, sem laço.
      */
     fun autoPrompt() {
-        if (_ui.value == LockUi.Prompting) unlock()
+        if (_ui.value == LockUi.Prompting || _ui.value == LockUi.NoCredential) unlock()
     }
 
     fun openSecuritySettings() = platform.biometric.openSecuritySettings()
 
     /** Aparelho sem bloqueio de tela: abre os códigos sem autenticar. */
     fun continueWithoutLock() {
-        if (job?.isActive == true) return
+        if (_ui.value != LockUi.NoCredential || prompting) return
         job = scope.launch { open() }
     }
 

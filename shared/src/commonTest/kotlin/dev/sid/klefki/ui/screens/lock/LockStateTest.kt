@@ -11,9 +11,13 @@ import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -21,8 +25,18 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class LockStateTest {
     private class Setup(val scope: TestScope, val platform: FakePlatform = FakePlatform(), val visible: MutableStateFlow<Boolean> = MutableStateFlow(true)) {
-        val app = AppState(platform, { 0L }, scope.backgroundScope, visible = visible)
+        var now = 59L
+        val time = TestTimeSource()
+        val focused = MutableStateFlow(true)
+        val app = AppState(platform, { now }, scope.backgroundScope, focused, visible, timeSource = time)
         val lock get() = app.lock
+
+        // Fora de vista por [away] e de volta: o mesmo que onStop seguido de onStart.
+        fun hideFor(away: Duration) {
+            visible.value = false
+            time += away
+            visible.value = true
+        }
     }
 
     private fun TestScope.setup(platform: FakePlatform = FakePlatform()) = Setup(this, platform)
@@ -138,12 +152,130 @@ class LockStateTest {
         s.app.codes.query.value = "git"
         assertEquals(listOf(Route.Codes, Route.Settings), s.app.stack.value)
 
-        s.visible.value = false
+        s.hideFor(30.seconds)
         runCurrent()
 
         assertEquals(listOf(Route.Lock), s.app.stack.value)
         assertEquals("", s.app.codes.query.value)
         assertEquals(false, s.app.codes.searching.value)
+    }
+
+    @Test
+    fun hiddenForLessThanThirtySecondsStaysOnTheCodes() = runTest {
+        val s = setup()
+        s.lock.unlock()
+        runCurrent()
+        s.app.push(Route.Settings)
+        s.app.codes.query.value = "git"
+
+        s.hideFor(29.seconds)
+        runCurrent()
+
+        assertEquals(listOf(Route.Codes, Route.Settings), s.app.stack.value)
+        assertEquals("git", s.app.codes.query.value)
+    }
+
+    @Test
+    fun lockHappensTheMomentTheAppBecomesVisibleSoCodesNeverFlash() = runTest {
+        val s = setup()
+        s.lock.unlock()
+        runCurrent()
+        s.visible.value = false
+        s.time += 45.seconds
+        // Sem runCurrent: o bloqueio tem de ser síncrono com o onStart, antes de qualquer quadro.
+        s.visible.value = true
+        assertEquals(listOf(Route.Lock), s.app.stack.value)
+    }
+
+    @Test
+    fun theLockDelayFollowsTheMonotonicClockNotTheWallClock() = runTest {
+        val s = setup()
+        s.lock.unlock()
+        runCurrent()
+        s.visible.value = false
+        s.now += 3_600 // alguém muda a hora do sistema
+        s.visible.value = true
+        runCurrent()
+        assertEquals(Route.Codes, s.app.route.value)
+
+        s.visible.value = false
+        s.time += 30.seconds
+        s.visible.value = true
+        runCurrent()
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun anAuthPromptInFlightSurvivesTheDevicePinScreenOnOlderAndroid() = runTest {
+        val s = setup()
+        s.platform.biometric.hold = true
+        s.lock.unlock()
+        runCurrent()
+        assertTrue(s.lock.prompting)
+
+        // API 26-29: o PIN é outra Activity, então o app sai de vista e volta com o prompt ainda aberto.
+        s.hideFor(45.seconds)
+        s.lock.autoPrompt()
+        runCurrent()
+        assertEquals(1, s.platform.biometric.prompts.size)
+        assertTrue(s.lock.prompting)
+        assertEquals(Route.Lock, s.app.route.value)
+
+        s.platform.biometric.complete(AuthResult.Success)
+        runCurrent()
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+    }
+
+    @Test
+    fun noCredentialIsCheckedAgainWhenTheAppComesBack() = runTest {
+        val s = setup(FakePlatform(biometric = dev.sid.klefki.testing.FakeBiometric(AuthResult.NoDeviceCredential)))
+        s.lock.autoPrompt()
+        runCurrent()
+        assertEquals(LockUi.NoCredential, s.lock.ui.value)
+
+        // O usuário definiu um bloqueio de tela nos ajustes e voltou.
+        s.platform.biometric.result = AuthResult.Success
+        s.hideFor(5.seconds)
+        s.lock.autoPrompt()
+        runCurrent()
+
+        assertEquals(2, s.platform.biometric.prompts.size)
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+    }
+
+    @Test
+    fun continueWithoutLockOnlyWorksFromTheNoCredentialState() = runTest {
+        val s = setup(FakePlatform(biometric = dev.sid.klefki.testing.FakeBiometric(AuthResult.Canceled)))
+        s.lock.autoPrompt()
+        runCurrent()
+        s.lock.continueWithoutLock()
+        runCurrent()
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun aPendingClipboardClearSurvivesTheLock() = runTest {
+        val s = setup()
+        s.lock.unlock()
+        runCurrent()
+        s.app.repo.add(ParsedAccount("X", "y", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"))))
+        runCurrent()
+        s.app.codes.copy(s.app.repo.vault.value.accounts.single().id)
+        val code = s.platform.clipboard.copied.single()
+
+        s.focused.value = false
+        s.visible.value = false
+        advanceTimeBy(31_000)
+        s.now += 31
+        s.time += 31.seconds
+        s.visible.value = true
+        runCurrent()
+        assertEquals(Route.Lock, s.app.route.value)
+        assertTrue(s.platform.clipboard.cleared.isEmpty())
+
+        s.focused.value = true
+        runCurrent()
+        assertEquals(listOf(code), s.platform.clipboard.cleared)
     }
 
     @Test
@@ -153,10 +285,9 @@ class LockStateTest {
         runCurrent()
         assertEquals(LockUi.Canceled, s.lock.ui.value)
 
-        s.visible.value = false
+        s.hideFor(30.seconds)
         runCurrent()
         assertEquals(LockUi.Prompting, s.lock.ui.value)
-        s.visible.value = true
         s.lock.autoPrompt()
         runCurrent()
         assertEquals(2, s.platform.biometric.prompts.size)
