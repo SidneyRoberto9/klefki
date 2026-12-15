@@ -1,0 +1,95 @@
+package dev.sid.klefki.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import dev.sid.klefki.ui.theme.KlefkiColors
+import dev.sid.klefki.ui.theme.KlefkiShapes
+import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.KlefkiType
+import dev.sid.klefki.ui.theme.rememberEnter
+
+// Véu atrás de diálogo e folha: cobre o pai (a tela), entra em fade de 200 ms e dispensa ao toque (o Voltar é do chamador).
+@Composable
+internal fun Scrim(onDismiss: () -> Unit) {
+    val enter by rememberEnter(200)
+    Box(
+        Modifier
+            .testTag("scrim")
+            .fillMaxSize()
+            .graphicsLayer { alpha = enter }
+            .background(KlefkiColors.scrim)
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Fechar", role = Role.Button, onClick = onDismiss),
+    )
+}
+
+// Absorve o toque no corpo do diálogo/folha para ele não chegar ao véu por baixo.
+internal fun Modifier.absorbTouches(): Modifier = pointerInput(Unit) { detectTapGestures { } }
+
+// Confirmação modal, desenhada dentro da árvore da tela (um Box que preenche o pai), não numa janela
+// à parte: assim herda FLAG_SECURE. Título em pergunta, corpo em body, ações à direita (cancelar
+// primeiro, a principal por último). Entra com fade + escala 0.96 → 1 em 180 ms.
+@Composable
+fun Dialog(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    val enter by rememberEnter(180)
+    val shape = RoundedCornerShape(KlefkiShapes.card)
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Scrim(onDismiss)
+        Column(
+            Modifier
+                .padding(horizontal = KlefkiSpacing.s5)
+                .widthIn(max = 342.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = enter
+                    scaleX = 0.96f + 0.04f * enter
+                    scaleY = 0.96f + 0.04f * enter
+                }
+                .background(KlefkiColors.surface, shape)
+                .border(1.dp, KlefkiColors.line, shape)
+                .absorbTouches()
+                .padding(start = KlefkiSpacing.s5, end = KlefkiSpacing.s5, top = KlefkiSpacing.s5, bottom = KlefkiSpacing.s4),
+            verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
+        ) {
+            BasicText(title, style = KlefkiType.lg.copy(color = KlefkiColors.ink))
+            Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3), content = body)
+            Row(
+                Modifier.fillMaxWidth().offset(x = KlefkiSpacing.s2),
+                horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
+    }
+}
