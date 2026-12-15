@@ -14,7 +14,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +52,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val GITHUB = "otpauth://totp/GitHub:sidneyroberto9?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
@@ -63,10 +67,15 @@ private val SEEDED = listOf(
     "otpauth://totp/Discord:sidroberto?secret=JBSWY3DPEHPK3PXP&issuer=Discord",
 )
 
-private class Fixture(camera: CameraStatus = CameraStatus.Granted, seed: List<String> = emptyList(), load: Boolean = true) {
+private class Fixture(
+    camera: CameraStatus = CameraStatus.Granted,
+    seed: List<String> = emptyList(),
+    load: Boolean = true,
+    val visible: MutableStateFlow<Boolean> = MutableStateFlow(true),
+) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform(camera = FakeCameraAccess(camera))
-    val app = AppState(platform, { 12L }, scope, start = Route.Codes)
+    val app = AppState(platform, { 12L }, scope, visible = visible, start = Route.Codes)
 
     init {
         if (load) {
@@ -173,6 +182,24 @@ class AddScreensTest {
     }
 
     @Test
+    fun comingBackFromSettingsWithTheCameraGrantedReopensTheScanner() = runComposeUiTest {
+        val f = Fixture(CameraStatus.DeniedForever)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Sem acesso à câmera").assertExists()
+
+        f.visible.value = false
+        waitForIdle()
+        f.platform.camera.status = CameraStatus.Granted
+        f.visible.value = true
+        waitForIdle()
+        assertTrue(f.platform.qrScanner.shown)
+        onNodeWithText("Sem acesso à câmera").assertDoesNotExist()
+        f.scope.cancel()
+    }
+
+    @Test
     fun explainsThenAsksAndOpensTheCameraWhenGranted() = runComposeUiTest {
         val f = Fixture(CameraStatus.Denied)
         f.platform.camera.hold = true
@@ -260,6 +287,42 @@ class AddScreensTest {
         assertEquals(Route.Codes, f.app.route.value)
         onNodeWithText("GitHub adicionada").assertExists()
         capture("add-3-4-saved")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun otherQrsAreIgnoredWhileAnAccountAwaitsConfirmation() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        f.platform.qrScanner.scan(GITHUB)
+        waitForIdle()
+        f.platform.qrScanner.scan("https://example.com/login")
+        f.platform.qrScanner.scan("otpauth://totp/Other:x?secret=JBSWY3DPEHPK3PXP&issuer=Other")
+        f.platform.qrScanner.scan(MIGRATION)
+        waitForIdle()
+        onNodeWithText("Conta encontrada").assertExists()
+        onNodeWithText("GitHub").assertExists()
+        onNodeWithText("Other").assertDoesNotExist()
+        onNodeWithText("Este QR não é de uma conta 2FA. Use o QR da verificação em duas etapas.").assertDoesNotExist()
+        assertNull(f.app.pendingImport)
+        assertEquals(Route.ScanQr, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun anUnnamedAccountGetsAFallbackTitleAndNotice() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        f.platform.qrScanner.scan("otpauth://totp/?secret=JBSWY3DPEHPK3PXP")
+        waitForIdle()
+        onNodeWithText("Conta sem nome").assertExists()
+        onNodeWithText("Salvar conta").performClick()
+        waitForIdle()
+        onNodeWithText("Conta sem nome adicionada").assertExists()
         f.scope.cancel()
     }
 
@@ -417,6 +480,24 @@ class AddScreensTest {
         assertEquals(8, saved.digits)
         assertEquals(60, saved.periodSeconds)
         assertEquals(HashAlgorithm.SHA256, saved.algorithm)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun openingAdvancedJumpsToTheOptionsWhenMotionIsReduced() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EnterKey)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Avançado").assertExists()
+        mainClock.autoAdvance = false
+        onNodeWithText("Avançado").performClick()
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val scrolled = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+            .fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.VerticalScrollAxisRange] }
+            .filter { it.maxValue() > 0f }
+        assertTrue(scrolled.isNotEmpty() && scrolled.all { it.value() == it.maxValue() }, "sem animação o scroll já deve estar no fim")
         f.scope.cancel()
     }
 

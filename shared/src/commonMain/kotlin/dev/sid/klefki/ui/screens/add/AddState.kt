@@ -74,9 +74,13 @@ internal val HashAlgorithm.label: String
         HashAlgorithm.SHA512 -> "SHA-512"
     }
 
+/** Como a conta é chamada na confirmação e no recado: serviço, senão o nome da conta, senão "Conta sem nome". */
+internal val ParsedAccount.displayName: String
+    get() = issuer.ifBlank { label }.ifBlank { "Conta sem nome" }
+
 /** Fim do fluxo: volta à lista, que mostra "<nome> <verb>" ("GitHub adicionada") quando voltar a ser composta. */
 internal fun AppState.finishAdd(p: ParsedAccount, verb: String) {
-    codes.pendingToast.value = "${p.issuer.ifBlank { p.label }} $verb"
+    codes.pendingToast.value = "${p.displayName} $verb"
     popTo(Route.Codes)
 }
 

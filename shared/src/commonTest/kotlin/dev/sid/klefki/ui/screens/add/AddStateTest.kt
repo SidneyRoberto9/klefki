@@ -41,6 +41,22 @@ class AddStateTest {
     }
 
     @Test
+    fun garbagePayloadsAreInvalidAndNeverCrash() = runTest {
+        val add = setup().add
+        listOf("", "   ", "otpauth://totp/", "otpauth://totp/?secret=", "otpauth-migration://x", "otpauth-migration://offline?data=@@@").forEach {
+            assertIs<ScanResult.Invalid>(add.onScan(it), "payload: \"$it\"")
+        }
+    }
+
+    @Test
+    fun anAccountWithoutIssuerOrLabelIsNamedContaSemNome() {
+        val p = requireNotNull(OtpAuthUri.parse("otpauth://totp/?secret=JBSWY3DPEHPK3PXP").getOrNull())
+        assertEquals("Conta sem nome", p.displayName)
+        assertEquals("GitHub", parsed().displayName)
+        assertEquals("sid", ParsedAccount("", "sid", parsed().params).displayName)
+    }
+
+    @Test
     fun aHotpQrExplainsItIsNotSupported() = runTest {
         val r = setup().add.onScan("otpauth://hotp/Beta:bob?secret=JBSWY3DPEHPK3PXP&counter=1")
         assertEquals(ScanResult.Invalid("Não foi possível usar contas HOTP."), r)

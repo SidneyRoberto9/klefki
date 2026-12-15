@@ -47,6 +47,7 @@ import dev.sid.klefki.ui.components.TextFieldVariant
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.LocalReduceMotion
 import kotlinx.coroutines.launch
 
 private const val SECRET_HELPER = "Chave Base32 que o serviço mostra junto do QR. Fica só neste aparelho, cifrada."
@@ -71,8 +72,12 @@ fun EnterKeyScreen(app: AppState) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { firstField.requestFocus() }
-    // Abrir o Avançado com o teclado em cima: leva as opções à vista.
-    LaunchedEffect(open) { if (open) scroll.animateScrollTo(scroll.maxValue) }
+    // Abrir o Avançado com o teclado em cima: leva as opções à vista (sem animar com "Remover animações").
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
+        if (reduceMotion) scroll.scrollTo(scroll.maxValue) else scroll.animateScrollTo(scroll.maxValue)
+    }
 
     val reason = form.secretError.takeIf { secretLeft }
     Box(Modifier.fillMaxSize()) {

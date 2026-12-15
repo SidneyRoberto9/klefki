@@ -144,7 +144,7 @@ private fun Scanner(app: AppState, scanning: Boolean) {
         if (found != null) {
             val p = found.account
             BottomSheet("Conta encontrada", onDismiss = { result = null }, scrim = false) {
-                ListItem(p.issuer.ifBlank { p.label }, supporting = p.label.takeIf { p.issuer.isNotBlank() }, icon = { ServiceIcon(p.issuer.ifBlank { p.label }) })
+                ListItem(p.displayName, supporting = p.label.takeIf { p.issuer.isNotBlank() && it.isNotBlank() }, icon = { ServiceIcon(p.issuer.ifBlank { p.label }) })
                 BasicText(
                     "TOTP · ${p.params.periodSeconds} s · ${p.params.digits} dígitos · ${p.params.algorithm.label}",
                     Modifier.padding(start = 72.dp, end = KlefkiSpacing.s4),
@@ -185,7 +185,7 @@ private fun Scanner(app: AppState, scanning: Boolean) {
 internal fun DuplicateDialog(p: ParsedAccount, existing: Account, app: AppState, onDismiss: () -> Unit, onFailed: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    val name = listOf(p.issuer, p.label).filter { it.isNotBlank() }.joinToString(" · ")
+    val name = listOf(p.issuer, p.label).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { p.displayName }
     fun run(verb: String, action: suspend () -> Unit) {
         busy = true
         scope.launch {
