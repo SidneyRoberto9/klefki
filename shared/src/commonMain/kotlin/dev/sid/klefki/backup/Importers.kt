@@ -1,6 +1,7 @@
 package dev.sid.klefki.backup
 
 import dev.sid.klefki.model.params
+import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
@@ -36,7 +37,9 @@ object Importers {
         val result = try {
             when (source) {
                 is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map { vault ->
-                    vault.accounts.map { ParsedAccount(it.issuer, it.label, it.params()) }
+                    vault.accounts.mapNotNull { a ->
+                        runCatching { a.params() }.getOrNull()?.let { ParsedAccount(a.issuer, a.label, it) }
+                    }
                 }
                 is ImportSource.Json -> runCatching { json(source.bytes) }
                 is ImportSource.OtpAuthList -> runCatching { otpAuthList(source.text) }
@@ -52,7 +55,11 @@ object Importers {
 
     private fun otpAuthList(text: String): List<ParsedAccount> = text.lines().withIndex().mapNotNull { (i, raw) ->
         val line = raw.trim { it.isWhitespace() || it == '﻿' }
-        if (line.isEmpty()) null else OtpAuthUri.parse(line).getOrElse { throw ImportError.BadLine(i + 1) }
+        if (line.isEmpty()) {
+            null
+        } else {
+            OtpAuthUri.parse(line).getOrElse { if (it is OtpAuthError.Hotp) null else throw ImportError.BadLine(i + 1) }
+        }
     }
 
     private fun json(bytes: ByteArray): List<ParsedAccount> {

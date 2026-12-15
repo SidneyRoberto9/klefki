@@ -79,6 +79,13 @@ class ImportersTest {
         assertIs<ImportError.Empty>(read(ImportSource.OtpAuthList("\n \n")).exceptionOrNull())
     }
 
+    @Test
+    fun otpAuthListSkipsHotpLines() = runTest {
+        val totp = "otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP"
+        val hotp = "otpauth://hotp/Beta:bob?secret=JBSWY3DPEHPK3PXP&counter=1"
+        assertEquals(1, read(ImportSource.OtpAuthList("$totp\n$hotp")).getOrThrow().size)
+    }
+
     private fun varint(n: Long): ByteArray {
         val out = ArrayList<Byte>()
         var v = n
@@ -136,5 +143,17 @@ class ImportersTest {
         assertEquals("JBSWY3DPEHPK3PXP", list[0].secret())
         assertIs<BackupError.WrongPassword>(read(ImportSource.KlefkiBackup(bytes, "x")).exceptionOrNull())
         assertIs<BackupError.NotBackup>(read(ImportSource.KlefkiBackup("{}".encodeToByteArray(), "pw")).exceptionOrNull())
+    }
+
+    @Test
+    fun klefkiBackupSkipsAccountsWithUnusableSecret() = runTest {
+        val vault = Vault(
+            accounts = listOf(
+                Account("1", "Acme", "alice", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 0L),
+                Account("2", "Bad", "empty", null, "", HashAlgorithm.SHA1, 6, 30, null, 0L),
+            ),
+        )
+        val list = read(ImportSource.KlefkiBackup(BackupFile.write(vault, "pw"), "pw")).getOrThrow()
+        assertEquals(listOf("Acme"), list.map { it.issuer })
     }
 }
