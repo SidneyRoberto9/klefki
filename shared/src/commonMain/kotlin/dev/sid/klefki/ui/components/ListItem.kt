@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -122,3 +123,7 @@ fun ListItemValue(text: String, color: Color = LocalContentColor.current) = Basi
     style = KlefkiType.sm.copy(color = color),
     maxLines = 1,
 )
+
+// O ícone ocupa 40dp centrado, para o texto alinhar com o do cabeçalho (logo de 40dp); as folhas de ações usam o mesmo.
+@Composable
+internal fun Slot(icon: @Composable () -> Unit) = Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { icon() }

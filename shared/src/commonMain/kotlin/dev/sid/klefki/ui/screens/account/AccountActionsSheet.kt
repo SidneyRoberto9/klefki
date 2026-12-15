@@ -36,6 +36,7 @@ import dev.sid.klefki.ui.components.ListItemEmphasis
 import dev.sid.klefki.ui.components.ListItemState
 import dev.sid.klefki.ui.components.ListItemTone
 import dev.sid.klefki.ui.components.ServiceIcon
+import dev.sid.klefki.ui.components.Slot
 import dev.sid.klefki.ui.components.accountRowTexts
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -123,10 +124,6 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
         ListItem("Excluir", onClick = onDelete, tone = ListItemTone.Danger, icon = { Slot { KIcon(IconName.Trash) } })
     }
 }
-
-// O ícone ocupa 40dp centrado, para o texto alinhar com o do cabeçalho (logo de 40dp); as folhas do grupo usam o mesmo.
-@Composable
-internal fun Slot(icon: @Composable () -> Unit) = Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { icon() }
 
 @Composable
 private fun Divider(margin: Dp) =

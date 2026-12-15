@@ -41,7 +41,7 @@ import dev.sid.klefki.ui.components.ListItem
 import dev.sid.klefki.ui.components.ListItemTone
 import dev.sid.klefki.ui.components.ServiceIcon
 import dev.sid.klefki.ui.components.TextField
-import dev.sid.klefki.ui.screens.account.Slot
+import dev.sid.klefki.ui.components.Slot
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
