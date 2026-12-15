@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -35,11 +36,12 @@ fun Checkbox(
             .size(width = 56.dp, height = KlefkiSpacing.touch)
             .then(
                 if (onCheckedChange != null) {
-                    Modifier.toggleable(checked, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
+                    Modifier.toggleable(on, enabled = enabled, role = Role.Checkbox, onValueChange = onCheckedChange)
                 } else {
                     Modifier.semantics {
                         role = Role.Checkbox
-                        toggleableState = ToggleableState(checked)
+                        toggleableState = ToggleableState(on)
+                        if (!enabled) disabled()
                     }
                 },
             ),

@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertAll
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -39,7 +51,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import dev.sid.klefki.ui.theme.NoIndication
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -112,6 +126,41 @@ class PrimitivesTest {
         setContent { KlefkiTheme { ServiceIcon("github") } }
         onNodeWithTag("service-logo").assertIsDisplayed()
         onNodeWithText("G").assertDoesNotExist()
+    }
+
+    @Test
+    fun themeProvidesANoOpIndication() = runComposeUiTest {
+        var provided: Any? = null
+        setContent { KlefkiTheme { provided = LocalIndication.current } }
+        assertSame(NoIndication, provided)
+    }
+
+    @Test
+    fun disabledSwitchAndCheckboxReportOffAndDisabled() = runComposeUiTest {
+        setContent {
+            KlefkiTheme {
+                Column {
+                    Switch(checked = true, onCheckedChange = null, enabled = false)
+                    Checkbox(checked = true, onCheckedChange = null, enabled = false)
+                    Switch(checked = true, onCheckedChange = {}, enabled = false)
+                }
+            }
+        }
+        val toggles = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState))
+        toggles.assertCountEquals(3)
+        toggles.assertAll(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        toggles.assertAll(isNotEnabled())
+    }
+
+    @Test
+    fun secretTextFieldNeverTakesANewline() = runComposeUiTest {
+        var value = ""
+        setContent {
+            KlefkiTheme { TextField(value, { value = it }, "Segredo", variant = TextFieldVariant.Secret) }
+        }
+        onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.ImeAction, ImeAction.Done))
+        onNode(hasSetTextAction()).performTextInput("JBSW\nY3DP")
+        assertEquals("JBSWY3DP", value)
     }
 
     @Test

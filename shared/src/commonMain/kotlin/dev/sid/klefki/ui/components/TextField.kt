@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -53,6 +55,25 @@ enum class TextFieldState { Rest, Focus, Error, Disabled, Copied }
 enum class TextFieldVariant { Text, Secret, Password }
 
 private const val SECRET_GROUP = 4
+
+// Secret e Password: sem autocorreção nem maiúscula automática, e o IME não aprende o conteúdo.
+// Compose não tem VisiblePassword; Password é o único tipo que o Android garante sem aprendizado do IME.
+// Enter vira "Concluído" e o Secret ainda descarta \n (teclado físico).
+private fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
+    TextFieldVariant.Text -> KeyboardOptions.Default
+    TextFieldVariant.Secret -> KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Password,
+        imeAction = ImeAction.Done,
+    )
+    TextFieldVariant.Password -> KeyboardOptions(
+        capitalization = KeyboardCapitalization.None,
+        autoCorrectEnabled = false,
+        keyboardType = KeyboardType.Password,
+        imeAction = ImeAction.Done,
+    )
+}
 
 // O Doop separa os grupos com word-spacing de 4px; aqui o espaço ganha tracking extra (Compose não tem word-spacing).
 private val GROUP_GAP = 0.3.em
@@ -85,7 +106,7 @@ fun TextField(
     helper: String = "",
     masked: Boolean = variant == TextFieldVariant.Password,
     readOnly: Boolean = false,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardOptions: KeyboardOptions? = null,
     action: (@Composable () -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -149,7 +170,11 @@ fun TextField(
         ) {
             BasicTextField(
                 value = value,
-                onValueChange = onValueChange,
+                onValueChange = if (variant == TextFieldVariant.Secret) {
+                    { onValueChange(it.replace("\n", "")) }
+                } else {
+                    onValueChange
+                },
                 modifier = Modifier
                     .weight(1f)
                     .semantics {
@@ -161,11 +186,7 @@ fun TextField(
                 textStyle = textStyle,
                 singleLine = variant != TextFieldVariant.Secret,
                 visualTransformation = transformation,
-                keyboardOptions = if (variant == TextFieldVariant.Password) {
-                    keyboardOptions.copy(keyboardType = KeyboardType.Password)
-                } else {
-                    keyboardOptions
-                },
+                keyboardOptions = keyboardOptions ?: variant.defaultKeyboard(),
                 interactionSource = source,
                 cursorBrush = SolidColor(KlefkiColors.accent),
                 decorationBox = { inner ->
