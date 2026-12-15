@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.components.Banner
@@ -111,6 +112,7 @@ private fun ColumnScope.Form(
                 password, onPassword, "Senha",
                 state = fieldState,
                 variant = TextFieldVariant.Password,
+                imeAction = ImeAction.Next,
                 masked = !showPassword,
                 helper = "12 caracteres ou mais",
                 action = if (saving) null else ({ EyeButton(showPassword) { showPassword = !showPassword } }),
@@ -125,6 +127,7 @@ private fun ColumnScope.Form(
             confirm, onConfirm, "Confirmar senha",
             state = if (saving) TextFieldState.Disabled else if (mismatch) TextFieldState.Error else TextFieldState.Rest,
             variant = TextFieldVariant.Password,
+            onDone = { if (check.canExport && state.canExport && !saving) onExport() },
             masked = !showConfirm,
             helper = if (mismatch) "As senhas não conferem. Repita a mesma senha." else "Repita a senha",
             action = if (saving) null else ({ EyeButton(showConfirm) { showConfirm = !showConfirm } }),

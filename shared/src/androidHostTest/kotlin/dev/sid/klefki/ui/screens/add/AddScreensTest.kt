@@ -18,10 +18,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -433,6 +435,25 @@ class AddScreensTest {
         assertEquals("JBSWY3DPEHPK3PXP", f.accounts.single().secretBase32)
         assertEquals(Route.Codes, f.app.route.value)
         onNodeWithText("GitHub adicionada").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun enterOnAFieldMovesToTheNextAndDoneOnTheLastOneSaves() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EnterKey)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
+        onNodeWithContentDescription("Serviço").performImeAction()
+        onNodeWithContentDescription("Conta").assertIsFocused()
+        onNodeWithContentDescription("Conta").performImeAction()
+        onNodeWithContentDescription("Segredo").assertIsFocused()
+        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNodeWithContentDescription("Segredo").performImeAction()
+        waitForIdle()
+        assertEquals("GitHub", f.accounts.single().issuer)
+        assertEquals(Route.Codes, f.app.route.value)
         f.scope.cancel()
     }
 

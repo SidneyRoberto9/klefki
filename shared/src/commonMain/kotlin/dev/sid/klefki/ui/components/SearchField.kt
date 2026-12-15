@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
@@ -49,6 +52,7 @@ fun SearchField(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val keyboard = LocalSoftwareKeyboardController.current
     val shape = RoundedCornerShape(KlefkiShapes.control)
     val highlighted = focused || state == SearchFieldState.Focus
     Row(
@@ -68,7 +72,8 @@ fun SearchField(
             modifier = Modifier.weight(1f).semantics { contentDescription = placeholder },
             textStyle = KlefkiType.md.copy(color = KlefkiColors.ink),
             singleLine = true,
-            keyboardOptions = KeyboardOptions.Default,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             interactionSource = source,
             cursorBrush = SolidColor(KlefkiColors.accent),
             decorationBox = { inner ->

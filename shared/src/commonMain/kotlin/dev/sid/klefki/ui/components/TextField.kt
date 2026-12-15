@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,20 +65,15 @@ private const val SECRET_GROUP = 4
 
 // Secret, Password e Links: sem autocorreção nem maiúscula automática, e o IME não aprende o conteúdo.
 // Compose não tem VisiblePassword; Password é o único tipo que o Android garante sem aprendizado do IME.
-// Enter vira "Concluído" (Links mantém a quebra de linha) e o Secret ainda descarta \n (teclado físico).
-internal fun TextFieldVariant.defaultKeyboard(): KeyboardOptions = when (this) {
-    TextFieldVariant.Text -> KeyboardOptions.Default
-    TextFieldVariant.Secret -> KeyboardOptions(
+// A tecla de ação é [imeAction]: Done no último campo do formulário, Next nos que têm outro campo depois (o Compose
+// já move o foco no Next). Links mantém a quebra de linha, e o Secret ainda descarta \n (teclado físico).
+internal fun TextFieldVariant.defaultKeyboard(imeAction: ImeAction = ImeAction.Done): KeyboardOptions = when (this) {
+    TextFieldVariant.Text -> KeyboardOptions(imeAction = imeAction)
+    TextFieldVariant.Secret, TextFieldVariant.Password -> KeyboardOptions(
         capitalization = KeyboardCapitalization.None,
         autoCorrectEnabled = false,
         keyboardType = KeyboardType.Password,
-        imeAction = ImeAction.Done,
-    )
-    TextFieldVariant.Password -> KeyboardOptions(
-        capitalization = KeyboardCapitalization.None,
-        autoCorrectEnabled = false,
-        keyboardType = KeyboardType.Password,
-        imeAction = ImeAction.Done,
+        imeAction = imeAction,
     )
     TextFieldVariant.Links -> KeyboardOptions(
         capitalization = KeyboardCapitalization.None,
@@ -129,6 +126,9 @@ fun TextField(
     masked: Boolean = variant == TextFieldVariant.Password,
     readOnly: Boolean = false,
     keyboardOptions: KeyboardOptions? = null,
+    // Next nos campos que têm outro campo depois; Done (padrão) no último. O Done fecha o teclado e chama [onDone] (salvar, se der).
+    imeAction: ImeAction = ImeAction.Done,
+    onDone: (() -> Unit)? = null,
     // Padrão: uma linha, menos no Secret e no Links. Texto colado em várias linhas (lista otpauth://) passa false e [minLines].
     singleLine: Boolean = variant != TextFieldVariant.Secret && variant != TextFieldVariant.Links,
     minLines: Int = 1,
@@ -136,6 +136,7 @@ fun TextField(
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val keyboard = LocalSoftwareKeyboardController.current
     // O cursor nasce no fim do texto que já veio preenchido (renomear): com String o Compose o põe no começo.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
@@ -217,7 +218,11 @@ fun TextField(
                 singleLine = singleLine,
                 minLines = minLines,
                 visualTransformation = transformation,
-                keyboardOptions = keyboardOptions ?: variant.defaultKeyboard(),
+                keyboardOptions = keyboardOptions ?: variant.defaultKeyboard(imeAction),
+                keyboardActions = KeyboardActions(onDone = {
+                    keyboard?.hide()
+                    onDone?.invoke()
+                }),
                 interactionSource = source,
                 cursorBrush = SolidColor(KlefkiColors.accent),
                 decorationBox = { inner ->

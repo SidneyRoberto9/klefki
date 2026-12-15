@@ -164,6 +164,6 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
             Button("Salvar", { onSave(name) }, state = if (name.isBlank()) ButtonState.Disabled else ButtonState.Rest)
         },
     ) {
-        TextField(name, { name = it }, label = "Nome do grupo", modifier = Modifier.focusRequester(focus))
+        TextField(name, { name = it }, label = "Nome do grupo", modifier = Modifier.focusRequester(focus), onDone = { if (name.isNotBlank()) onSave(name) })
     }
 }

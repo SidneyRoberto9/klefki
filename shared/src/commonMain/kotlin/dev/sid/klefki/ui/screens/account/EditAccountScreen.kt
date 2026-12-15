@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -57,6 +58,14 @@ fun EditAccountScreen(id: String, app: AppState) {
     var confirmDelete by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
+    fun save() {
+        saving = true
+        failure = null
+        scope.launch {
+            if (app.account.save(form)) app.pop() else failure = SAVE_FAILED
+            saving = false
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(KlefkiColors.ground).imePadding()) {
             TopBar(
@@ -67,14 +76,7 @@ fun EditAccountScreen(id: String, app: AppState) {
                     Box(Modifier.padding(end = KlefkiSpacing.s2)) {
                         Button(
                             "Salvar",
-                            {
-                                saving = true
-                                failure = null
-                                scope.launch {
-                                    if (app.account.save(form)) app.pop() else failure = SAVE_FAILED
-                                    saving = false
-                                }
-                            },
+                            ::save,
                             state = when {
                                 saving -> ButtonState.Loading
                                 form.canSave -> ButtonState.Rest
@@ -98,15 +100,17 @@ fun EditAccountScreen(id: String, app: AppState) {
                     "Serviço",
                     state = if (form.issuerMissing) TextFieldState.Error else TextFieldState.Rest,
                     placeholder = "Nome do serviço",
+                    imeAction = ImeAction.Next,
                     helper = if (form.issuerMissing) "Dê um nome ao serviço." else "Aparece em negrito na lista",
                 )
-                TextField(form.label, { form = form.copy(label = it) }, "Conta", helper = "Só para você reconhecer a conta")
+                TextField(form.label, { form = form.copy(label = it) }, "Conta", helper = "Só para você reconhecer a conta", imeAction = ImeAction.Next)
                 TextField(
                     form.nickname,
                     { form = form.copy(nickname = it) },
                     "Apelido",
                     placeholder = "Ex.: Pessoal",
                     helper = "Opcional. Aparece na lista junto ao e-mail",
+                    onDone = { if (form.canSave && !saving) save() },
                 )
                 Banner(
                     "TOTP · ${account.periodSeconds} s · ${account.digits} dígitos · ${account.algorithm.label}. Vêm do QR e não mudam.",

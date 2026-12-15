@@ -106,7 +106,10 @@ class TextFieldKeyboardTest {
     }
 
     @Test
-    fun plainTextKeepsTheDefaultKeyboard() {
-        assertEquals(KeyboardOptions.Default, TextFieldVariant.Text.defaultKeyboard())
+    fun plainTextKeepsTheDefaultKeyboardWithAnExplicitActionKey() {
+        assertEquals(KeyboardOptions(imeAction = ImeAction.Done), TextFieldVariant.Text.defaultKeyboard())
+        assertEquals(KeyboardOptions(imeAction = ImeAction.Next), TextFieldVariant.Text.defaultKeyboard(ImeAction.Next))
+        assertEquals(ImeAction.Next, TextFieldVariant.Password.defaultKeyboard(ImeAction.Next).imeAction)
+        assertEquals(ImeAction.Default, TextFieldVariant.Links.defaultKeyboard(ImeAction.Next).imeAction)
     }
 }

@@ -47,6 +47,13 @@ fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null)
     val count = accountsLabel(selected.size)
     val verb = if (editing == null) "Criar grupo" else "Salvar"
     val label = if (selected.isEmpty()) verb else "$verb · $count"
+    fun save() {
+        val ids = vault.accounts.map { it.id }.filter { it in selected }
+        scope.launch {
+            app.groups.save(editId, name, ids)
+            app.pop()
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         TopBar(title = if (editing == null) "Novo grupo" else "Escolher contas", onBack = { app.pop() })
@@ -59,6 +66,7 @@ fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null)
                         label = "Nome do grupo",
                         placeholder = "Ex.: Trabalho",
                         modifier = Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2),
+                        onDone = { if (ready) save() },
                     )
                 }
                 item { SectionLabel("contas · as de outro grupo mudam para este") }
@@ -81,13 +89,7 @@ fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null)
         BottomActionBar {
             Button(
                 label,
-                {
-                    val ids = vault.accounts.map { it.id }.filter { it in selected }
-                    scope.launch {
-                        app.groups.save(editId, name, ids)
-                        app.pop()
-                    }
-                },
+                ::save,
                 width = ButtonWidth.Full,
                 state = if (ready) ButtonState.Rest else ButtonState.Disabled,
             )

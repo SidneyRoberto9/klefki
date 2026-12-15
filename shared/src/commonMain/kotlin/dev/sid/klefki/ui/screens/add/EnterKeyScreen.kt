@@ -24,6 +24,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.otpauth.ParsedAccount
@@ -80,6 +81,15 @@ fun EnterKeyScreen(app: AppState) {
     }
 
     val reason = form.secretError.takeIf { secretLeft }
+    fun save() {
+        saving = true
+        failure = null
+        val p = form.toParsed()
+        scope.launch {
+            failure = app.saveNew(p) { duplicate = p to it }
+            saving = false
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
             TopBar(
@@ -94,8 +104,8 @@ fun EnterKeyScreen(app: AppState) {
                     verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
                 ) {
                     failure?.let { Banner(it, tone = BannerTone.Danger) }
-                    TextField(form.issuer, { form = form.copy(issuer = it) }, "Serviço", Modifier.focusRequester(firstField), placeholder = "ex.: GitHub")
-                    TextField(form.label, { form = form.copy(label = it) }, "Conta", placeholder = "usuário ou e-mail")
+                    TextField(form.issuer, { form = form.copy(issuer = it) }, "Serviço", Modifier.focusRequester(firstField), placeholder = "ex.: GitHub", imeAction = ImeAction.Next)
+                    TextField(form.label, { form = form.copy(label = it) }, "Conta", placeholder = "usuário ou e-mail", imeAction = ImeAction.Next)
                     TextField(
                         form.secret,
                         { form = form.copy(secret = normalizeSecret(it)) },
@@ -107,6 +117,7 @@ fun EnterKeyScreen(app: AppState) {
                         variant = TextFieldVariant.Secret,
                         placeholder = "JBSW Y3DP EHPK 3PXP",
                         helper = reason ?: SECRET_HELPER,
+                        onDone = { if (form.canSave && !saving) save() },
                         action = {
                             IconButton(IconName.Paste, "Colar", {
                                 clipboard.getText()?.text?.let {
@@ -123,15 +134,7 @@ fun EnterKeyScreen(app: AppState) {
             BottomActionBar {
                 Button(
                     "Salvar conta",
-                    {
-                        saving = true
-                        failure = null
-                        val p = form.toParsed()
-                        scope.launch {
-                            failure = app.saveNew(p) { duplicate = p to it }
-                            saving = false
-                        }
-                    },
+                    ::save,
                     width = ButtonWidth.Full,
                     state = when {
                         saving -> ButtonState.Loading
