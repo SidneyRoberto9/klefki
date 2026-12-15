@@ -33,6 +33,7 @@ kotlin {
             implementation(libs.compose.backhandler)
         }
         androidMain.dependencies {
+            implementation(libs.kotlinx.coroutines.android)
             implementation(libs.androidx.biometric)
             implementation(libs.androidx.fragment)
             implementation(libs.androidx.camera.camera2)
