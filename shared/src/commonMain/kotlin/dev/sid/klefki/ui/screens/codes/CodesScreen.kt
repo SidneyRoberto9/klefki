@@ -54,6 +54,7 @@ import dev.sid.klefki.ui.components.SearchField
 import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.Snackbar
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.screens.account.displayName
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.LocalReduceMotion
@@ -67,6 +68,9 @@ import kotlinx.coroutines.launch
 
 private const val SNACKBAR_MILLIS = 3_000L
 
+// "Conta X excluída" fica 8 s na tela, para dar tempo ao Desfazer (frame 4.6).
+private const val UNDO_MILLIS = 8_000L
+
 // Lista de códigos (frames 1.1 a 1.5): barra com busca e menu, linhas que copiam ao toque, FAB que recolhe
 // ao rolar para baixo, estado de primeira vez e de busca sem resultado.
 @OptIn(ExperimentalComposeUiApi::class)
@@ -78,6 +82,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val searching by state.searching.collectAsState()
     val suggestion by state.suggestion.collectAsState()
     val notice by app.groups.notice.collectAsState()
+    val deleted by app.account.deleted.collectAsState()
     val groupScope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
     val reduceMotion = LocalReduceMotion.current
@@ -103,6 +108,12 @@ fun CodesScreen(state: CodesState, app: AppState) {
         if (notice != null) {
             delay(SNACKBAR_MILLIS)
             app.groups.clearNotice()
+        }
+    }
+    LaunchedEffect(deleted) {
+        if (deleted != null) {
+            delay(UNDO_MILLIS)
+            app.account.clear()
         }
     }
     LaunchedEffect(listState) {
@@ -138,6 +149,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 else -> {
                     // Contas que já existem (inclusive as de grupos fechados) não animam ao aparecer; só as novas.
                     val seen = remember { app.repo.vault.value.accounts.mapTo(HashSet()) { it.id } }
+                    // Conta excluída sai de "vistas": se o Desfazer a devolver, ela volta com fade e subida.
+                    LaunchedEffect(count) { seen.retainAll(app.repo.vault.value.accounts.mapTo(HashSet()) { it.id }) }
                     // Abrir: 200 ms ease-out com 20 ms de atraso por linha; fechar: 160 ms, todas juntas.
                     // O resto da lista desliza junto (placement) em vez de pular.
                     val move = if (reduceMotion) null else tween<IntOffset>(200, easing = EaseOut)
@@ -222,7 +235,22 @@ fun CodesScreen(state: CodesState, app: AppState) {
             verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
         ) {
             val created = notice
-            if (created != null) {
+            val removed = deleted
+            if (removed != null) {
+                Snackbar(
+                    "Conta ${removed.account.displayName} excluída",
+                    Modifier.fillMaxWidth(),
+                    actionLabel = "Desfazer",
+                    onAction = {
+                        groupScope.launch {
+                            if (!app.account.undoDelete(removed)) {
+                                app.account.clear()
+                                state.pendingToast.value = "Não foi possível desfazer."
+                            }
+                        }
+                    },
+                )
+            } else if (created != null) {
                 Snackbar(created.text, Modifier.fillMaxWidth(), actionLabel = "Desfazer", onAction = { groupScope.launch { app.groups.undo(created) } })
             } else {
                 toast?.let { Snackbar(it, Modifier.fillMaxWidth()) }

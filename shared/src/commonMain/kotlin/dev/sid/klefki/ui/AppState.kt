@@ -2,6 +2,7 @@ package dev.sid.klefki.ui
 
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.groups.GroupsState
@@ -66,6 +67,8 @@ class AppState(
 
     val add = AddState(repo)
 
+    val account = AccountState(repo, platform)
+
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
 
@@ -102,6 +105,7 @@ class AppState(
         lock.reset()
         codes.reset()
         groups.clearNotice()
+        account.clear()
         pendingImport = null
     }
 
