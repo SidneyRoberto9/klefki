@@ -316,7 +316,7 @@ private fun ColumnScope.InvalidBody(invalid: ImportUi.Invalid, onAnother: () -> 
         verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
     ) {
         Banner(invalid.message, tone = BannerTone.Danger)
-        KeyValueCard(listOf("Arquivo" to invalid.file.name, "Tamanho" to formatSize(invalid.file.bytes.size)))
+        invalid.file?.let { KeyValueCard(listOf("Arquivo" to it.name, "Tamanho" to formatSize(it.bytes.size))) }
     }
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s4),

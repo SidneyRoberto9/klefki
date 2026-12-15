@@ -67,7 +67,10 @@ object BackupFile {
         return json.encodeToString(Envelope.serializer(), envelope).encodeToByteArray()
     }
 
-    suspend fun read(bytes: ByteArray, password: String): Result<Vault> {
+    private class Parsed(val salt: ByteArray, val iv: ByteArray, val ct: ByteArray)
+
+    // Tudo o que dá para saber sobre o arquivo antes de gastar o PBKDF2: formato, versão e campos.
+    private fun parse(bytes: ByteArray): Result<Parsed> {
         val envelope = try {
             json.decodeFromString(Envelope.serializer(), bytes.decodeToString())
         } catch (e: Exception) {
@@ -89,15 +92,23 @@ object BackupFile {
             return Result.failure(BackupError.NotBackup(e))
         }
         if (salt.isEmpty() || iv.size != IV_BYTES) return Result.failure(BackupError.NotBackup())
+        return Result.success(Parsed(salt, iv, ct))
+    }
+
+    /** O arquivo é um backup do Klefki que este app abre? Não precisa da senha e não gasta o PBKDF2. */
+    fun check(bytes: ByteArray): Result<Unit> = parse(bytes).map { }
+
+    suspend fun read(bytes: ByteArray, password: String): Result<Vault> {
+        val parsed = parse(bytes).getOrElse { return Result.failure(it) }
         val key = try {
-            key(password, salt)
+            key(password, parsed.salt)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             return Result.failure(BackupError.NotBackup(e))
         }
         val plain = try {
-            key.cipher().decryptWithIv(iv, ct)
+            key.cipher().decryptWithIv(parsed.iv, parsed.ct)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

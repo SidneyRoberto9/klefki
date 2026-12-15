@@ -135,8 +135,8 @@ sealed interface ImportUi {
 
     data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int) : ImportUi
 
-    /** Não foi possível ler [file] (frame 6.5, última coluna). */
-    data class Invalid(val message: String, val file: PickedFile) : ImportUi
+    /** Não foi possível ler [file] (frame 6.5, última coluna); null quando nem o arquivo foi lido (grande demais ou sem acesso). */
+    data class Invalid(val message: String, val file: PickedFile?) : ImportUi
 }
 
 private const val ANY_FILE = "*/*"
@@ -170,14 +170,27 @@ class ImportState(private val app: AppState) {
     suspend fun pick(kind: ImportKind) {
         if (_ui.value != ImportUi.Sources) return
         when (kind) {
-            ImportKind.Klefki -> choose()?.let { _ui.value = ImportUi.Password(it, wrong = false) }
+            ImportKind.Klefki -> choose()?.let { file ->
+                _ui.value = BackupFile.check(file.bytes).fold(
+                    onSuccess = { ImportUi.Password(file, wrong = false) },
+                    onFailure = { ImportUi.Invalid(it.message.orEmpty(), file) },
+                )
+            }
             ImportKind.Aegis -> choose()?.let { file -> show(Importers.read(ImportSource.Json(file.bytes)), ImportKind.Aegis, file) }
             ImportKind.OtpAuth -> _ui.value = ImportUi.Paste(null)
             ImportKind.Google -> Unit
         }
     }
 
-    private suspend fun choose(): PickedFile? = app.external { app.platform.files.open(listOf(ANY_FILE)) }
+    // null: o usuário cancelou, ou o arquivo não pôde ser lido (aí a tela já mostra o motivo).
+    private suspend fun choose(): PickedFile? = try {
+        app.external { app.platform.files.open(listOf(ANY_FILE)) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _ui.value = ImportUi.Invalid(BackupError.NotBackup().message.orEmpty(), null)
+        null
+    }
 
     private fun preview(kind: ImportKind, fileName: String?, accounts: List<ParsedAccount>) = ImportUi.Preview(
         kind, fileName,

@@ -123,7 +123,7 @@ class BackupStateTest {
     @Test
     fun aFailedWriteShowsTheReasonKeepsTheFormAndDoesNotRecordABackup() = runTest {
         val s = Setup(this).load("GitHub")
-        s.platform.files.saveError = java.io.IOException("sem espaço")
+        s.platform.files.saveError = Exception("sem espaço")
         val export = ExportState(s.app)
 
         export.export(PASSWORD)
@@ -264,19 +264,32 @@ class BackupStateTest {
     }
 
     @Test
-    fun aPdfIsInvalidWithTheNameAndTheSizeOfTheFile() = runTest {
+    fun aPdfIsInvalidRightAfterPickingWithNoPasswordAsked() = runTest {
         val s = Setup(this, start = Route.Import).load("Existente")
         val pdf = PickedFile("fatura-nubank-dez.pdf", "%PDF-1.7\u0000\u0001binary".encodeToByteArray())
         s.platform.files.toOpen = pdf
         val import = ImportState(s.app)
-        import.pick(ImportKind.Klefki)
 
-        import.openBackup(PASSWORD)
+        import.pick(ImportKind.Klefki)
 
         assertEquals(
             ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", pdf),
             import.ui.value,
         )
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsInvalidWithoutAFile() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.platform.files.openError = Exception("grande demais")
+        val import = ImportState(s.app)
+
+        import.pick(ImportKind.Klefki)
+        assertEquals(ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", null), import.ui.value)
+
+        import.back()
+        import.pick(ImportKind.Aegis)
+        assertEquals(ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", null), import.ui.value)
     }
 
     @Test

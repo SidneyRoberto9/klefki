@@ -165,12 +165,13 @@ class ImportScreenTest {
     }
 
     @Test
-    fun aPdfShowsTheReasonTheFileAndAnotherFileButton() = runComposeUiTest {
+    fun aPdfShowsTheReasonTheFileAndAnotherFileButtonWithoutAskingForAPassword() = runComposeUiTest {
         val f = Fixture(Route.Import, listOf("Existente" to "x"))
         f.platform.files.toOpen = PickedFile("fatura-nubank-dez.pdf", ByteArray(188_416) { 1 })
         show(f)
-        openBackup()
+        onNodeWithText("Backup do Klefki").performClick()
         waitForText("Escolher outro arquivo")
+        onNodeWithText("Senha do backup").assertDoesNotExist()
         listOf(
             "Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", "Arquivo", "fatura-nubank-dez.pdf", "Tamanho", "184 KB", "Cancelar",
         ).forEach { onNodeWithText(it).assertExists() }
@@ -179,6 +180,18 @@ class ImportScreenTest {
         f.platform.files.toOpen = backup(2)
         onNodeWithText("Escolher outro arquivo").performClick()
         waitForText("Senha do backup")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aFileThatCannotBeReadShowsTheReasonWithoutTheFileCard() = runComposeUiTest {
+        val f = Fixture(Route.Import, listOf("Existente" to "x"))
+        f.platform.files.openError = Exception("grande demais")
+        show(f)
+        onNodeWithText("Backup do Klefki").performClick()
+        waitForText("Escolher outro arquivo")
+        onNodeWithText("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.").assertExists()
+        onNodeWithText("Tamanho").assertDoesNotExist()
         f.scope.cancel()
     }
 

@@ -46,4 +46,14 @@ class BackupFileTest {
         assertEquals("klefki-1970-01-01.totp", BackupFile.suggestedName(0))
         assertEquals("klefki-2024-02-29.totp", BackupFile.suggestedName(1709164800))
     }
+
+    @Test
+    fun checkTellsABackupFromOtherFilesWithoutAPassword() = runTest {
+        val good = BackupFile.write(vault, "senha-certa")
+        assertTrue(BackupFile.check(good).isSuccess)
+        assertIs<BackupError.NotBackup>(BackupFile.check("%PDF-1.7\u0000\u0001binary".encodeToByteArray()).exceptionOrNull())
+        assertIs<BackupError.NotBackup>(BackupFile.check("""{"format":"other","v":1}""".encodeToByteArray()).exceptionOrNull())
+        val v2 = good.decodeToString().replace(envelope, "\"v\":2").encodeToByteArray()
+        assertIs<BackupError.UnsupportedVersion>(BackupFile.check(v2).exceptionOrNull())
+    }
 }

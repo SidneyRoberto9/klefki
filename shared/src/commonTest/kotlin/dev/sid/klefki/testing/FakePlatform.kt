@@ -151,6 +151,9 @@ class FakeFiles : Files {
     /** Quando não nulo, a gravação lança (disco cheio). */
     var saveError: Exception? = null
 
+    /** Quando não nulo, abrir o arquivo escolhido lança (grande demais ou ilegível). */
+    var openError: Exception? = null
+
     /** Quando não nulo, o seletor fica aberto até este ser completado (a tela do sistema na frente do app). */
     var gate: CompletableDeferred<Unit>? = null
 
@@ -173,6 +176,7 @@ class FakeFiles : Files {
 
     override suspend fun open(mimes: List<String>): PickedFile? {
         passGate()
+        openError?.let { throw it }
         return toOpen
     }
 }
