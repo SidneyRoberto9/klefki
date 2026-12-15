@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -100,7 +101,9 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     val usable = remember(account) { runCatching { account.params() }.isSuccess }
     val state = if (usable) ListItemState.Rest else ListItemState.Disabled
     val close = { app.pop(); Unit }
-    BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, header = {
+    val lit by app.account.litBounds.collectAsState()
+    DisposableEffect(Unit) { onDispose { app.account.litBounds.value = null } }
+    BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, scrimHole = lit, header = {
         ListItem(title, supporting = subtitle, emphasis = ListItemEmphasis.Strong, icon = { ServiceIcon(account.issuer) })
         Divider(KlefkiSpacing.s2)
     }) {

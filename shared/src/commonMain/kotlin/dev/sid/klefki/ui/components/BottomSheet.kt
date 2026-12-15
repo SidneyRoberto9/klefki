@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,7 @@ import dev.sid.klefki.ui.theme.rememberEnter
 // Folha inferior modal, na árvore da tela (um Box que preenche o pai; ver Dialog). Sobe 250 ms ease-out sobre
 // o véu; encosta na borda de baixo e pinta por baixo da barra de gestos, com o conteúdo acima dela. header
 // substitui o título em texto (ícone + nome, como no menu de um grupo); title segue sendo o nome da folha no TalkBack.
-// handleGap é o espaço entre a alça e o que vem abaixo. scrim = false deixa o que está por trás à vista e ao toque (o leitor de QR com o resultado em baixo); o Voltar ainda fecha.
+// handleGap é o espaço entre a alça e o que vem abaixo. scrim = false deixa o que está por trás à vista e ao toque (o leitor de QR com o resultado em baixo); o Voltar ainda fecha. scrimHole: vão no véu (ver Scrim).
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun BottomSheet(
@@ -38,6 +39,7 @@ fun BottomSheet(
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
     scrim: Boolean = true,
+    scrimHole: Rect? = null,
     handleGap: Dp = KlefkiSpacing.s2,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -45,7 +47,7 @@ fun BottomSheet(
     val outer = RoundedCornerShape(topStart = KlefkiShapes.card, topEnd = KlefkiShapes.card)
     val inner = RoundedCornerShape(topStart = KlefkiShapes.card - 1.dp, topEnd = KlefkiShapes.card - 1.dp)
     Box(modifier.fillMaxSize().modalRoot()) {
-        if (scrim) Scrim(onDismiss) else BackHandler(onBack = onDismiss)
+        if (scrim) Scrim(onDismiss, scrimHole) else BackHandler(onBack = onDismiss)
         // Fio de 1dp só em cima e nas laterais (sem linha na borda de baixo da tela): fundo line + miolo surface.
         Column(
             Modifier

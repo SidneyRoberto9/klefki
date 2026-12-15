@@ -72,6 +72,8 @@ fun AccountRow(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
     invalid: Boolean = false,
+    // Linha do menu aberto (frame 4.1): sobre o fundo da folha, no tom surface.
+    lit: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -79,7 +81,7 @@ fun AccountRow(
     val background by animateColorAsState(
         when {
             copied && !invalid -> KlefkiColors.accentSoft
-            pressed -> KlefkiColors.surface
+            pressed || lit -> KlefkiColors.surface
             else -> KlefkiColors.ground
         },
         tween(if (reduceMotion) 0 else 160),

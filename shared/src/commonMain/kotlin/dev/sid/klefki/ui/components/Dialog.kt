@@ -19,11 +19,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.backhandler.BackHandler
@@ -44,18 +54,27 @@ import dev.sid.klefki.ui.theme.rememberEnter
 
 // Véu atrás de diálogo e folha: cobre o pai (a tela), entra em fade de 200 ms e dispensa ao toque ou ao Voltar.
 // Por ser um alvo de toque que preenche a tela, o Compose o trata como barreira de interação e tira do
-// TalkBack o conteúdo que fica por baixo dele.
+// TalkBack o conteúdo que fica por baixo dele. [hole] (em coordenadas da raiz) deixa um vão sem véu: a linha da
+// conta do menu fica acesa por cima dele (frame 4.1).
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun Scrim(onDismiss: () -> Unit) {
+internal fun Scrim(onDismiss: () -> Unit, hole: Rect? = null) {
     val enter by rememberEnter(200)
+    var origin by remember { mutableStateOf(Offset.Zero) }
     BackHandler(onBack = onDismiss)
     Box(
         Modifier
             .testTag("scrim")
             .fillMaxSize()
             .graphicsLayer { alpha = enter }
-            .background(KlefkiColors.scrim)
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .drawBehind {
+                if (hole == null) {
+                    drawRect(KlefkiColors.scrim)
+                } else {
+                    clipPath(Path().apply { addRect(hole.translate(-origin)) }, ClipOp.Difference) { drawRect(KlefkiColors.scrim) }
+                }
+            }
             .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "Fechar", role = Role.Button, onClick = onDismiss),
     )
 }

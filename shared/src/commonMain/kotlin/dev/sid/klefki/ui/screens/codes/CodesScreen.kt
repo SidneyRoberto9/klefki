@@ -39,6 +39,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -92,6 +94,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val notice by app.groups.notice.collectAsState()
     val deleted by app.account.deleted.collectAsState()
     val deleting by app.account.deleting.collectAsState()
+    val acting = (app.route.collectAsState().value as? Route.AccountActions)?.id
     val groupScope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
     val reduceMotion = LocalReduceMotion.current
@@ -202,10 +205,15 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         }
                         items(rows, key = { it.key }) { item ->
                             val end = item.key in layout.groupEnds
+                            val litRow = item is CodesItem.Row && item.account.id == acting
                             val motion = Modifier
                                 .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = if (item.key == deleting) exitDeleted else exit)
                                 .drawWithContent {
                                     drawContent()
+                                    if (litRow) {
+                                        drawLine(KlefkiColors.lineHover, Offset(0f, 0.5f), Offset(size.width, 0.5f), 1.dp.toPx())
+                                        drawLine(KlefkiColors.lineHover, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx())
+                                    }
                                     if (end) {
                                         val inset = KlefkiSpacing.s4.toPx()
                                         drawLine(KlefkiColors.line, Offset(inset, size.height - 0.5f), Offset(size.width - inset, size.height - 0.5f), 1.dp.toPx())
@@ -233,6 +241,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                         onCopy = { if (item.code == null) app.push(Route.EditAccount(item.account.id)) else state.copy(item.account.id) },
                                         onMenu = { app.push(Route.AccountActions(item.account.id)) },
                                         invalid = item.code == null,
+                                        lit = litRow,
+                                        modifier = if (litRow) Modifier.onGloballyPositioned { app.account.litBounds.value = it.boundsInRoot() } else Modifier,
                                     )
                                 }
                             }

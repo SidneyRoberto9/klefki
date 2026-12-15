@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -156,6 +157,8 @@ class AccountScreensTest {
         listOf("Copiar código", "Editar", "Mover para grupo", "Mostrar segredo", "Pede a digital", "Reordenar contas", "Excluir")
             .forEach { onNodeWithText(it).assertExists() }
         capture("account-4-1-actions")
+        // A linha da conta fica acesa por cima do véu: o véu tem um vão exatamente onde ela está.
+        assertEquals(onAllNodesWithTag("account-row")[0].fetchSemanticsNode().boundsInRoot, f.app.account.litBounds.value)
 
         onNodeWithText("Editar").performClick()
         waitForIdle()
