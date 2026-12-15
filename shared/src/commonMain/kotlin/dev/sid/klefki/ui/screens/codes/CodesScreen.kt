@@ -242,6 +242,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                         onMenu = { app.push(Route.AccountActions(item.account.id)) },
                                         invalid = item.code == null,
                                         lit = litRow,
+                                        highlight = if (searching) query.fold() else "",
                                         modifier = if (litRow) Modifier.onGloballyPositioned { app.account.litBounds.value = it.boundsInRoot() } else Modifier,
                                     )
                                 }

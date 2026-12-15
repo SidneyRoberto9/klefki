@@ -24,11 +24,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
@@ -57,6 +62,16 @@ internal fun accountRowTexts(account: Account, inSingleServiceGroup: Boolean): P
     }
 }
 
+// [needle] vem já normalizado (fold). O texto só é marcado quando a normalização não muda as posições.
+private fun String.underlined(needle: String): AnnotatedString {
+    val at = if (needle.isEmpty()) -1 else fold().takeIf { it.length == length }?.indexOf(needle) ?: -1
+    if (at < 0) return AnnotatedString(this)
+    return buildAnnotatedString {
+        append(this@underlined)
+        addStyle(SpanStyle(textDecoration = TextDecoration.Underline), at, at + needle.length)
+    }
+}
+
 // A linha inteira é o botão de copiar (toque) e abre o menu (toque longo): 88dp fixos em todos os estados.
 // invalid (frame 1.4, "Segredo inválido"): sem código, copiar nem trilho; o toque (onCopy) passa a editar a conta.
 // O código é medido primeiro e tem largura fixa; título e subtítulo dividem o que sobra e cortam
@@ -74,6 +89,8 @@ fun AccountRow(
     invalid: Boolean = false,
     // Linha do menu aberto (frame 4.1): sobre o fundo da folha, no tom surface.
     lit: Boolean = false,
+    // Busca em andamento (frame 1.2): o trecho que casou com ela fica sublinhado no título e no subtítulo.
+    highlight: String = "",
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -113,14 +130,14 @@ fun AccountRow(
             ServiceIcon(account.issuer)
             Column(Modifier.weight(1f)) {
                 BasicText(
-                    title,
+                    title.underlined(highlight),
                     style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (subtitle != null) {
                     BasicText(
-                        subtitle,
+                        subtitle.underlined(highlight),
                         style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,

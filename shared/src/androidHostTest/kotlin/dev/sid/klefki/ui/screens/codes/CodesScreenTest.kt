@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -135,6 +137,9 @@ class CodesScreenTest {
         waitForIdle()
         onNodeWithText("1 conta").assertExists()
         assertEquals(1, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
+        // O trecho que casou com a busca vai sublinhado (frame 1.2).
+        val title = onNodeWithText("Cloudflare").fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        assertEquals(listOf(0 to 2), title.spanStyles.filter { it.item.textDecoration == TextDecoration.Underline }.map { it.start to it.end })
         capture("codes-1-2-search")
         f.app.codes.query.value = "xyz"
         waitForIdle()
