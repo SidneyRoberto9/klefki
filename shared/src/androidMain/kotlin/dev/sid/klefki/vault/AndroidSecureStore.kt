@@ -7,7 +7,7 @@ import android.security.keystore.KeyProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
+import java.io.FileNotFoundException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,8 +20,11 @@ class AndroidSecureStore(context: Context) : SecureStore {
     private val atomicFile = AtomicFile(file)
 
     override suspend fun read(): ByteArray? = withContext(Dispatchers.IO) {
-        if (!file.exists()) return@withContext null
-        val data = atomicFile.readFully()
+        val data = try {
+            atomicFile.readFully()
+        } catch (e: FileNotFoundException) {
+            return@withContext null
+        }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
         cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
@@ -35,7 +38,7 @@ class AndroidSecureStore(context: Context) : SecureStore {
         try {
             out.write(data)
             atomicFile.finishWrite(out)
-        } catch (e: IOException) {
+        } catch (e: Throwable) {
             atomicFile.failWrite(out)
             throw e
         }
