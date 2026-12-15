@@ -2,6 +2,7 @@ package dev.sid.klefki.ui.screens.backup
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -242,6 +243,33 @@ class ImportScreenTest {
         waitForText("Serviço 1")
         assertEquals(Route.Codes, app.route.value)
         onNodeWithText("Serviço 2").assertExists()
+        scope.cancel()
+    }
+
+    @Test
+    fun restoringShowsBusyDisablesBothButtonsAndRunsOnce() = runComposeUiTest {
+        val platform = FakePlatform(secureStore = FakeSecureStore("isto não é json".encodeToByteArray()))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = AppState(platform, { 52_367L }, scope, start = Route.Lock)
+        runBlocking { app.repo.load() }
+        app.push(Route.Import)
+        platform.files.toOpen = backup(2)
+        setContent { Phone { AppRoutes(app) } }
+        waitForIdle()
+        openBackup()
+        waitForText("Substituir o cofre?")
+        val gate = CompletableDeferred<Unit>()
+        platform.secureStore.gate = gate
+
+        onNodeWithText("Restaurar").performClick()
+        waitForIdle()
+        onNodeWithText("Restaurar").assertIsNotEnabled()
+        onNodeWithText("Cancelar").assertIsNotEnabled()
+        gate.complete(Unit)
+        waitForText("Serviço 1")
+
+        assertEquals(1, platform.secureStore.writes)
+        assertEquals(Route.Codes, app.route.value)
         scope.cancel()
     }
 

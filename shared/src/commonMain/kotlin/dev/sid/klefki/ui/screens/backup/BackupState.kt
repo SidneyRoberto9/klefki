@@ -124,7 +124,7 @@ sealed interface ImportUi {
     data class Password(val file: PickedFile, val wrong: Boolean) : ImportUi
 
     /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. */
-    data class ConfirmReplace(val fileName: String) : ImportUi
+    data class ConfirmReplace(val fileName: String, val restoring: Boolean) : ImportUi
 
     data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null) : ImportUi {
         val selectedCount: Int get() = rows.count { it.selected }
@@ -159,6 +159,7 @@ class ImportState(private val app: AppState) {
 
     private var cancelRequested = false
     private var restoring: Pair<Vault, PickedFile>? = null
+    private var applying = false
 
     init {
         app.pendingImport?.let { accounts ->
@@ -228,7 +229,7 @@ class ImportState(private val app: AppState) {
                     vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), file)
                     recovering -> {
                         restoring = vault to file
-                        _ui.value = ImportUi.ConfirmReplace(file.name)
+                        _ui.value = ImportUi.ConfirmReplace(file.name, restoring = false)
                     }
                     else -> restore(vault, file)
                 }
@@ -242,10 +243,19 @@ class ImportState(private val app: AppState) {
 
     suspend fun confirmReplace() {
         val (vault, file) = restoring ?: return
-        restore(vault, file)
+        if (applying) return
+        applying = true
+        _ui.value = ImportUi.ConfirmReplace(file.name, restoring = true)
+        try {
+            restore(vault, file)
+        } finally {
+            applying = false
+        }
     }
 
+    /** Não vale enquanto a restauração grava: a janela some só quando ela termina. */
     fun cancelReplace() {
+        if (applying) return
         restoring = null
         _ui.value = ImportUi.Sources
     }
@@ -263,7 +273,8 @@ class ImportState(private val app: AppState) {
         // FLAG_SECURE nasce ligado; o ajuste do backup passa a valer, como depois de desbloquear.
         app.platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
         if (recovering) {
-            app.openCodes()
+            // Bloquear enquanto gravava derrubou esta tela: não reabre os códigos por cima do bloqueio.
+            if (app.route.value == Route.Import) app.openCodes()
         } else {
             _ui.value = ImportUi.Done(ImportKind.Klefki, file.name, repo.vault.value.accounts.size, 0)
         }

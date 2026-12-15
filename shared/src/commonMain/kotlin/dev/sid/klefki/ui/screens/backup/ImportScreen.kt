@@ -128,8 +128,14 @@ fun ImportScreen(app: AppState) {
                 "Substituir o cofre?",
                 onDismiss = { state.cancelReplace() },
                 actions = {
-                    Button("Cancelar", { state.cancelReplace() }, tone = ButtonTone.Ghost)
-                    Button("Restaurar", { scope.launch { state.confirmReplace() } })
+                    Button(
+                        "Cancelar", { state.cancelReplace() }, tone = ButtonTone.Ghost,
+                        state = if (current.restoring) ButtonState.Disabled else ButtonState.Rest,
+                    )
+                    Button(
+                        "Restaurar", { scope.launch { state.confirmReplace() } },
+                        state = if (current.restoring) ButtonState.Loading else ButtonState.Rest,
+                    )
                 },
             ) {
                 BasicText(

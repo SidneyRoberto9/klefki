@@ -333,7 +333,7 @@ class BackupStateTest {
 
         import.pick(ImportKind.Klefki)
         import.openBackup(PASSWORD)
-        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp"), import.ui.value)
+        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp", restoring = false), import.ui.value)
         assertContentEquals(garbage, platform.secureStore.bytes)
 
         import.confirmReplace()
@@ -358,6 +358,53 @@ class BackupStateTest {
         assertEquals(ImportUi.Sources, import.ui.value)
         assertContentEquals(garbage, platform.secureStore.bytes)
         assertEquals(0, platform.secureStore.writes)
+    }
+
+    private suspend fun TestScope.corruptReadyToConfirm(): Triple<Setup, ImportState, CompletableDeferred<Unit>> {
+        val platform = FakePlatform(secureStore = FakeSecureStore("isto não é json".encodeToByteArray()))
+        val s = Setup(this, platform, start = Route.Lock)
+        s.app.repo.load()
+        s.app.push(Route.Import)
+        platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        val gate = CompletableDeferred<Unit>()
+        platform.secureStore.gate = gate
+        return Triple(s, import, gate)
+    }
+
+    @Test
+    fun confirmingTwiceRestoresOnceAndCancelDoesNothingWhileRestoring() = runTest {
+        val (s, import, gate) = corruptReadyToConfirm()
+
+        val first = launch { import.confirmReplace() }
+        val second = launch { import.confirmReplace() }
+        testScheduler.runCurrent()
+        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp", restoring = true), import.ui.value)
+        import.cancelReplace()
+        assertTrue(import.back())
+        assertIs<ImportUi.ConfirmReplace>(import.ui.value)
+        gate.complete(Unit)
+        first.join()
+        second.join()
+
+        assertEquals(1, s.platform.secureStore.writes)
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+    }
+
+    @Test
+    fun lockingWhileRestoringDoesNotOpenTheCodesAfterwards() = runTest {
+        val (s, import, gate) = corruptReadyToConfirm()
+        val job = launch { import.confirmReplace() }
+        testScheduler.runCurrent()
+
+        s.app.lockNow()
+        job.cancel()
+        gate.complete(Unit)
+        job.join()
+
+        assertEquals(Route.Lock, s.app.route.value)
     }
 
     @Test
