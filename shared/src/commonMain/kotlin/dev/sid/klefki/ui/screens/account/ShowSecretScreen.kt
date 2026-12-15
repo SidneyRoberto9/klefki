@@ -53,6 +53,7 @@ import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.delay
 
 private const val VISIBLE_SECONDS = 60
+private const val NO_SCREEN_LOCK = "Configure um bloqueio de tela para ver a chave."
 private const val COPIED_MILLIS = 1_200L
 
 // Mostrar segredo (frames 4.3 e 4.5): pede a digital toda vez (e, se não for dada, nada aparece e a tela volta),
@@ -73,7 +74,15 @@ fun ShowSecretScreen(id: String, app: AppState) {
     }
     LaunchedEffect(id) {
         val target = app.repo.vault.value.accounts.firstOrNull { it.id == id }
-        if (target != null && app.account.authenticate(target) == AuthResult.Success) unlocked = true else app.pop()
+        // No Android 26-29 o PIN do aparelho é outra Activity: sem `external`, "Imediatamente" bloquearia o app na volta dela.
+        val auth = target?.let { app.external { app.account.authenticate(it) } }
+        if (auth == AuthResult.Success) {
+            unlocked = true
+        } else {
+            // A tela volta para a lista, que mostra o recado.
+            if (auth == AuthResult.NoDeviceCredential) app.codes.pendingToast.value = NO_SCREEN_LOCK
+            app.pop()
+        }
     }
     LaunchedEffect(unlocked) {
         if (!unlocked) return@LaunchedEffect

@@ -59,7 +59,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -82,11 +85,13 @@ private val SEED = listOf(
 private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? = null) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform()
+    val visible = MutableStateFlow(true)
+    val time = TestTimeSource()
     val app: AppState
 
     init {
         if (broken != null) platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken)))
-        app = AppState(platform, { 13L }, scope, start = Route.Codes)
+        app = AppState(platform, { 13L }, scope, visible = visible, start = Route.Codes, timeSource = time)
         runBlocking {
             app.repo.load()
             seed.forEach { (issuer, label) -> app.repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(SECRET)))) }
@@ -342,6 +347,39 @@ class AccountScreensTest {
         assertEquals(1, f.platform.biometric.prompts.size)
         onAllNodesWithText(GROUPED_SECRET).assertCountEquals(0)
         onAllNodesWithTag("secret-qr").assertCountEquals(0)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theDevicePinScreenOnOldAndroidDoesNotRelockTheAppAtLockAfterImmediately() = runComposeUiTest {
+        val f = Fixture()
+        runBlocking { f.app.repo.updateSettings { it.copy(lockAfterSeconds = 0) } }
+        f.platform.biometric.hold = true
+        f.open(Route.ShowSecret(f.id("GitHub")))
+        show(f)
+        waitForIdle()
+        // API 26-29: the PIN is another Activity, which takes the app out of view and brings it back mid-prompt.
+        f.visible.value = false
+        f.time += 1.seconds
+        f.visible.value = true
+        waitForIdle()
+        assertEquals(Route.ShowSecret(f.id("GitHub")), f.app.route.value)
+
+        f.platform.biometric.complete(AuthResult.Success)
+        waitForIdle()
+        onNodeWithText("Segredo (Base32)").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aDeviceWithoutAScreenLockExplainsWhyTheSecretIsNotShown() = runComposeUiTest {
+        val f = Fixture()
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        f.open(Route.ShowSecret(f.id("GitHub")))
+        show(f)
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        onNodeWithText("Configure um bloqueio de tela para ver a chave.").assertExists()
         f.scope.cancel()
     }
 
