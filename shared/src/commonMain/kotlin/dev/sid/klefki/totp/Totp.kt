@@ -16,6 +16,7 @@ class TotpParams(
     val periodSeconds: Int = 30,
 ) {
     init {
+        require(secret.isNotEmpty()) { "Não foi possível usar um segredo vazio." }
         require(digits == 6 || digits == 8) { "Não foi possível usar essa quantidade de dígitos." }
         require(periodSeconds == 30 || periodSeconds == 60) { "Não foi possível usar esse período." }
     }

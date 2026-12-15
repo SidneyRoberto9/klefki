@@ -2,6 +2,7 @@ package dev.sid.klefki.totp
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class TotpTest {
     private val secrets = mapOf(
@@ -43,4 +44,9 @@ class TotpTest {
     @Test
     fun paramsEqualByContent() =
         assertEquals(params(HashAlgorithm.SHA1), params(HashAlgorithm.SHA1))
+
+    @Test
+    fun emptySecretIsRejected() {
+        assertFailsWith<IllegalArgumentException> { TotpParams(ByteArray(0)) }
+    }
 }
