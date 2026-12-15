@@ -21,4 +21,10 @@ class Base32Test {
     fun decodeRejectsInvalidCharacter() {
         assertFailsWith<IllegalArgumentException> { Base32.decode("MZXW1") }
     }
+
+    @Test
+    fun decodeToleratesPastedWhitespaceAndRejectsNonAsciiLetters() {
+        assertContentEquals(Base32.decode("JBSWY3DPEHPK3PXP"), Base32.decode("jbsw y3dp\tehpk\n3pxp\u00A0"))
+        assertFailsWith<IllegalArgumentException> { Base32.decode("MZXWß") }
+    }
 }

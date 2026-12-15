@@ -4,7 +4,7 @@ object Base32 {
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
     fun decode(text: String): ByteArray {
-        val clean = text.filter { it != ' ' && it != '-' }.trimEnd('=').uppercase()
+        val clean = text.filterNot { it.isWhitespace() || it == '-' }.trimEnd('=').map { it.uppercaseChar() }.joinToString("")
         val out = ArrayList<Byte>(clean.length * 5 / 8)
         var buffer = 0
         var bits = 0
