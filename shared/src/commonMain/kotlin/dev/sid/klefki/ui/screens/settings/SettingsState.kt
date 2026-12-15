@@ -4,6 +4,7 @@ import dev.sid.klefki.backup.BackupFile
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.vault.VaultRepository
+import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,9 +51,6 @@ internal fun timeOfDay(epochSeconds: Long, utcOffsetSeconds: Int): String {
     val day = (epochSeconds + utcOffsetSeconds).mod(DAY_SECONDS)
     return "${(day / 3_600).pad()}:${(day % 3_600 / 60).pad()}:${(day % 60).pad()}"
 }
-
-/** "1 conta", "12 contas". */
-internal fun accountsLabel(count: Int) = if (count == 1) "1 conta" else "$count contas"
 
 private fun Long.pad() = toString().padStart(2, '0')
 

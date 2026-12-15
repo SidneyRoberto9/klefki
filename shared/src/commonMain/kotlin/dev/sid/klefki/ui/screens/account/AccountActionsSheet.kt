@@ -40,6 +40,7 @@ import dev.sid.klefki.ui.components.accountRowTexts
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
+import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.launch
 
 private enum class Mode { Menu, MoveToGroup, Delete }
@@ -69,7 +70,7 @@ fun AccountActionsSheet(id: String, app: AppState) {
                 val count = vault.accounts.count { it.groupId == group.id }
                 ListItem(
                     group.name,
-                    supporting = if (count == 1) "1 conta" else "$count contas",
+                    supporting = accountsLabel(count),
                     onClick = {
                         scope.launch {
                             if (account.groupId != group.id) moveToGroup(app, id, group.id)

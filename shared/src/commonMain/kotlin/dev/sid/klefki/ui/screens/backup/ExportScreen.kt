@@ -38,7 +38,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TextFieldState
 import dev.sid.klefki.ui.components.TextFieldVariant
 import dev.sid.klefki.ui.components.TopBar
-import dev.sid.klefki.ui.screens.settings.accountsLabel
+import dev.sid.klefki.ui.components.accountsLabel
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType

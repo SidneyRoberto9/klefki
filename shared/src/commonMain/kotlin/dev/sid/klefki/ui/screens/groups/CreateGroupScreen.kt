@@ -29,6 +29,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.launch
 
 // Criar grupo / escolher contas (frame 1.7): nome + lista de todas as contas com caixa de seleção. Quem já está
@@ -43,7 +44,7 @@ fun CreateGroupScreen(app: AppState, editId: String?, preselect: String? = null)
     val scope = rememberCoroutineScope()
     val groupNames = vault.groups.associate { it.id to it.name }
     val ready = name.isNotBlank() && selected.isNotEmpty()
-    val count = if (selected.size == 1) "1 conta" else "${selected.size} contas"
+    val count = accountsLabel(selected.size)
     val verb = if (editing == null) "Criar grupo" else "Salvar"
     val label = if (selected.isEmpty()) verb else "$verb · $count"
 

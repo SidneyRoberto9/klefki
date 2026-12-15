@@ -67,6 +67,7 @@ import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.LocalReduceMotion
 import dev.sid.klefki.ui.theme.rememberEnter
+import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
@@ -183,7 +184,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         if (searching && query.isNotBlank() && rows.none { it is CodesItem.Header }) {
                             item(key = "count") {
                                 SectionLabel(
-                                    if (found == 1) "1 conta" else "$found contas",
+                                    accountsLabel(found),
                                     Modifier.animateItem(fadeInSpec = enter(0), placementSpec = move, fadeOutSpec = exit),
                                 )
                             }

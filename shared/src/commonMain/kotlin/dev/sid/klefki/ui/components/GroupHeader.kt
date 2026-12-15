@@ -65,8 +65,7 @@ fun GroupHeader(
     val rotation by animateFloatAsState(if (group.expanded) 180f else 0f, tween(if (reduceMotion) 0 else 200, easing = EaseOut))
     val countText = when {
         matched != null -> "$matched de $count"
-        count == 1 -> "1 conta"
-        else -> "$count contas"
+        else -> accountsLabel(count)
     }
     Row(
         modifier

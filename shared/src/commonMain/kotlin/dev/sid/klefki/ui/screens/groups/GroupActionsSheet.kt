@@ -47,6 +47,7 @@ import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.ui.theme.KlefkiType
+import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.launch
 
 private enum class Mode { Menu, Rename, Delete }
@@ -73,7 +74,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
     }
     if (group == null) return
     val members = vault.accounts.filter { it.groupId == id }
-    val count = if (members.size == 1) "1 conta" else "${members.size} contas"
+    val count = accountsLabel(members.size)
     when (mode) {
         Mode.Menu -> BottomSheet(group.name, onDismiss = close, scrimHole = lit, header = { SheetHeader(group, members.map { it.issuer }, count) }) {
             ListItem("Renomear", onClick = { mode = Mode.Rename }, icon = { Slot { KIcon(IconName.Pencil) } })

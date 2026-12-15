@@ -46,6 +46,9 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 // Sem serviço o título segue a regra de [accountDisplayName]: o nome da conta, ou "Conta sem nome".
 internal const val UNNAMED_ACCOUNT = "Conta sem nome"
 
+/** "1 conta", "12 contas". */
+internal fun accountsLabel(count: Int) = if (count == 1) "1 conta" else "$count contas"
+
 /** Como uma conta é chamada nas confirmações e recados: serviço, senão o nome da conta, senão [UNNAMED_ACCOUNT]. */
 internal fun accountDisplayName(issuer: String, label: String): String = issuer.ifBlank { label }.ifBlank { UNNAMED_ACCOUNT }
 
