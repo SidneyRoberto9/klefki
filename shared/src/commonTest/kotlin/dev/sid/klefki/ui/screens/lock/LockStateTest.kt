@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.lock
 
+import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.testing.FakePlatform
@@ -20,6 +21,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -292,5 +294,32 @@ class LockStateTest {
         runCurrent()
         assertEquals(2, s.platform.biometric.prompts.size)
         assertTrue(s.app.route.value == Route.Lock)
+    }
+
+    private suspend fun TestScope.unlockedWith(settings: VaultSettings, platform: FakePlatform = FakePlatform()): Setup {
+        val seed = VaultRepository(platform.secureStore) { 0L }
+        seed.load()
+        seed.updateSettings(settings)
+        val s = setup(platform)
+        s.lock.unlock()
+        runCurrent()
+        return s
+    }
+
+    @Test
+    fun lockAfterImmediatelyLocksOnTheNextReturn() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 0))
+        assertEquals(Route.Codes, s.app.route.value)
+        s.hideFor(1.seconds)
+        assertEquals(Route.Lock, s.app.route.value)
+    }
+
+    @Test
+    fun lockAfterFiveMinutesKeepsTheCodesOpenUntilThen() = runTest {
+        val s = unlockedWith(VaultSettings(lockAfterSeconds = 300))
+        s.hideFor(299.seconds)
+        assertEquals(Route.Codes, s.app.route.value)
+        s.hideFor(300.seconds)
+        assertEquals(Route.Lock, s.app.route.value)
     }
 }

@@ -23,8 +23,6 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.plus
 
-private val LOCK_AFTER = 30.seconds
-
 /**
  * Estado raiz do app: o cofre, a pilha de navegação e o estado da lista de códigos (que precisa viver
  * enquanto o app vive, para o relógio e a limpeza da área de transferência não morrerem ao trocar de tela).
@@ -83,10 +81,9 @@ class AppState(
         scope.launch(Dispatchers.Unconfined) { visible.collect(::onVisibility) }
     }
 
-    // Bloquear após 30 s (frame 6.6, padrão), contado com relógio monotônico: mudar a hora do sistema não burla o bloqueio.
+    // Bloquear após o tempo dos ajustes (frame 6.6; padrão 30 s), contado com relógio monotônico: mudar a hora do sistema não burla o bloqueio.
     // Um prompt aberto na tela de bloqueio nunca é derrubado: no Android 26-29 o PIN do aparelho é outra Activity,
     // que tira o app de vista e o devolve com a autenticação ainda em andamento.
-    // ponytail: constante fixa; a Task 10 troca por um campo de VaultSettings (Imediatamente / 30 s / 1 min / 5 min).
     // ponytail: um seletor de arquivos aberto por mais de 30 s perde o resultado (a Task 11 trata).
     private fun onVisibility(isVisible: Boolean) {
         if (!isVisible) {
@@ -96,7 +93,7 @@ class AppState(
         val mark = hiddenAt ?: return
         hiddenAt = null
         val promptOpen = _stack.value.last() == Route.Lock && lock.prompting
-        if (mark.elapsedNow() >= LOCK_AFTER && !promptOpen) lockNow()
+        if (mark.elapsedNow() >= repo.vault.value.settings.lockAfterSeconds.seconds && !promptOpen) lockNow()
     }
 
     /** Volta para a tela de bloqueio e esquece o que a tela de códigos mostrava (busca, linha copiada, aviso de grupo). */

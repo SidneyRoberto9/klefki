@@ -323,4 +323,12 @@ class VaultRepositoryTest {
         r.importAccounts(listOf(ParsedAccount("B", "b", TotpParams(Base32.decode("GEZDGNBVGY3TQOJQ")), "Trabalho")))
         assertEquals(listOf("Pessoal", "Trabalho"), r.vault.value.accounts.map { it.nickname })
     }
+
+    @Test
+    fun aVaultSavedWithoutLockAfterDecodesWithThirtySeconds() {
+        val old = """{"version":1,"settings":{"clipboardClearSeconds":15,"blockScreenshots":false,"groupSuggestionDismissed":false}}"""
+        val settings = VaultCodec.decode(old.encodeToByteArray()).getOrThrow().settings
+        assertEquals(30, settings.lockAfterSeconds)
+        assertEquals(15, settings.clipboardClearSeconds)
+    }
 }

@@ -29,6 +29,8 @@ data class VaultSettings(
     val clipboardClearSeconds: Int = 30,
     val blockScreenshots: Boolean = true,
     val groupSuggestionDismissed: Boolean = false,
+    /** Segundos fora do app até pedir a digital de novo; 0 = ao voltar. */
+    val lockAfterSeconds: Int = 30,
 )
 
 @Serializable
