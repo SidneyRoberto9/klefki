@@ -7,6 +7,7 @@ import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
+import dev.sid.klefki.ui.screens.settings.SettingsState
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,8 @@ class AppState(
     val add = AddState(repo)
 
     val account = AccountState(repo, platform)
+
+    val settings = SettingsState(repo, platform)
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
