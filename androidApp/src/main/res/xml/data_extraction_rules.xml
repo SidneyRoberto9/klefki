@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- O cofre cifrado não sai do aparelho: nem para o backup na nuvem, nem para a transferência entre aparelhos (Android 12+).
+     As cópias ".new" e ".bak" são as que o AtomicFile deixa durante uma gravação. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="vault.bin" />
+        <exclude domain="file" path="vault.bin.new" />
+        <exclude domain="file" path="vault.bin.bak" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="vault.bin" />
+        <exclude domain="file" path="vault.bin.new" />
+        <exclude domain="file" path="vault.bin.bak" />
+    </device-transfer>
+</data-extraction-rules>
