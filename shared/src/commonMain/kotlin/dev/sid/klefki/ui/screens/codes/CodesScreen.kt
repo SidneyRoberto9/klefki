@@ -94,7 +94,9 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val notice by app.groups.notice.collectAsState()
     val deleted by app.account.deleted.collectAsState()
     val deleting by app.account.deleting.collectAsState()
-    val acting = (app.route.collectAsState().value as? Route.AccountActions)?.id
+    val route = app.route.collectAsState().value
+    val actingAccount = (route as? Route.AccountActions)?.id
+    val actingGroup = (route as? Route.GroupActions)?.id
     val groupScope = rememberCoroutineScope()
     var toast by remember { mutableStateOf<String?>(null) }
     val reduceMotion = LocalReduceMotion.current
@@ -205,12 +207,15 @@ fun CodesScreen(state: CodesState, app: AppState) {
                         }
                         items(rows, key = { it.key }) { item ->
                             val end = item.key in layout.groupEnds
-                            val litRow = item is CodesItem.Row && item.account.id == acting
+                            // A linha ou o cabeçalho do menu aberto fica aceso por cima do véu da folha (frames 4.1 e 1.8).
+                            val litRow = item is CodesItem.Row && item.account.id == actingAccount
+                            val lit = litRow || (item is CodesItem.Header && item.group.id == actingGroup)
                             val motion = Modifier
+                                .then(if (lit) Modifier.onGloballyPositioned { app.litBounds.value = it.boundsInRoot() } else Modifier)
                                 .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = if (item.key == deleting) exitDeleted else exit)
                                 .drawWithContent {
                                     drawContent()
-                                    if (litRow) {
+                                    if (lit) {
                                         drawLine(KlefkiColors.lineHover, Offset(0f, 0.5f), Offset(size.width, 0.5f), 1.dp.toPx())
                                         drawLine(KlefkiColors.lineHover, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx())
                                     }
@@ -243,7 +248,6 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                         invalid = item.code == null,
                                         lit = litRow,
                                         highlight = if (searching) query.fold() else "",
-                                        modifier = if (litRow) Modifier.onGloballyPositioned { app.account.litBounds.value = it.boundsInRoot() } else Modifier,
                                     )
                                 }
                             }

@@ -42,6 +42,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -194,6 +196,8 @@ class GroupsScreenTest {
         onNodeWithText("Renomear").assertExists()
         onNodeWithText("Escolher contas").assertExists()
         onNodeWithText("As 5 contas continuam na lista").assertExists()
+        // O cabeçalho do grupo fica aceso por cima do véu: o véu tem um vão exatamente onde ele está.
+        assertEquals(onNodeWithTag("group-header").fetchSemanticsNode().boundsInRoot, f.app.litBounds.value)
         capture("groups-1-8-actions")
 
         onNodeWithText("Excluir grupo").performClick()

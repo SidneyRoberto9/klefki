@@ -158,7 +158,7 @@ class AccountScreensTest {
             .forEach { onNodeWithText(it).assertExists() }
         capture("account-4-1-actions")
         // A linha da conta fica acesa por cima do véu: o véu tem um vão exatamente onde ela está.
-        assertEquals(onAllNodesWithTag("account-row")[0].fetchSemanticsNode().boundsInRoot, f.app.account.litBounds.value)
+        assertEquals(onAllNodesWithTag("account-row")[0].fetchSemanticsNode().boundsInRoot, f.app.litBounds.value)
 
         onNodeWithText("Editar").performClick()
         waitForIdle()

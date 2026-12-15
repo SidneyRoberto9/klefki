@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui
 
+import androidx.compose.ui.geometry.Rect
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
@@ -67,6 +68,9 @@ class AppState(
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
     val groups = GroupsState(repo)
+
+    /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
+    val litBounds = MutableStateFlow<Rect?>(null)
 
     val add = AddState(repo)
 

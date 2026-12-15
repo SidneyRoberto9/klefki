@@ -1,6 +1,5 @@
 package dev.sid.klefki.ui.screens.account
 
-import androidx.compose.ui.geometry.Rect
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
@@ -50,9 +49,6 @@ data class EditForm(
 class AccountState(private val repo: VaultRepository, private val platform: Platform) {
     /** Recado "Conta X excluída" com Desfazer; vive aqui para sobreviver à volta à lista (ela pode nem estar composta). */
     val deleted = MutableStateFlow<DeletedAccount?>(null)
-
-    /** Onde a linha da conta com o menu aberto está na tela (raiz): o véu da folha deixa um vão nela (frame 4.1). */
-    val litBounds = MutableStateFlow<Rect?>(null)
 
     /** Conta sendo excluída: a lista usa isto para escolher a saída de 200 ms da linha. */
     val deleting = MutableStateFlow<String?>(null)

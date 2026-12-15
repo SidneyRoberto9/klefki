@@ -101,8 +101,8 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     val usable = remember(account) { runCatching { account.params() }.isSuccess }
     val state = if (usable) ListItemState.Rest else ListItemState.Disabled
     val close = { app.pop(); Unit }
-    val lit by app.account.litBounds.collectAsState()
-    DisposableEffect(Unit) { onDispose { app.account.litBounds.value = null } }
+    val lit by app.litBounds.collectAsState()
+    DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
     BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, scrimHole = lit, header = {
         ListItem(title, supporting = subtitle, emphasis = ListItemEmphasis.Strong, icon = { ServiceIcon(account.issuer) })
         Divider(KlefkiSpacing.s2)
@@ -123,9 +123,9 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     }
 }
 
-// O ícone ocupa 40dp centrado, para o texto alinhar com o do cabeçalho (logo de 40dp).
+// O ícone ocupa 40dp centrado, para o texto alinhar com o do cabeçalho (logo de 40dp); as folhas do grupo usam o mesmo.
 @Composable
-private fun Slot(icon: @Composable () -> Unit) = Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { icon() }
+internal fun Slot(icon: @Composable () -> Unit) = Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { icon() }
 
 @Composable
 private fun Divider(margin: Dp) =

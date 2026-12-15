@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import dev.sid.klefki.ui.components.ListItem
 import dev.sid.klefki.ui.components.ListItemTone
 import dev.sid.klefki.ui.components.ServiceIcon
 import dev.sid.klefki.ui.components.TextField
+import dev.sid.klefki.ui.screens.account.Slot
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -57,6 +59,8 @@ fun GroupActionsSheet(id: String, app: AppState) {
     val group = vault.groups.firstOrNull { it.id == id }
     var mode by remember { mutableStateOf(Mode.Menu) }
     val scope = rememberCoroutineScope()
+    val lit by app.litBounds.collectAsState()
+    DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
     val close = { app.pop(); Unit }
     // Sai só se esta ainda é a rota do topo: o grupo que some (excluir, desfazer) dispara o LaunchedEffect
     // abaixo e o pop explícito logo depois do mesmo gesto; sem a guarda os dois desempilhariam.
@@ -71,16 +75,16 @@ fun GroupActionsSheet(id: String, app: AppState) {
     val members = vault.accounts.filter { it.groupId == id }
     val count = if (members.size == 1) "1 conta" else "${members.size} contas"
     when (mode) {
-        Mode.Menu -> BottomSheet(group.name, onDismiss = close, header = { SheetHeader(group, members.map { it.issuer }, count) }) {
-            ListItem("Renomear", onClick = { mode = Mode.Rename }, icon = { KIcon(IconName.Pencil) })
-            ListItem("Escolher contas", onClick = { app.pop(); app.push(Route.CreateGroup(id)) }, icon = { KIcon(IconName.FolderPlus) })
+        Mode.Menu -> BottomSheet(group.name, onDismiss = close, scrimHole = lit, header = { SheetHeader(group, members.map { it.issuer }, count) }) {
+            ListItem("Renomear", onClick = { mode = Mode.Rename }, icon = { Slot { KIcon(IconName.Pencil) } })
+            ListItem("Escolher contas", onClick = { app.pop(); app.push(Route.CreateGroup(id)) }, icon = { Slot { KIcon(IconName.FolderPlus) } })
             Box(Modifier.padding(vertical = KlefkiSpacing.s2).fillMaxWidth().height(1.dp).background(KlefkiColors.line))
             ListItem(
                 "Excluir grupo",
                 supporting = if (members.size == 1) "A conta continua na lista" else "As ${members.size} contas continuam na lista",
                 onClick = { mode = Mode.Delete },
                 tone = ListItemTone.Danger,
-                icon = { KIcon(IconName.Trash) },
+                icon = { Slot { KIcon(IconName.Trash) } },
             )
         }
         Mode.Rename -> RenameDialog(group.name, onDismiss = close) { name ->
