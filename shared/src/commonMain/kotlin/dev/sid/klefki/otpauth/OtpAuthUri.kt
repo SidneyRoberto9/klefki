@@ -35,9 +35,9 @@ object OtpAuthUri {
             decode(it.substringBefore('='), false) to it.substringAfter('=', "")
         }
 
-        val secretText = query["secret"]?.let { decode(it, false) }?.replace(" ", "")?.takeIf { it.isNotEmpty() } ?: throw OtpAuthError.MissingSecret
+        val secretText = query["secret"]?.let { decode(it, false) }?.takeIf { it.isNotBlank() } ?: throw OtpAuthError.MissingSecret
         val secret = try {
-            Base32.decode(secretText.uppercase().trimEnd('='))
+            Base32.decode(secretText)
         } catch (e: IllegalArgumentException) {
             throw OtpAuthError.BadSecret
         }

@@ -4,6 +4,7 @@ import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -73,6 +74,13 @@ class OtpAuthUriTest {
             assertTrue('+' !in uri.substringBefore('?'), uri)
             assertEquals(it, ok(uri), uri)
         }
+    }
+
+    @Test
+    fun secretIsNotUppercasedBeforeDecoding() {
+        // "ß".uppercase() vira "SS": a chave inválida passaria a valer se o texto fosse maiúsculo antes do decode.
+        assertIs<OtpAuthError.BadSecret>(err("otpauth://totp/x?secret=MZXW\u00DF6YTB"))
+        assertContentEquals(Base32.decode("jbsw y3dp"), ok("otpauth://totp/x?secret=jbsw%20y3dp").params.secret)
     }
 
     @Test
