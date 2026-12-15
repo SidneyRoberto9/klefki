@@ -46,6 +46,7 @@ import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TextFieldState
 import dev.sid.klefki.ui.components.TextFieldVariant
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.components.COPIED_MILLIS
 import dev.sid.klefki.ui.components.accountRowTexts
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -54,7 +55,6 @@ import kotlinx.coroutines.delay
 
 private const val VISIBLE_SECONDS = 60
 private const val NO_SCREEN_LOCK = "Configure um bloqueio de tela para ver a chave."
-private const val COPIED_MILLIS = 1_200L
 
 // Mostrar segredo (frames 4.3 e 4.5): pede a digital toda vez (e, se não for dada, nada aparece e a tela volta),
 // mostra o QR da conta e o segredo em Base32 agrupado, e fecha sozinha em 60 s. O segredo só existe na composição

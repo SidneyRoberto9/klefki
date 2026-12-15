@@ -45,7 +45,7 @@ import dev.sid.klefki.ui.screens.account.Slot
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
-import dev.sid.klefki.ui.screens.codes.fold
+import dev.sid.klefki.ui.screens.codes.isSingleService
 import dev.sid.klefki.ui.theme.KlefkiType
 import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.launch
@@ -121,7 +121,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
 
 @Composable
 private fun SheetHeader(group: Group, issuers: List<String>, count: String) {
-    val single = issuers.map { it.fold() }.distinct().size == 1
+    val single = isSingleService(issuers)
     Column {
         Row(
             Modifier.fillMaxWidth().padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = KlefkiSpacing.s5),

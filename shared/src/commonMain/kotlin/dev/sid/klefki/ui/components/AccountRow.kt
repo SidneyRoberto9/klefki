@@ -46,6 +46,9 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 // Sem serviço o título segue a regra de [accountDisplayName]: o nome da conta, ou "Conta sem nome".
 internal const val UNNAMED_ACCOUNT = "Conta sem nome"
 
+/** Quanto tempo o aviso de copiado ("Copiado", o check) fica na tela. */
+internal const val COPIED_MILLIS = 1_200L
+
 /** "1 conta", "12 contas". */
 internal fun accountsLabel(count: Int) = if (count == 1) "1 conta" else "$count contas"
 

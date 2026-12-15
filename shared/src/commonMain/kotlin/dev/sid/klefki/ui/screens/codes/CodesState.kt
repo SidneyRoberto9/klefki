@@ -7,6 +7,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.ui.components.COPIED_MILLIS
 import dev.sid.klefki.ui.screens.groups.GroupSuggestion
 import dev.sid.klefki.ui.screens.groups.groupSuggestion
 import dev.sid.klefki.vault.VaultRepository
@@ -48,8 +49,6 @@ sealed interface CodesItem {
         override val key get() = "group:${group.id}"
     }
 }
-
-private const val COPIED_MILLIS = 1_200L
 
 /**
  * [clock] em segundos desde a época; [millis] é a mesma hora em milissegundos e só serve para o relógio
@@ -110,7 +109,7 @@ class CodesState(
             val members = byGroup[g.id].orEmpty()
             val shown = if (searching) members.filter { it.matches(needle) } else members
             if (searching && shown.isEmpty()) continue
-            val single = members.map { it.issuer.fold() }.distinct().size == 1
+            val single = isSingleService(members.map { it.issuer })
             val open = g.expanded || searching
             out += CodesItem.Header(g.copy(expanded = open), members.size, if (searching) shown.size else null, if (single) members.first().issuer else null)
             if (open) shown.mapTo(out) { row(it, single, true) }
@@ -224,6 +223,9 @@ class CodesState(
 
 private fun Account.matches(needle: String) =
     issuer.fold().contains(needle) || label.fold().contains(needle) || nickname.orEmpty().fold().contains(needle)
+
+/** Todas as contas são do mesmo serviço (ignora caixa e acento): o grupo mostra o logo dele em vez de uma pasta. */
+internal fun isSingleService(issuers: List<String>): Boolean = issuers.map { it.fold() }.distinct().size == 1
 
 private const val ACCENTED = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ"
 private const val PLAIN = "aaaaaaceeeeiiiinooooouuuuyy"
