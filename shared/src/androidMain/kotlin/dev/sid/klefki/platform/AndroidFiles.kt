@@ -1,5 +1,7 @@
 package dev.sid.klefki.platform
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -9,7 +11,8 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.IOException
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 
 /** Must be created in `Activity.onCreate`: it registers ActivityResult launchers. */
 class AndroidFiles(private val activity: FragmentActivity) : Files {
@@ -22,8 +25,14 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
         val uri = pick { createLauncher.launch(mime to suggestedName) } ?: return false
         return withContext(Dispatchers.IO) {
             try {
-                activity.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } != null
-            } catch (e: IOException) {
+                val out = try {
+                    activity.contentResolver.openOutputStream(uri, "wt")
+                } catch (e: Exception) {
+                    // Some providers reject the truncate mode.
+                    activity.contentResolver.openOutputStream(uri, "w")
+                }
+                out?.use { it.write(bytes) } != null
+            } catch (e: Exception) {
                 false
             }
         }
@@ -33,18 +42,39 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
         val uri = pick { openLauncher.launch(mimes.toTypedArray()) } ?: return null
         return withContext(Dispatchers.IO) {
             try {
-                activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } catch (e: IOException) {
+                activity.contentResolver.openInputStream(uri)?.use { it.readCapped(MAX_OPEN_BYTES) }
+            } catch (e: Exception) {
                 null
             }
         }
     }
 
-    private suspend fun pick(launch: () -> Unit): Uri? {
-        pending?.complete(null)
-        val done = CompletableDeferred<Uri?>().also { pending = it }
-        launch()
-        return done.await()
+    /** Launches on the main thread and waits for the picked Uri; null on cancel or when no picker app exists. */
+    internal suspend fun pick(launch: () -> Unit): Uri? {
+        val done = withContext(Dispatchers.Main.immediate) {
+            pending?.complete(null)
+            val deferred = CompletableDeferred<Uri?>().also { pending = it }
+            try {
+                launch()
+                deferred
+            } catch (e: ActivityNotFoundException) {
+                pending = null
+                null
+            }
+        }
+        return done?.await()
+    }
+
+    // Backups and JSON exports are tiny; the cap also covers providers that report no size.
+    private fun InputStream.readCapped(max: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val n = read(buffer)
+            if (n < 0) return out.toByteArray()
+            out.write(buffer, 0, n)
+            if (out.size() > max) return null
+        }
     }
 
     /** Input: mime to suggested file name. `CreateDocument` only takes its MIME type at construction. */
@@ -56,6 +86,10 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
                 .putExtra(Intent.EXTRA_TITLE, input.second)
 
         override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
-            if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+            if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+
+    private companion object {
+        const val MAX_OPEN_BYTES = 5 * 1024 * 1024
     }
 }
