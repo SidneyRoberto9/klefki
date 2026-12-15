@@ -159,7 +159,7 @@ class AccountScreensTest {
         onAllNodesWithTag("account-row")[0].performTouchInput { longClick() }
         waitForIdle()
         assertEquals(Route.AccountActions(f.id("GitHub")), f.app.route.value)
-        listOf("Copiar código", "Editar", "Mover para grupo", "Mostrar segredo", "Pede a digital", "Reordenar contas", "Excluir")
+        listOf("Copiar código", "Editar", "Mover para grupo", "Mostrar segredo", "Pede o desbloqueio", "Reordenar contas", "Excluir")
             .forEach { onNodeWithText(it).assertExists() }
         capture("account-4-1-actions")
         // A linha da conta fica acesa por cima do véu: o véu tem um vão exatamente onde ela está.
@@ -401,7 +401,7 @@ class AccountScreensTest {
         onNodeWithTag("secret-qr").assertExists()
         onNodeWithText("Segredo (Base32)").assertExists()
         onNodeWithText("Digite este segredo se o outro app não ler o QR").assertExists()
-        onNodeWithText("Desbloqueado com a digital. A tela fecha sozinha.").assertExists()
+        onNodeWithText("Desbloqueado. A tela fecha sozinha.").assertExists()
         onNodeWithText("Capturas de tela ficam bloqueadas aqui").assertExists()
         capture("account-4-3-secret")
         f.scope.cancel()

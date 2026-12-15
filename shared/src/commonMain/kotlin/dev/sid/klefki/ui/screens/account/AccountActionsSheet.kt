@@ -114,7 +114,7 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
         ListItem("Mover para grupo", onClick = onMoveToGroup, icon = { Slot { KIcon(IconName.FolderInput) } })
         ListItem(
             "Mostrar segredo",
-            supporting = "Pede a digital",
+            supporting = "Pede o desbloqueio",
             onClick = { app.replace(Route.ShowSecret(account.id)) },
             state = state,
             icon = { Slot { KIcon(IconName.Eye) } },

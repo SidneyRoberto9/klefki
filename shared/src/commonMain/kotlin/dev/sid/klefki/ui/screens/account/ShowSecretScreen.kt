@@ -56,7 +56,7 @@ import kotlinx.coroutines.delay
 private const val VISIBLE_SECONDS = 60
 private const val NO_SCREEN_LOCK = "Configure um bloqueio de tela para ver a chave."
 
-// Mostrar segredo (frames 4.3 e 4.5): pede a digital toda vez (e, se não for dada, nada aparece e a tela volta),
+// Mostrar segredo (frames 4.3 e 4.5): pede o desbloqueio (digital ou PIN) toda vez (e, se não for dado, nada aparece e a tela volta),
 // mostra o QR da conta e o segredo em Base32 agrupado, e fecha sozinha em 60 s. O segredo só existe na composição
 // desta tela; não vai para nenhum estado que sobreviva a ela. Com a tela aberta, as capturas ficam bloqueadas
 // à força e o ajuste do usuário volta ao sair.
@@ -138,7 +138,7 @@ fun ShowSecretScreen(id: String, app: AppState) {
                     },
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
-                    Note(IconName.Fingerprint, "Desbloqueado com a digital. A tela fecha sozinha.")
+                    Note(IconName.Check, "Desbloqueado. A tela fecha sozinha.")
                     PeriodTimer(secondsLeft, VISIBLE_SECONDS, Modifier.padding(start = KlefkiSpacing.s5))
                     Note(IconName.ShieldCheck, "Capturas de tela ficam bloqueadas aqui")
                 }
