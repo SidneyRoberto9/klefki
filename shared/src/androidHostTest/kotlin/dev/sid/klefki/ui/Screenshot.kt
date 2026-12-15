@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -14,6 +15,12 @@ import com.github.takahirom.roborazzi.captureRoboImage
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 fun captureScreen(name: String, content: @Composable () -> Unit) = runComposeUiTest {
     setContent(content)
+    capture(name)
+}
+
+// Para testes que interagem antes de capturar (clicar, digitar, rolar).
+@OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
+fun ComposeUiTest.capture(name: String) {
     onRoot().captureRoboImage(
         "build/outputs/roborazzi/$name.png",
         roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
