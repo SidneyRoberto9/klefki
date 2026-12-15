@@ -60,6 +60,9 @@ import dev.sid.klefki.ui.theme.LocalReduceMotion
 import dev.sid.klefki.ui.theme.rememberEnter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 private const val SNACKBAR_MILLIS = 3_000L
@@ -90,7 +93,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     // Foco só ao abrir a busca; ao voltar de outra tela com a busca já preenchida o teclado não reaparece.
     LaunchedEffect(searching) { if (searching && state.query.value.isEmpty()) focus.requestFocus() }
     LaunchedEffect(state) {
-        state.snackbars.collectLatest {
+        merge(state.snackbars, state.pendingToast.filterNotNull().onEach { state.pendingToast.value = null }).collectLatest {
             toast = it
             delay(SNACKBAR_MILLIS)
             toast = null

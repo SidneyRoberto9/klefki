@@ -1,0 +1,152 @@
+package dev.sid.klefki.ui.screens.add
+
+import dev.sid.klefki.otpauth.OtpAuthUri
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.AddResult
+import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+
+private const val GITHUB = "otpauth://totp/GitHub:sidneyroberto9?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
+private const val INVALID_QR = "Este QR não é de uma conta 2FA. Use o QR da verificação em duas etapas."
+
+// Uma conta TOTP no formato de exportação do Google Authenticator: otp_parameters { secret 1..5, name "a", issuer "B", SHA1, 6 dígitos, TOTP }.
+private val MIGRATION = "otpauth-migration://offline?data=" +
+    Base64.encode(byteArrayOf(0x0A, 0x13, 0x0A, 0x05, 1, 2, 3, 4, 5, 0x12, 0x01, 0x61, 0x1A, 0x01, 0x42, 0x20, 0x01, 0x28, 0x01, 0x30, 0x02))
+        .replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
+
+class AddStateTest {
+    private class Setup(val repo: VaultRepository, val add: AddState)
+
+    private suspend fun setup(): Setup {
+        val repo = VaultRepository(FakePlatform().secureStore) { 12L }
+        repo.load()
+        return Setup(repo, AddState(repo))
+    }
+
+    private fun parsed() = requireNotNull(OtpAuthUri.parse(GITHUB).getOrNull())
+
+    @Test
+    fun aQrThatIsNotAnOtpauthLinkIsInvalid() = runTest {
+        val r = setup().add.onScan("https://example.com/login")
+        assertEquals(ScanResult.Invalid(INVALID_QR), r)
+    }
+
+    @Test
+    fun aHotpQrExplainsItIsNotSupported() = runTest {
+        val r = setup().add.onScan("otpauth://hotp/Beta:bob?secret=JBSWY3DPEHPK3PXP&counter=1")
+        assertEquals(ScanResult.Invalid("Não foi possível usar contas HOTP."), r)
+    }
+
+    @Test
+    fun aValidOtpauthQrIsFound() = runTest {
+        val r = setup().add.onScan(GITHUB)
+        val found = assertIs<ScanResult.Found>(r)
+        assertEquals("GitHub", found.account.issuer)
+        assertEquals("sidneyroberto9", found.account.label)
+    }
+
+    @Test
+    fun aQrOfASavedAccountIsADuplicateOfIt() = runTest {
+        val s = setup()
+        s.repo.add(parsed())
+        val r = assertIs<ScanResult.Duplicate>(s.add.onScan(GITHUB))
+        assertEquals(s.repo.vault.value.accounts.single(), r.existing)
+    }
+
+    @Test
+    fun aGoogleExportQrCarriesItsAccountsToTheImport() = runTest {
+        val r = assertIs<ScanResult.Migration>(setup().add.onScan(MIGRATION))
+        assertEquals(listOf("B"), r.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun saveAddsTheAccount() = runTest {
+        val s = setup()
+        assertEquals("GitHub", assertIs<AddResult.Added>(s.add.save(parsed())).account.issuer)
+        assertEquals(1, s.repo.vault.value.accounts.size)
+    }
+
+    @Test
+    fun keepBothAddsASecondEntryWithTheSameName() = runTest {
+        val s = setup()
+        s.repo.add(parsed())
+        s.add.keepBoth(parsed())
+        assertEquals(2, s.repo.vault.value.accounts.size)
+    }
+
+    @Test
+    fun replaceSwapsTheSecretAndKeepsIdNicknameAndGroup() = runTest {
+        val s = setup()
+        s.repo.add(parsed())
+        val old = s.repo.vault.value.accounts.single()
+        s.repo.update(old.copy(nickname = "Pessoal", groupId = "g1"))
+        val saved = s.repo.vault.value.accounts.single()
+        val fresh = ParsedAccount("GitHub", "sidneyroberto9", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA256, 8, 60))
+        s.add.replace(saved, fresh)
+        val now = s.repo.vault.value.accounts.single()
+        assertEquals(saved.id, now.id)
+        assertEquals("Pessoal", now.nickname)
+        assertEquals("g1", now.groupId)
+        assertEquals(HashAlgorithm.SHA256, now.algorithm)
+        assertEquals(8, now.digits)
+        assertEquals(60, now.periodSeconds)
+    }
+
+    @Test
+    fun aTypedKeyIsAcceptedWithSpacesAndAnyCase() {
+        val form = EnterKeyForm(issuer = "GitHub", label = "sid", secret = normalizeSecret("jbsw y3dp ehpk 3pxp"))
+        assertNull(form.secretError)
+        assertEquals(true, form.canSave)
+        assertEquals("JBSWY3DPEHPK3PXP", Base32.encode(form.toParsed().params.secret))
+    }
+
+    @Test
+    fun normalizingDropsSpacesBreaksTabsAndHyphens() {
+        assertEquals("JBSWY3DPEHPK3PXP", normalizeSecret(" jbsw-y3dp\tehpk\r\n3pxp "))
+    }
+
+    @Test
+    fun aKeyOutsideBase32NamesTheOffendingCharacter() {
+        assertEquals(
+            "O 1 no início não existe em Base32. Use só letras A–Z e números 2–7.",
+            EnterKeyForm(issuer = "GitHub", secret = normalizeSecret("123")).secretError,
+        )
+        assertEquals(
+            "O 1 no fim não existe em Base32. Use só letras A–Z e números 2–7.",
+            EnterKeyForm(secret = normalizeSecret("JBSW Y3DP EHPK 3PX1")).secretError,
+        )
+        assertEquals(
+            "O 8 na posição 3 não existe em Base32. Use só letras A–Z e números 2–7.",
+            EnterKeyForm(secret = normalizeSecret("AB8D")).secretError,
+        )
+    }
+
+    @Test
+    fun saveNeedsAServiceAndAKeyThatDecodes() {
+        assertEquals(false, EnterKeyForm(issuer = "", secret = "JBSWY3DPEHPK3PXP").canSave)
+        assertEquals(false, EnterKeyForm(issuer = "GitHub", secret = "").canSave)
+        assertEquals(false, EnterKeyForm(issuer = "GitHub", secret = "123").canSave)
+        assertEquals(false, EnterKeyForm(issuer = "GitHub", secret = "A").canSave)
+    }
+
+    @Test
+    fun theAdvancedOptionsReachTheAccount() {
+        val p = EnterKeyForm(
+            issuer = "GitHub", label = " sid ", secret = "JBSWY3DPEHPK3PXP",
+            algorithm = HashAlgorithm.SHA512, digits = 8, periodSeconds = 60,
+        ).toParsed()
+        assertEquals("sid", p.label)
+        assertEquals(HashAlgorithm.SHA512, p.params.algorithm)
+        assertEquals(8, p.params.digits)
+        assertEquals(60, p.params.periodSeconds)
+    }
+}

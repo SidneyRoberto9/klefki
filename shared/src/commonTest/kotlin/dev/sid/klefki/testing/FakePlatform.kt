@@ -1,5 +1,8 @@
 package dev.sid.klefki.testing
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Modifier
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Biometric
 import dev.sid.klefki.platform.CameraAccess
@@ -17,9 +20,13 @@ import kotlinx.coroutines.CompletableDeferred
 class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
     var writes = 0
 
+    /** Quando não nulo, a gravação espera por ele (um disco lento: a tela fica "salvando"). */
+    var gate: CompletableDeferred<Unit>? = null
+
     override suspend fun read() = bytes
 
     override suspend fun write(bytes: ByteArray) {
+        gate?.await()
         writes++
         this.bytes = bytes
     }
@@ -62,11 +69,51 @@ class FakeBiometric(var result: AuthResult = AuthResult.Success) : Biometric {
 }
 
 class FakeCameraAccess(var status: CameraStatus = CameraStatus.Granted) : CameraAccess {
+    var requests = 0
+    var settingsOpened = 0
+
+    /** O que o diálogo de permissão do sistema responde; null = usa [status]. */
+    var answer: CameraStatus? = null
+
+    /** true = o diálogo do sistema fica aberto até [complete]. */
+    var hold = false
+    private var gate: CompletableDeferred<CameraStatus>? = null
+
+    fun complete(result: CameraStatus) {
+        gate?.complete(result)
+    }
+
     override fun status() = status
 
-    override suspend fun request() = status
+    override suspend fun request(): CameraStatus {
+        requests++
+        if (hold) status = CompletableDeferred<CameraStatus>().also { gate = it }.await()
+        else status = answer ?: status
+        return status
+    }
 
-    override fun openAppSettings() = Unit
+    override fun openAppSettings() {
+        settingsOpened++
+    }
+}
+
+/** A câmera de mentira: guarda o que a tela passou e deixa o teste "ler" um QR com [scan]. */
+class FakeQrScanner : QrScannerView {
+    var shown = false
+    var torch = false
+    private var onScan: (String) -> Unit = {}
+
+    fun scan(text: String) = onScan(text)
+
+    @Composable
+    override fun Content(modifier: Modifier, torch: Boolean, onScan: (String) -> Unit) {
+        this.torch = torch
+        this.onScan = onScan
+        DisposableEffect(Unit) {
+            shown = true
+            onDispose { shown = false }
+        }
+    }
 }
 
 class FakeNetworkTime(var offset: Long? = null) : NetworkTime {
@@ -101,8 +148,7 @@ class FakePlatform(
     override val networkTime: FakeNetworkTime = FakeNetworkTime(),
     override val files: FakeFiles = FakeFiles(),
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
+    override val qrScanner: FakeQrScanner = FakeQrScanner(),
     override val deviceName: String = "Pixel de teste",
     override val isAndroid13OrNewer: Boolean = true,
-) : Platform {
-    override val qrScanner = QrScannerView { _, _, _ -> }
-}
+) : Platform

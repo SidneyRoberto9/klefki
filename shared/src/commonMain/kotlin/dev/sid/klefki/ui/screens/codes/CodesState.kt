@@ -82,6 +82,12 @@ class CodesState(
     /** Recados passageiros ("Código copiado", só antes do Android 13, que já confirma sozinho). */
     val snackbars: SharedFlow<String> = toasts
 
+    /**
+     * Recado deixado por outra tela para a lista mostrar quando voltar ("GitHub adicionada"): sem a lista
+     * composta não há quem escute [snackbars], então ele espera aqui até ser mostrado.
+     */
+    val pendingToast = MutableStateFlow<String?>(null)
+
     val accountCount: StateFlow<Int> =
         repo.vault.map { it.accounts.size }.stateIn(scope, SharingStarted.Eagerly, repo.vault.value.accounts.size)
 
@@ -146,6 +152,7 @@ class CodesState(
         closeSearch()
         copyJob?.cancel()
         copiedId.value = null
+        pendingToast.value = null
     }
 
     fun copy(id: String) {

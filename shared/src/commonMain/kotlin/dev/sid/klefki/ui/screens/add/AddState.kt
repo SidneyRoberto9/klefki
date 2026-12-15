@@ -1,0 +1,134 @@
+package dev.sid.klefki.ui.screens.add
+
+import dev.sid.klefki.backup.GoogleMigration
+import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.otpauth.OtpAuthError
+import dev.sid.klefki.otpauth.OtpAuthUri
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.Route
+import dev.sid.klefki.vault.AddResult
+import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CancellationException
+
+private const val INVALID_QR = "Este QR não é de uma conta 2FA. Use o QR da verificação em duas etapas."
+private const val MIGRATION_PREFIX = "otpauth-migration://"
+
+internal const val SAVE_FAILED = "Não foi possível salvar a conta."
+
+/** O que um QR lido significa para quem está adicionando uma conta (frames 3.4). */
+sealed interface ScanResult {
+    data class Found(val account: ParsedAccount) : ScanResult
+
+    /** [existing] é a conta salva com o mesmo emissor, nome e segredo. */
+    data class Duplicate(val account: ParsedAccount, val existing: Account) : ScanResult
+
+    data class Invalid(val message: String) : ScanResult
+
+    /** QR de exportação do Google Authenticator: as contas vão para a importação. */
+    data class Migration(val accounts: List<ParsedAccount>) : ScanResult
+}
+
+/** Ler o QR e gravar a conta; quem desenha as telas decide para onde ir depois. */
+class AddState(private val repo: VaultRepository) {
+    fun onScan(text: String): ScanResult {
+        val qr = text.trim()
+        if (qr.startsWith(MIGRATION_PREFIX, ignoreCase = true)) return migration(qr)
+        return OtpAuthUri.parse(qr).fold(
+            onSuccess = { p -> repo.findDuplicate(p)?.let { ScanResult.Duplicate(p, it) } ?: ScanResult.Found(p) },
+            onFailure = { ScanResult.Invalid(if (it is OtpAuthError.Hotp) it.message.orEmpty() else INVALID_QR) },
+        )
+    }
+
+    private fun migration(uri: String): ScanResult = runCatching { GoogleMigration.parse(uri) }.fold(
+        onSuccess = { if (it.isEmpty()) ScanResult.Invalid(ImportError.Empty.message.orEmpty()) else ScanResult.Migration(it) },
+        onFailure = { ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) },
+    )
+
+    suspend fun save(p: ParsedAccount): AddResult = repo.add(p)
+
+    /** "Manter as duas": outra entrada com o mesmo nome. */
+    suspend fun keepBoth(p: ParsedAccount) {
+        repo.add(p, allowDuplicate = true)
+    }
+
+    /** "Substituir": a conta salva fica (id, apelido, grupo) e ganha o segredo e os parâmetros novos. */
+    suspend fun replace(existing: Account, p: ParsedAccount) = repo.update(
+        existing.copy(
+            secretBase32 = Base32.encode(p.params.secret),
+            algorithm = p.params.algorithm,
+            digits = p.params.digits,
+            periodSeconds = p.params.periodSeconds,
+        ),
+    )
+}
+
+internal val HashAlgorithm.label: String
+    get() = when (this) {
+        HashAlgorithm.SHA1 -> "SHA-1"
+        HashAlgorithm.SHA256 -> "SHA-256"
+        HashAlgorithm.SHA512 -> "SHA-512"
+    }
+
+/** Fim do fluxo: volta à lista, que mostra "<nome> <verb>" ("GitHub adicionada") quando voltar a ser composta. */
+internal fun AppState.finishAdd(p: ParsedAccount, verb: String) {
+    codes.pendingToast.value = "${p.issuer.ifBlank { p.label }} $verb"
+    popTo(Route.Codes)
+}
+
+/**
+ * Grava a conta nova. Segue para a lista se entrou; chama [onDuplicate] com a conta que já existe; devolve
+ * [SAVE_FAILED] se não foi possível gravar (null nos outros casos).
+ */
+internal suspend fun AppState.saveNew(p: ParsedAccount, onDuplicate: (Account) -> Unit): String? = try {
+    when (val r = add.save(p)) {
+        is AddResult.Added -> finishAdd(p, "adicionada")
+        is AddResult.Duplicate -> onDuplicate(r.existing)
+    }
+    null
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    SAVE_FAILED
+}
+
+/** Tira espaços, quebras de linha, tabs e hífens (como o serviço mostra a chave) e põe em maiúsculas, letra a letra. */
+fun normalizeSecret(text: String): String =
+    text.filterNot { it.isWhitespace() || it == '-' }.map { it.uppercaseChar() }.joinToString("")
+
+private fun Char.isBase32() = this in 'A'..'Z' || this in '2'..'7'
+
+/** O formulário de "Digitar chave" (frame 3.5). [secret] já vem de [normalizeSecret]. */
+data class EnterKeyForm(
+    val issuer: String = "",
+    val label: String = "",
+    val secret: String = "",
+    val algorithm: HashAlgorithm = HashAlgorithm.SHA1,
+    val digits: Int = 6,
+    val periodSeconds: Int = 30,
+) {
+    private val key = secret.trimEnd('=')
+
+    /** Motivo da chave não servir, ou null (também quando ainda está vazia). */
+    val secretError: String?
+        get() {
+            val bad = key.indexOfFirst { !it.isBase32() }
+            if (bad >= 0) {
+                val where = when (bad) {
+                    0 -> "no início"
+                    key.lastIndex -> "no fim"
+                    else -> "na posição ${bad + 1}"
+                }
+                return "O ${key[bad]} $where não existe em Base32. Use só letras A–Z e números 2–7."
+            }
+            return if (key.isNotEmpty() && Base32.decode(key).isEmpty()) "A chave é curta demais. Confira se copiou ela inteira." else null
+        }
+
+    val canSave: Boolean get() = issuer.isNotBlank() && key.isNotEmpty() && secretError == null
+
+    fun toParsed() = ParsedAccount(issuer.trim(), label.trim(), TotpParams(Base32.decode(key), algorithm, digits, periodSeconds))
+}

@@ -1,6 +1,8 @@
 package dev.sid.klefki.ui
 
+import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
@@ -62,6 +64,11 @@ class AppState(
 
     val groups = GroupsState(repo)
 
+    val add = AddState(repo)
+
+    /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
+    var pendingImport: List<ParsedAccount>? = null
+
     val lock = LockState(repo, platform, scope, onOpen = ::openCodes, onImport = { push(Route.Import) })
 
     private var fadeCodes = false
@@ -95,6 +102,7 @@ class AppState(
         lock.reset()
         codes.reset()
         groups.clearNotice()
+        pendingImport = null
     }
 
     private fun openCodes() {
@@ -107,6 +115,15 @@ class AppState(
 
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
     fun push(r: Route) = _stack.update { if (it.last() == r) it else it + r }
+
+    /** Troca a tela do topo (a folha de escolha some e o Voltar da nova tela vai direto à lista). */
+    fun replace(r: Route) = _stack.update { it.dropLast(1) + r }
+
+    /** Desempilha até [r] ficar no topo; sem [r] na pilha não faz nada. */
+    fun popTo(r: Route) = _stack.update { stack ->
+        val i = stack.lastIndexOf(r)
+        if (i < 0) stack else stack.take(i + 1)
+    }
 
     /** Volta uma tela; false quando já está na raiz (a casca deixa o sistema tratar o Voltar). */
     fun pop(): Boolean {

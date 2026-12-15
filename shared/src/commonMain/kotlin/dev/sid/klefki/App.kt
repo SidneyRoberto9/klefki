@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.screens.add.AddChoiceSheet
+import dev.sid.klefki.ui.screens.add.EnterKeyScreen
+import dev.sid.klefki.ui.screens.add.ScanQrScreen
 import dev.sid.klefki.ui.screens.codes.CodesScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
@@ -61,16 +64,19 @@ fun App(
                 when (val route = stack.last()) {
                     Route.Lock -> LockScreen(app)
                     // Um só ponto de composição para a lista (a rolagem sobrevive); as folhas entram depois dela.
-                    Route.Codes, is Route.GroupActions -> {
+                    Route.Codes, Route.AddChoice, is Route.GroupActions -> {
                         // Depois de desbloquear a lista entra em fade de 200 ms (frame 2.2); voltando de outra tela, não.
                         val fade = remember { app.consumeUnlockFade() }
                         val enter = if (fade) rememberEnter(200).value else 1f
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = enter }) {
                             CodesScreen(app.codes, app)
                             if (route is Route.GroupActions) GroupActionsSheet(route.id, app)
+                            if (route == Route.AddChoice) AddChoiceSheet(app)
                         }
                     }
                     is Route.CreateGroup -> CreateGroupScreen(app, route.editId)
+                    Route.ScanQr -> ScanQrScreen(app)
+                    Route.EnterKey -> EnterKeyScreen(app)
                     else -> Placeholder(route)
                 }
             }

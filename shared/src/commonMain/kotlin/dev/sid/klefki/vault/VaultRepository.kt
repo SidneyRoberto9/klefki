@@ -91,7 +91,10 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     }
 
     /** Same rule as [add]: issuer, label and secret all match an existing account. */
-    fun isDuplicate(p: ParsedAccount): Boolean = state.value.accounts.any { it.matches(p) }
+    fun isDuplicate(p: ParsedAccount): Boolean = findDuplicate(p) != null
+
+    /** The saved account that [add] would report as the duplicate of [p], if any. */
+    fun findDuplicate(p: ParsedAccount): Account? = state.value.accounts.firstOrNull { it.matches(p) }
 
     /** With [allowDuplicate] the account is added even when [isDuplicate] is true. */
     suspend fun add(p: ParsedAccount, allowDuplicate: Boolean = false): AddResult = mutate { v ->

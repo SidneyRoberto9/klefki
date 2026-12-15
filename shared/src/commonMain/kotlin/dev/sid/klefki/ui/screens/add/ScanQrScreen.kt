@@ -1,0 +1,252 @@
+package dev.sid.klefki.ui.screens.add
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.sid.klefki.model.Account
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.CameraStatus
+import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.components.Banner
+import dev.sid.klefki.ui.components.BannerTone
+import dev.sid.klefki.ui.components.BottomSheet
+import dev.sid.klefki.ui.components.Button
+import dev.sid.klefki.ui.components.ButtonState
+import dev.sid.klefki.ui.components.ButtonTone
+import dev.sid.klefki.ui.components.ButtonWidth
+import dev.sid.klefki.ui.components.Dialog
+import dev.sid.klefki.ui.components.IconName
+import dev.sid.klefki.ui.components.KIcon
+import dev.sid.klefki.ui.components.ListItem
+import dev.sid.klefki.ui.components.ScannerBar
+import dev.sid.klefki.ui.components.ServiceIcon
+import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.components.Viewfinder
+import dev.sid.klefki.ui.components.ViewfinderState
+import dev.sid.klefki.ui.components.viewfinderHintTop
+import dev.sid.klefki.ui.theme.KlefkiColors
+import dev.sid.klefki.ui.theme.KlefkiShapes
+import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.KlefkiType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+private enum class Access { Scanning, Asking, Denied }
+
+private fun CameraStatus.toAccess() = when (this) {
+    CameraStatus.Granted -> Access.Scanning
+    CameraStatus.Denied -> Access.Asking
+    CameraStatus.DeniedForever -> Access.Denied
+}
+
+// Ler QR (frames 3.2 e 3.4). Com a câmera liberada o leitor abre; negada uma vez, o app explica e deixa o sistema
+// perguntar; negada de vez (ou depois de um "Não permitir") mostra a tela de câmera negada.
+@Composable
+fun ScanQrScreen(app: AppState) {
+    val camera = app.platform.camera
+    var access by remember { mutableStateOf(camera.status().toAccess()) }
+    val visible by app.visible.collectAsState()
+    LaunchedEffect(access) {
+        if (access == Access.Asking) access = if (camera.request() == CameraStatus.Granted) Access.Scanning else Access.Denied
+    }
+    // Quem libera a câmera nos Ajustes volta ao app com ela pronta.
+    LaunchedEffect(visible) {
+        if (visible && access == Access.Denied && camera.status() == CameraStatus.Granted) access = Access.Scanning
+    }
+    if (access == Access.Denied) CameraDenied(app) else Scanner(app, scanning = access == Access.Scanning)
+}
+
+@Composable
+private fun Scanner(app: AppState, scanning: Boolean) {
+    var torch by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<ScanResult?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val found = result as? ScanResult.Found
+    val duplicate = result as? ScanResult.Duplicate
+
+    val state = when {
+        !scanning -> ViewfinderState.Off
+        result is ScanResult.Invalid -> ViewfinderState.Invalid
+        found != null || duplicate != null -> ViewfinderState.Detected
+        else -> ViewfinderState.Searching
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(KlefkiColors.camera)) {
+        if (scanning) {
+            app.platform.qrScanner.Content(Modifier.fillMaxSize(), torch) { text ->
+                // Com uma conta à espera de confirmação os outros QR que passam pela câmera não valem.
+                if (result is ScanResult.Found || result is ScanResult.Duplicate) return@Content
+                when (val r = app.add.onScan(text)) {
+                    is ScanResult.Migration -> {
+                        app.pendingImport = r.accounts
+                        app.push(Route.Import)
+                    }
+                    else -> result = r
+                }
+            }
+        }
+        Viewfinder(state, if (state == ViewfinderState.Searching) "Aponte para o QR que o serviço mostra" else "")
+        if (!scanning) {
+            Column(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(top = 112.dp, start = KlefkiSpacing.s5, end = KlefkiSpacing.s5),
+                verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2),
+            ) {
+                BasicText(
+                    "Ler o QR da conta",
+                    Modifier.fillMaxWidth().semantics { heading() },
+                    style = KlefkiType.lg.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+                )
+                BasicText("O Klefki usa a câmera só para ler o QR. Nada é gravado nem enviado.", Modifier.fillMaxWidth(), style = KlefkiType.md.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center))
+            }
+        }
+        ScannerBar("Ler QR", torchOn = torch, onBack = { app.pop() }, onTorch = { torch = !torch })
+        val invalid = result as? ScanResult.Invalid
+        if (invalid != null) {
+            Banner(
+                invalid.message,
+                Modifier.align(Alignment.TopCenter).padding(horizontal = KlefkiSpacing.s4).offset(y = viewfinderHintTop(maxHeight)),
+                tone = BannerTone.Danger,
+            )
+        }
+        if (scanning && found == null && duplicate == null) {
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 32.dp)) {
+                Button("Sem QR? Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, icon = IconName.Keyboard)
+            }
+        }
+        if (found != null) {
+            val p = found.account
+            BottomSheet("Conta encontrada", onDismiss = { result = null }, scrim = false) {
+                ListItem(p.issuer.ifBlank { p.label }, supporting = p.label.takeIf { p.issuer.isNotBlank() }, icon = { ServiceIcon(p.issuer.ifBlank { p.label }) })
+                BasicText(
+                    "TOTP · ${p.params.periodSeconds} s · ${p.params.digits} dígitos · ${p.params.algorithm.label}",
+                    Modifier.padding(start = 72.dp, end = KlefkiSpacing.s4),
+                    style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
+                )
+                Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s4), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
+                    Button(
+                        "Salvar conta",
+                        {
+                            saving = true
+                            scope.launch {
+                                val failed = app.saveNew(p) { existing -> result = ScanResult.Duplicate(p, existing) }
+                                if (failed != null) result = ScanResult.Invalid(failed)
+                                saving = false
+                            }
+                        },
+                        width = ButtonWidth.Full,
+                        state = if (saving) ButtonState.Loading else ButtonState.Rest,
+                    )
+                    Button("Ler outro QR", { result = null }, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
+                }
+            }
+        }
+        if (duplicate != null) {
+            DuplicateDialog(
+                duplicate.account,
+                duplicate.existing,
+                app,
+                onDismiss = { result = null },
+                onFailed = { result = ScanResult.Invalid(SAVE_FAILED) },
+            )
+        }
+    }
+}
+
+// "<conta> já está salva" (frame 3.4, quinta coluna). Serve também ao formulário de digitar chave.
+@Composable
+internal fun DuplicateDialog(p: ParsedAccount, existing: Account, app: AppState, onDismiss: () -> Unit, onFailed: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val name = listOf(p.issuer, p.label).filter { it.isNotBlank() }.joinToString(" · ")
+    fun run(verb: String, action: suspend () -> Unit) {
+        busy = true
+        scope.launch {
+            try {
+                action()
+                app.finishAdd(p, verb)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailed()
+            }
+            busy = false
+        }
+    }
+    Dialog(
+        "$name já está salva",
+        onDismiss = onDismiss,
+        actions = {
+            val state = if (busy) ButtonState.Disabled else ButtonState.Rest
+            Button("Manter as duas", { run("adicionada") { app.add.keepBoth(p) } }, tone = ButtonTone.Ghost, state = state)
+            Button("Substituir", { run("atualizada") { app.add.replace(existing, p) } }, tone = ButtonTone.Danger, state = state)
+        },
+    ) {
+        BasicText(
+            "Substituir troca o segredo da conta salva. Manter as duas cria outra entrada com o mesmo nome.",
+            style = KlefkiType.md.copy(color = KlefkiColors.inkDim),
+        )
+    }
+}
+
+// Câmera negada (frame 3.4, segunda coluna): o motivo, o caminho para liberar e a saída por digitar a chave.
+@Composable
+private fun CameraDenied(app: AppState) {
+    Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
+        TopBar(title = "Ler QR", onBack = { app.pop() })
+        Column(
+            Modifier.weight(1f).padding(start = KlefkiSpacing.s5, end = KlefkiSpacing.s5, bottom = 64.dp),
+            verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .padding(bottom = KlefkiSpacing.s2)
+                    .size(64.dp)
+                    .background(KlefkiColors.surface2, RoundedCornerShape(KlefkiShapes.card))
+                    .border(1.dp, KlefkiColors.line, RoundedCornerShape(KlefkiShapes.card)),
+                contentAlignment = Alignment.Center,
+            ) { KIcon(IconName.CameraOff, tint = KlefkiColors.inkDim) }
+            BasicText(
+                "Sem acesso à câmera",
+                Modifier.semantics { heading() },
+                style = KlefkiType.lg.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+            )
+            BasicText(
+                "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.",
+                style = KlefkiType.md.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center),
+            )
+            Column(Modifier.padding(top = KlefkiSpacing.s4), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3)) {
+                Button("Abrir ajustes", { app.platform.camera.openAppSettings() }, width = ButtonWidth.Full, icon = IconName.Settings)
+                Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
+            }
+        }
+    }
+}
