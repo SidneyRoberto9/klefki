@@ -15,14 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
-import com.github.takahirom.roborazzi.RoborazziOptions
-import com.github.takahirom.roborazzi.RoborazziTaskType
-import com.github.takahirom.roborazzi.captureRoboImage
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.KIcon
 import dev.sid.klefki.ui.components.lucidePaths
@@ -31,21 +25,17 @@ import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.KlefkiType
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
-@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w600dp-h1400dp-xxhdpi")
 class ThemeTest {
-    @get:Rule
-    val rule = createComposeRule()
-
     @Test
     fun tokensMatchTheDesign() {
         assertEquals(Color(0xFFA970FF), KlefkiColors.accent)
@@ -58,7 +48,7 @@ class ThemeTest {
     @Test
     fun everyIconNameHasLucidePaths() {
         assertEquals(53, IconName.entries.size)
-        IconName.entries.forEach { assert(lucidePaths[it.id].orEmpty().isNotEmpty()) { it.id } }
+        IconName.entries.forEach { assertTrue(lucidePaths[it.id].orEmpty().isNotEmpty(), it.id) }
     }
 
     @Test
@@ -72,7 +62,7 @@ class ThemeTest {
             "accent-hover" to KlefkiColors.accentHover, "on-accent" to KlefkiColors.onAccent,
             "ok" to KlefkiColors.ok, "warn" to KlefkiColors.warn, "danger" to KlefkiColors.danger,
         )
-        rule.setContent {
+        captureScreen("theme") {
             KlefkiTheme {
                 Column(
                     Modifier.background(KlefkiColors.ground).padding(KlefkiSpacing.s5),
@@ -109,9 +99,5 @@ class ThemeTest {
                 }
             }
         }
-        rule.onRoot().captureRoboImage(
-            "build/outputs/roborazzi/theme.png",
-            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record),
-        )
     }
 }
