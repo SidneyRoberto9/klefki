@@ -1,8 +1,11 @@
 package dev.sid.klefki.android
 
+import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
 import dev.sid.klefki.platform.AndroidPlatform
@@ -15,6 +18,8 @@ class MainActivity : FragmentActivity() {
     private val visible = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // O app é só escuro e as telas já tratam os insets: barras transparentes com ícones claros em qualquer versão.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this)
         // "Remover animações" do Android zera a escala de duração das animações.

@@ -12,7 +12,8 @@
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="Klefki"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Klefki">
         <!-- AppState (cofre, pilha, relógio, limpeza da área de transferência) vive na composição e guarda a
              Platform presa à Activity, então não pode ir para um ViewModel. Declarar as mudanças de
              configuração evita recriar a Activity: o Compose as trata no lugar e nada se perde. -->

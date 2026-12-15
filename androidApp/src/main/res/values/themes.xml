@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sem ActionBar: o app desenha a própria barra de topo. O fundo é o ground, para a abertura e a splash
+         do Android 12+ já nascerem na cor do app. -->
+    <style name="Theme.Klefki" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+
+    <color name="ground">#0F1011</color>
+</resources>
