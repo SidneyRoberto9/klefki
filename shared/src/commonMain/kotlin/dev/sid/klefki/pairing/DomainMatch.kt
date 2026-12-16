@@ -2,7 +2,7 @@ package dev.sid.klefki.pairing
 
 import dev.sid.klefki.model.Account
 
-/** Conta × site: o emissor da conta contra o primeiro rótulo do domínio registrável da origem do pedido. */
+/** Conta × site: o emissor da conta (inteiro ou uma palavra dele) contra o primeiro rótulo do domínio registrável da origem do pedido. */
 object DomainMatch {
     // ponytail: tabela curta; trocar pela Public Suffix List se aparecer site errado.
     private val twoPartSuffixes = setOf(
@@ -53,10 +53,14 @@ object DomainMatch {
         val label = domain.substringBefore('.')
         val matches = accounts.filter {
             val issuer = normalize(it.issuer)
-            issuer.isNotEmpty() && (issuer == label || label in aliases[issuer].orEmpty())
+            issuer.isNotEmpty() && (issuer == label || label in aliases[issuer].orEmpty() || label in words(it.issuer))
         }
         return (listOfNotNull(remembered) + matches).distinct()
     }
+
+    // As palavras do emissor com 3+ letras ("Portal de Assinaturas Vivo" -> portal, assinaturas, vivo): emissor com nome
+    // de produto casa pela marca. Só o rótulo do domínio registrável entra, nunca um subdomínio (de graça para golpista).
+    private fun words(issuer: String) = issuer.split(' ', '-', '_', '.', '/').map(::normalize).filter { it.length >= 3 }
 
     // Minúsculas, sem acentos, espaços e pontuação. (Sem java.text.Normalizer: isto é commonMain.)
     private fun normalize(s: String) = buildString {

@@ -72,4 +72,17 @@ class DomainMatchTest {
         assertEquals(listOf("7"), DomainMatch.candidates("c1", "https://twitter.com", list, emptyMap()).map { it.id })
         assertEquals(listOf("2", "3"), DomainMatch.candidates("c1", "https://youtube.com", all, emptyMap()).map { it.id })
     }
+
+    @Test
+    fun anIssuerWordMatchesTheSiteLabel() {
+        val vivo = account("8", "Portal de Assinaturas Vivo")
+        val itau = account("9", "Itaú Unibanco")
+        val myBank = account("10", "My Bank")
+        val list = listOf(vivo, itau, myBank, github)
+        fun ids(origin: String) = DomainMatch.candidates("c1", origin, list, emptyMap()).map { it.id }
+        assertEquals(listOf("8"), ids("https://portaldeassinaturas.vivo.com.br"))
+        assertEquals(listOf("9"), ids("https://www.itau.com.br"))
+        assertEquals(emptyList(), ids("https://my.com"), "palavra curta demais")
+        assertEquals(emptyList(), ids("https://github.evil.com"), "subdomínio nunca casa")
+    }
 }
