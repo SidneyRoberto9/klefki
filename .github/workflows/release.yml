@@ -1,0 +1,119 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build, without the v (for example 0.2.0). Builds artifacts only, no release.
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      EXPECTED_CERT_SHA256: f225759f1376ca5543dbfc006e6c3bda8a2837aeeea1b8b6cb2c6d015d70361c
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$INPUT_VERSION"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must look like 1.2.3, got: $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      # compileSdk is 37.2 (release(37) { minorApiLevel = 2 }); the runner image may not have it yet.
+      - name: Install Android platform and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+
+      - name: Test shared
+        run: ./gradlew :shared:testAndroidHostTest
+
+      - name: Test extension
+        working-directory: extension
+        run: |
+          npm ci
+          npm test
+
+      - name: Decode keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/klefki-release.p12"
+          echo "KLEFKI_KEYSTORE_PATH=$RUNNER_TEMP/klefki-release.p12" >> "$GITHUB_ENV"
+
+      - name: Build signed APKs
+        env:
+          KLEFKI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KLEFKI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KLEFKI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :androidApp:assembleRelease "-PklefkiVersion=$VERSION"
+
+      - name: Verify APK signature
+        run: |
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          for apk in androidApp/build/outputs/apk/release/*.apk; do
+            certs=$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | sort -u)
+            if [ "$certs" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "Unexpected signing certificate on $apk: $certs" >&2
+              exit 1
+            fi
+          done
+
+      - name: Build extension
+        working-directory: extension
+        env:
+          KLEFKI_VERSION: ${{ env.VERSION }}
+        run: npm run build
+
+      - name: Collect assets
+        run: |
+          mkdir release
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            cp "androidApp/build/outputs/apk/release/androidApp-$abi-release.apk" "release/klefki-$VERSION-$abi.apk"
+          done
+          for browser in chrome firefox; do
+            (cd "extension/dist/$browser" && zip -qr "$GITHUB_WORKSPACE/release/klefki-extension-$browser-$VERSION.zip" .)
+          done
+          (cd release && sha256sum klefki-* > SHA256SUMS.txt)
+
+      - name: Upload artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v6
+        with:
+          name: klefki-${{ env.VERSION }}
+          path: release/*
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "$GITHUB_REF_NAME" --generate-notes
