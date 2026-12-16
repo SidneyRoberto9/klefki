@@ -4,17 +4,18 @@ import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 
 sealed class RecoveryCodeError(message: String) : Exception(message) {
-    class WrongCount(val count: Int) : RecoveryCodeError("O código tem 24 palavras; você digitou $count.")
+    class WrongCount(val count: Int) : RecoveryCodeError("O código tem ${RecoveryCode.WORDS} palavras; você digitou $count.")
 
     class UnknownWord(val index: Int, val word: String) : RecoveryCodeError("A palavra $index (\"$word\") não está na lista.")
 
     object Checksum : RecoveryCodeError("Uma das palavras está errada. Confira a ordem e a grafia.")
 }
 
-/** As 24 palavras BIP-39 (português) são a raiz de 32 bytes mais 1 byte de checksum (SHA-256), em 24 × 11 bits. */
+/** As 12 palavras BIP-39 (português) são a raiz de 16 bytes mais 4 bits de checksum (SHA-256), em 12 × 11 bits. */
 object RecoveryCode {
-    private const val WORDS = 24
-    private const val ROOT_BYTES = 32
+    const val WORDS = 12
+    private const val ROOT_BYTES = 16
+    private const val CHECKSUM_MASK = 0xF0 // 4 bits: tamanho da raiz em bits / 32
     private const val WORD_BITS = 11
     private val index = BIP39_WORDS.withIndex().associate { (i, w) -> w to i }
 
@@ -45,7 +46,7 @@ object RecoveryCode {
             }
         }
         val root = all.copyOf(ROOT_BYTES)
-        if (all[ROOT_BYTES] != checksum(root)) throw RecoveryCodeError.Checksum
+        if ((all[ROOT_BYTES].toInt() xor checksum(root).toInt()) and CHECKSUM_MASK != 0) throw RecoveryCodeError.Checksum
         return root
     }
 

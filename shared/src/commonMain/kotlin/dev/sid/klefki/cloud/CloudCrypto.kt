@@ -18,7 +18,7 @@ import kotlin.io.encoding.Base64
 class CloudKeys(val vaultId: String, val writeToken: String, val deleteToken: String, val encKey: ByteArray)
 
 private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
-private const val ROOT_BYTES = 32
+private const val ROOT_BYTES = 16
 private const val IV_BYTES = 12
 
 // encryptWithIv é "delicate": o IV público vem sempre de CryptographyRandom; fixo só no overload internal dos vetores.

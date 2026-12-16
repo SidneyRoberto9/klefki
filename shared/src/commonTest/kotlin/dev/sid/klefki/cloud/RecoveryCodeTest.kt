@@ -6,12 +6,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class RecoveryCodeTest {
-    private val root = ByteArray(32) { (it * 7 + 3).toByte() }
+    private val root = ByteArray(16) { (it * 7 + 3).toByte() }
 
     @Test
     fun encodeThenDecodeRoundTrips() {
         val words = RecoveryCode.encode(root)
-        assertEquals(24, words.size)
+        assertEquals(12, words.size)
         assertContentEquals(root, RecoveryCode.decode(words))
     }
 
@@ -23,9 +23,9 @@ class RecoveryCodeTest {
     }
 
     @Test
-    fun twentyThreeWordsIsWrongCount() {
+    fun elevenWordsIsWrongCount() {
         val e = assertFailsWith<RecoveryCodeError.WrongCount> { RecoveryCode.decode(RecoveryCode.encode(root).drop(1)) }
-        assertEquals("O código tem 24 palavras; você digitou 23.", e.message)
+        assertEquals("O código tem 12 palavras; você digitou 11.", e.message)
     }
 
     @Test

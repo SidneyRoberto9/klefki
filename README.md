@@ -106,7 +106,7 @@ filling anything. The full protocol, with test vectors shared by the app and the
 ## Roadmap
 
 - **iPhone app**, from the same shared code.
-- **End-to-end encrypted cloud backup** to your own server, restorable with a 24-word recovery code.
+- **End-to-end encrypted cloud backup** to your own server, restorable with a 12-word recovery code.
 - **Accounts linked to sites**, so a site you confirmed once is found from any computer.
 
 ## Security

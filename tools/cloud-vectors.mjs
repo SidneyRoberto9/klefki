@@ -11,7 +11,7 @@ const derive = (root, info) => Buffer.from(hkdfSync('sha256', root, Buffer.alloc
 
 const words = (root) => {
   const bits = [...root, createHash('sha256').update(root).digest()[0]].map((b) => b.toString(2).padStart(8, '0')).join('')
-  return Array.from({ length: 24 }, (_, i) => list[parseInt(bits.slice(i * 11, i * 11 + 11), 2)])
+  return Array.from({ length: 12 }, (_, i) => list[parseInt(bits.slice(i * 11, i * 11 + 11), 2)])
 }
 
 const keys = (root) => {
@@ -27,9 +27,9 @@ const keys = (root) => {
 }
 
 const roots = [
-  Buffer.alloc(32, 0x00),
-  Buffer.alloc(32, 0xff),
-  createHash('sha256').update('klefki cloud vector').digest(),
+  Buffer.alloc(16, 0x00),
+  Buffer.alloc(16, 0xff),
+  createHash('sha256').update('klefki cloud vector').digest().subarray(0, 16),
 ]
 
 const seal = (root, version, iv, plain) => {

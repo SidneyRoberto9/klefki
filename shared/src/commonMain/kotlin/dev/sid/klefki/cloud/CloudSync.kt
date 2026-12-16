@@ -101,7 +101,7 @@ class CloudSync(
         }
     }
 
-    /** Liga a nuvem (reaproveita a raiz guardada, se houver) e devolve as 24 palavras. Só fica ativa depois do envio. */
+    /** Liga a nuvem (reaproveita a raiz guardada, se houver) e devolve as 12 palavras. Só fica ativa depois do envio. */
     suspend fun activate(): List<String> = guarded {
         val current = repo.vault.value.cloud
         if (current?.enabled == true) return@guarded RecoveryCode.encode(rootOf(current))

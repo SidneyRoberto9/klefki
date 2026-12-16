@@ -1,7 +1,7 @@
 {
   "cases": [
     {
-      "rootHex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "rootHex": "00000000000000000000000000000000",
       "words": [
         "abacate",
         "abacate",
@@ -14,27 +14,15 @@
         "abacate",
         "abacate",
         "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "abacate",
-        "alinhar"
+        "abater"
       ],
-      "vaultId": "UZ8jKSZCdxvw0ZNAuNPCF-ZjYm24QHiVc-OjEr67Xws",
-      "writeToken": "m2paztQkZnq7dmxPwrHVrWVJhQaN6p5BtHqBfhXmEjk",
-      "deleteToken": "JqiDiv2mI6HmqLp2e-D_ok24MTnVotaM3YFLASY1HfQ",
-      "encKeyHex": "54921d7c6d851779865927fd9aca3ba72d5eaa0cb47a6407d50fa0b1b41e7780"
+      "vaultId": "0Ljt-gDaJKvujDhZ_SwlJg48lGRujMCH8U52SpzdFcE",
+      "writeToken": "PRQzfpqlea3ktzZRuUyhb6-8dX4OztFo1LjQM15vxdY",
+      "deleteToken": "62_l6z-mq0mlytxYugebYS0QmOqbvQY5Gaol8kFdjks",
+      "encKeyHex": "4651703d753834d469706cda0ad9a985caabc3134c261bb2ad57aeea15103ef6"
     },
     {
-      "rootHex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "rootHex": "ffffffffffffffffffffffffffffffff",
       "words": [
         "zumbido",
         "zumbido",
@@ -47,27 +35,15 @@
         "zumbido",
         "zumbido",
         "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "zumbido",
-        "validade"
+        "xeque"
       ],
-      "vaultId": "KnLnHMGiCQpoJFzeUht3R-ChMoJM2DVZclQgQ1Y2IVQ",
-      "writeToken": "DmFhRtgyCMr8QOg7SxwbXYmYDV0HP8Dklxs88YOgFME",
-      "deleteToken": "gztzFkORIcMLgnhNztcbK5ASCWGc7bk3-274XkxDjY0",
-      "encKeyHex": "494ec64916bff23bb945ed63fb938755119d0610a7794f57614a093e34cf3a15"
+      "vaultId": "tyTdCGi3MlumCGSC6bBuBTHbnGXbBPgecSUKkU7-Oe4",
+      "writeToken": "vLuKC0TPUAmOMohJ3om-2v3gXyCa81NPS12HMDvfR00",
+      "deleteToken": "AmAXh-RLywOh6pLQ774XavNA-vBQKh3nrPdU70f4cFc",
+      "encKeyHex": "fb5d37a55e1c98024a7665d82e7e663d71121ca3c11d76f8e207b45d424d7695"
     },
     {
-      "rootHex": "015f16cac79ac02c1cd6dd723d326f9422ed816b5bca053911c0832da6a224c8",
+      "rootHex": "015f16cac79ac02c1cd6dd723d326f94",
       "words": [
         "abreviar",
         "ventre",
@@ -80,31 +56,19 @@
         "gazela",
         "telhado",
         "megafone",
-        "boreal",
-        "camuflar",
-        "pote",
-        "olhar",
-        "guarani",
-        "adaptar",
-        "rajada",
-        "galega",
-        "aditivo",
-        "secar",
-        "doutor",
-        "lojista",
-        "arcada"
+        "bronzear"
       ],
-      "vaultId": "iINTFqGcbn9o4lCJafAi6wMBifTISp6motGP1wG7vKw",
-      "writeToken": "NfIZyutfidtzxIiz34dQyyiyvGkgKp5TRTayzsEbhdw",
-      "deleteToken": "3DDsDmFmgQiQrbI9Ov8c7w3cceEblVCwg48tG7aUZ1M",
-      "encKeyHex": "4e3f8ef7f4cdb134975efedf937c7bbc001e2f854d41eddb7fa7cd4e7bb071fa"
+      "vaultId": "2aa1HANAaV7FmHkx-kqgT7lo5SUJF7XnZ6IN-U1J2c4",
+      "writeToken": "xqqsQ7s0nlq2wSVoew6KBpQ8D-tEXdoJ3-UZejvJMew",
+      "deleteToken": "NmWw1pd4rtkoQqi19LV9o7RYutlFY22N3Hl1x1FzhJo",
+      "encKeyHex": "2b1aade444af3839ab265cc0bcd471a1a6d5024646d28807501a581cbb703b44"
     }
   ],
   "blob": {
-    "rootHex": "015f16cac79ac02c1cd6dd723d326f9422ed816b5bca053911c0832da6a224c8",
+    "rootHex": "015f16cac79ac02c1cd6dd723d326f94",
     "version": 7,
     "ivHex": "000102030405060708090a0b",
     "plain": "{\"accounts\":[{\"issuer\":\"Klefki\",\"name\":\"sid\"}]}",
-    "envelope": "{\"v\":1,\"iv\":\"AAECAwQFBgcICQoL\",\"ct\":\"QCqw3qrIUAkf1XMrj4kGs0_rL9Opa8bVTHtT5b1RcXLbLffdY0P2rs2XgQUJh1pHuZubYJ4_aVsvm5YYaZBq\"}"
+    "envelope": "{\"v\":1,\"iv\":\"AAECAwQFBgcICQoL\",\"ct\":\"LY3dYrCB27dbdq_m9wxMcTG3qZFwXuL_zHUOaSf2kyXjtO3RHMs5sZEjMO_8D-YRpow-tCEpkDnpJfBBn9cv\"}"
   }
 }
