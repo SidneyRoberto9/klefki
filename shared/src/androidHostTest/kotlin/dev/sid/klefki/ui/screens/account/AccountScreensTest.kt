@@ -731,4 +731,19 @@ class AccountScreensTest {
         onNodeWithText("Sites").assertDoesNotExist()
         f.scope.cancel()
     }
+
+    @Test
+    fun aLongLinkedHostIsShownWhole() = runComposeUiTest {
+        val f = Fixture()
+        val id = f.id("GitHub")
+        val origin = "https://github.com." + "login-verificacao-seguranca-".repeat(6) + "evil.com"
+        runBlocking { f.app.repo.addSite(id, origin) }
+        f.open(Route.EditAccount(id))
+        show(f)
+        val node = onNodeWithText(origin.removePrefix("https://")).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        assertTrue(!layouts.single().hasVisualOverflow, "o endereço inteiro aparece, sem reticências")
+        f.scope.cancel()
+    }
 }

@@ -131,7 +131,7 @@ fun EditAccountScreen(id: String, app: AppState) {
                     val host = origin.removePrefix("https://")
                     ListItem(
                         host,
-                        titleMaxLines = 3,
+                        titleMaxLines = Int.MAX_VALUE,
                         icon = { KIcon(IconName.Globe) },
                         trailing = {
                             IconButton(IconName.X, "Remover $host", {
