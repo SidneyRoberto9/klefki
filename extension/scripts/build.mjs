@@ -38,6 +38,7 @@ for (const f of ["JetBrainsMono-Regular.ttf", "JetBrainsMono-SemiBold.ttf"]) {
 cpSync(join(fonts, "files", "OFL.txt"), join(out, "fonts", "OFL.txt")); // JetBrains Mono license
 
 const base = JSON.parse(readFileSync(at("manifest.base.json"), "utf8"));
+if (process.env.KLEFKI_VERSION) base.version = process.env.KLEFKI_VERSION; // set by the release workflow
 const manifests = {
   chrome: { ...base, minimum_chrome_version: "116", background: { service_worker: "background.js" } }, // AbortSignal.any
   firefox: {
