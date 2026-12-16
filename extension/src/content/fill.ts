@@ -39,3 +39,14 @@ export function fill(target: OtpField, code: string, previous: string | null = n
   type(target, code);
   return target.value === code;
 }
+
+export type FillResult = { filled: true } | { filled: false; reason: "origin" | "blocked" };
+
+/**
+ * The content script's answer to a `fill` message. The background already checked the origin; this is the second lock:
+ * a request made for another origin writes nothing. "blocked" = the field holds user input, or cannot take the code.
+ */
+export function applyFill(target: OtpField, code: string, origin: string, here: string, previous: string | null): FillResult {
+  if (origin !== here) return { filled: false, reason: "origin" };
+  return fill(target, code, previous) ? { filled: true } : { filled: false, reason: "blocked" };
+}

@@ -5,7 +5,7 @@ import type { FillReply, Message, RequestReply, ToContent } from "../messages.ts
 import uiCss from "../ui.css";
 import { createChip } from "./chip.ts";
 import { findOtpField, type OtpField } from "./detect.ts";
-import { fill } from "./fill.ts";
+import { applyFill } from "./fill.ts";
 
 const send = (m: Message): Promise<any> => {
   try {
@@ -19,15 +19,40 @@ const chip = createChip(document, uiCss);
 let field: OtpField | null = null;
 let reported: boolean | null = null; // last `found` the background was told
 let requested = false; // a request was sent for this field's appearance (reset when the field goes away)
+let lastRequestAt = -Infinity;
 let lastFill: string | null = null; // what we last typed: only that, or an empty field, may be replaced
 
+// A page must not be able to churn the phone: at most one request per 10 s per page, even if the field is removed and
+// re-added in a loop. ponytail: no "click the chip to ask again" override, the chip is pointer-events:none.
+const MIN_REQUEST_GAP_MS = 10_000;
+const DETECTED_TTL_MS = 60_000; // "Abra o Klefki no celular" is not left up forever when nothing arrives
+
 const els = (t: OtpField) => (Array.isArray(t) ? t : [t]);
-const same = (a: OtpField | null, b: OtpField | null) =>
-  a === b || (!!a && !!b && els(a).length === els(b).length && els(a).every((e, i) => e === els(b)[i]));
+const visible = () => document.visibilityState === "visible";
+
+let timer: ReturnType<typeof setTimeout> | undefined;
+// At most one pending scan: a page mutating style/class constantly cannot postpone scanning forever (no debounce reset).
+const schedule = (ms: number) => {
+  if (timer) return;
+  timer = setTimeout(() => {
+    timer = undefined;
+    scan();
+  }, ms);
+};
+
+let detectedTimer: ReturnType<typeof setTimeout> | undefined;
+const hideChip = () => {
+  clearTimeout(detectedTimer);
+  chip.hide();
+};
+const showChip = (to: OtpField, state: "detected" | "filled" | "other") => {
+  clearTimeout(detectedTimer);
+  chip.show(to, state);
+  if (state === "detected") detectedTimer = setTimeout(() => chip.state === "detected" && chip.hide(), DETECTED_TTL_MS);
+};
 
 const scan = () => {
   const found = findOtpField(document);
-  const appeared = found && !field;
   const gone = !found && field;
   field = found;
   if (reported !== !!found) {
@@ -35,46 +60,52 @@ const scan = () => {
     void send({ type: "field", found: !!found });
   }
   if (gone) {
-    chip.hide();
+    hideChip();
     if (requested) void send({ type: "request:cancel" }); // "forbidden" (no open request) is fine
     requested = false;
   }
-  if (found && appeared && !requested) {
-    requested = true;
-    // The chip shows only if the background accepted the request (not when unpaired, or on a non-http origin).
-    void send({ type: "request", origin: location.origin }).then((r: RequestReply | undefined) => {
-      if (r?.ok && field) chip.show(field, "detected");
-    });
+  // A background tab never takes the phone's single request slot; `visibilitychange` re-scans.
+  if (found && !requested && visible()) {
+    const wait = lastRequestAt + MIN_REQUEST_GAP_MS - Date.now();
+    if (wait > 0) schedule(wait);
+    else {
+      requested = true;
+      lastRequestAt = Date.now();
+      // The chip shows only if the background accepted the request (not when unpaired, or on a non-http origin).
+      void send({ type: "request", origin: location.origin }).then((r: RequestReply | undefined) => {
+        if (r?.ok && field) showChip(field, "detected");
+      });
+    }
   }
   if (chip.state) chip.place();
   return field;
 };
 
 const onFill = (code: string, origin: string): boolean => {
-  const target = field && els(field).every((e) => e.isConnected) ? field : scan(); // re-detect if the page re-rendered
+  // Pure re-detect if the page re-rendered: a fill must not emit field/request/cancel messages.
+  const target = field && els(field).every((e) => e.isConnected) ? field : findOtpField(document);
   if (!target) return false;
-  if (origin !== location.origin) {
-    chip.show(target, "other"); // the background checked too; this is the second lock
-    return false;
-  }
-  if (!fill(target, code, lastFill)) return false;
-  lastFill = code;
-  chip.show(target, "filled");
-  return true;
+  const r = applyFill(target, code, origin, location.origin, lastFill);
+  if (r.filled) {
+    lastFill = code;
+    showChip(target, "filled");
+  } else if (r.reason === "origin") showChip(target, "other"); // the background checked too; this is the second lock
+  else hideChip(); // the user typed there / the code does not fit: "Abra o Klefki" would be stale
+  return r.filled;
 };
 
 chrome.runtime.onMessage.addListener((msg: ToContent, sender: { id?: string }, reply: (r: FillReply) => void) => {
   if (sender.id !== chrome.runtime.id) return;
   if (msg?.type === "fill") reply({ filled: onFill(String(msg.code), String(msg.origin)) });
-  else if (msg?.type === "cancelled") chip.hide(); // `requested` stays true: a cancel must not trigger a new request
+  else if (msg?.type === "cancelled") hideChip(); // `requested` stays true: a cancel must not trigger a new request
 });
 
-// SPA login flows render the OTP step late, so keep watching, debounced. Our own chip is ignored.
-let timer: ReturnType<typeof setTimeout> | undefined;
+document.addEventListener("visibilitychange", () => visible() && scan());
+
+// SPA login flows render the OTP step late, so keep watching, throttled. Our own chip is ignored.
 new MutationObserver((records) => {
   if (records.every((r) => r.target === chip.host)) return;
-  clearTimeout(timer);
-  timer = setTimeout(scan, 300);
+  schedule(300);
 }).observe(document.documentElement, {
   childList: true,
   subtree: true,

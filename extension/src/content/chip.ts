@@ -73,9 +73,18 @@ export function createChip(doc: Document, uiCss: string) {
         : { top: `${b.bottom + 4}px`, left: `${a.left}px`, right: "auto" },
     );
   };
+  // Scroll fires far more often than frames: one placement per animation frame, none while the chip is hidden.
   const win = doc.defaultView;
-  win?.addEventListener("scroll", place, true);
-  win?.addEventListener("resize", place);
+  let raf = 0;
+  const follow = () => {
+    if (raf || host.style.getPropertyValue("display") === "none") return;
+    raf = win!.requestAnimationFrame(() => {
+      raf = 0;
+      place();
+    });
+  };
+  win?.addEventListener("scroll", follow, true);
+  win?.addEventListener("resize", follow);
 
   return {
     host,

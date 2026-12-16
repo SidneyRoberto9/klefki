@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { fill } from "../src/content/fill.ts";
+import { applyFill, fill } from "../src/content/fill.ts";
 
 const page = (html: string) => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document as unknown as Document;
 const watch = (doc: Document, el: HTMLInputElement) => {
@@ -82,4 +82,24 @@ test("a malformed code is refused", () => {
   const el = doc.getElementById("x") as HTMLInputElement;
   for (const bad of ["", "12", "12 34 56", "<b>123456</b>", "1".repeat(13)]) assert.equal(fill(el, bad), false, bad);
   assert.equal(el.value, "");
+});
+
+test("applyFill: a request from another origin writes nothing and says why", () => {
+  const doc = page(`<input id="x">`);
+  const el = doc.getElementById("x") as HTMLInputElement;
+  const log = watch(doc, el);
+  const r = applyFill(el, "482913", "https://evil.example", "https://bank.example", null);
+  assert.deepEqual(r, { filled: false, reason: "origin" });
+  assert.equal(el.value, "");
+  assert.deepEqual(log, []);
+});
+
+test("applyFill: same origin fills; a field the user typed in is refused as blocked", () => {
+  const doc = page(`<input id="x">`);
+  const el = doc.getElementById("x") as HTMLInputElement;
+  assert.deepEqual(applyFill(el, "482913", "https://bank.example", "https://bank.example", null), { filled: true });
+  assert.equal(el.value, "482913");
+  el.value = "99";
+  assert.deepEqual(applyFill(el, "111111", "https://bank.example", "https://bank.example", "482913"), { filled: false, reason: "blocked" });
+  assert.equal(el.value, "99");
 });
