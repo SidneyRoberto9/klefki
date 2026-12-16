@@ -147,8 +147,9 @@ class RequestHandler(
     suspend fun pair(info: PairInfo, deviceName: String): PairResult {
         val mine = PairingCrypto.generateKeyPair()
         val key = PairingCrypto.deriveSessionKey(mine, info.extensionPub, info.channel)
-        val sealed = PairingCrypto.seal(key, info.channel, Slot.PAIR, "\"klefki-pair\"")
-        val body = Messages.json.encodeToString(PairMsg.serializer(), PairMsg(1, mine.publicB64, deviceName, sealed))
+        val plain = Messages.json.encodeToString(PairPlain.serializer(), PairPlain("pair", deviceName))
+        val sealed = PairingCrypto.seal(key, info.channel, Slot.PAIR, plain)
+        val body = Messages.json.encodeToString(PairMsg.serializer(), PairMsg(1, mine.publicB64, sealed))
         relay.put(info.relay, info.channel, Slot.PAIR, b64u.encode(body.encodeToByteArray()))
         var waited = Duration.ZERO
         while (waited < pairWindow) {

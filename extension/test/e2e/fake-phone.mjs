@@ -13,8 +13,8 @@ export const pairPhone = async (uri, name = "Pixel 8") => {
     const r = await fetch(url(slot), { method: "PUT", headers: json, body: JSON.stringify({ blob }) });
     if (r.status !== 204) throw new Error(`PUT ${slot} -> ${r.status}`);
   };
-  const m = await P.seal(key, info.channel, "pair", "klefki-pair");
-  const body = JSON.stringify({ v: 1, k: await P.exportPublic(kp.publicKey), n: name, m });
+  const m = await P.seal(key, info.channel, "pair", { t: "pair", n: name });
+  const body = JSON.stringify({ v: 1, k: await P.exportPublic(kp.publicKey), m });
   await put("pair", P.b64uEncode(new TextEncoder().encode(body)));
 
   const seen = new Set();

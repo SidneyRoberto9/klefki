@@ -88,8 +88,8 @@ class RelayIntegrationTest {
                 while (blob == null) blob = relay.get(relayUrl, channel, Slot.PAIR, 1)
                 val msg = Messages.json.decodeFromString(PairMsg.serializer(), b64u.decode(blob).decodeToString())
                 val key = PairingCrypto.deriveSessionKey(ext, msg.k, channel)
-                assertEquals("\"klefki-pair\"", PairingCrypto.open(key, channel, Slot.PAIR, msg.m))
-                assertEquals("Pixel", msg.n)
+                assertEquals("""{"t":"pair","n":"Pixel"}""", PairingCrypto.open(key, channel, Slot.PAIR, msg.m))
+                assertTrue("Pixel" !in b64u.decode(blob).decodeToString())
                 relay.delete(relayUrl, channel, Slot.PAIR)
                 key
             }

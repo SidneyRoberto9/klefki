@@ -87,11 +87,12 @@ export const createBackground = (deps: Deps) => {
   const acceptPairing = async (p: Pending, blob: string): Promise<boolean> => {
     try {
       const j = JSON.parse(new TextDecoder().decode(b64uDecode(blob)));
-      if (j?.v !== 1 || typeof j.k !== "string" || typeof j.n !== "string" || typeof j.m !== "string") return false;
+      if (j?.v !== 1 || typeof j.k !== "string" || typeof j.m !== "string") return false;
       const key = await deriveSessionKey(p.priv, await importPublic(j.k), p.channel);
-      if ((await open(key, p.channel, "pair", j.m)) !== "klefki-pair") return false;
+      const m = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", j.m);
+      if (m?.t !== "pair" || typeof m.n !== "string") return false;
       if (pairing?.pending !== p) return false;
-      await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(j.n), pairedAt: now() });
+      await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(m.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
       deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});

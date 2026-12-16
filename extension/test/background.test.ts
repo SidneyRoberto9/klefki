@@ -149,13 +149,13 @@ type Env = ReturnType<typeof setup>;
 const state = (e: Env, tabId?: number) => e.bg.handle({ type: "state", tabId }) as Promise<Snapshot>;
 
 // Plays the phone: scans the pair URI and uploads a pairing blob. Returns the shared session key.
-const phonePairs = async (e: Env, opts: { device?: string; m?: unknown; forgedChannel?: boolean } = {}) => {
+const phonePairs = async (e: Env, opts: { device?: string; m?: unknown; plain?: unknown; forgedChannel?: boolean } = {}) => {
   const snap = await state(e);
   const p = parsePairUri(snap.pairUri!);
   const kp = await generateKeyPair();
   const key = await deriveSessionKey(kp.privateKey, await importPublic(p.pub), p.channel);
-  const m = opts.m ?? (await seal(key, p.channel, "pair", "klefki-pair"));
-  const json = JSON.stringify({ v: 1, k: await exportPublic(kp.publicKey), n: opts.device ?? "Pixel 8", m });
+  const m = opts.m ?? (await seal(key, p.channel, "pair", opts.plain ?? { t: "pair", n: opts.device ?? "Pixel 8" }));
+  const json = JSON.stringify({ v: 1, k: await exportPublic(kp.publicKey), m });
   e.relay.put(p.channel, "pair", b64uEncode(new TextEncoder().encode(json)));
   return { key, channel: p.channel };
 };
@@ -240,20 +240,22 @@ test("a blob whose m does not open keeps the extension in pairing and does not t
   assert.equal(e.relay.count("DELETE", "pair"), 0);
 });
 
-test("a blob that opens but is not the pairing marker is ignored", async () => {
-  const e = setup();
-  await e.bg.handle({ type: "pair:start" });
-  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
-  const snap = await state(e);
-  const ch = parsePairUri(snap.pairUri!).channel;
-  const kp = await generateKeyPair();
-  const key = await deriveSessionKey(kp.privateKey, await importPublic(parsePairUri(snap.pairUri!).pub), ch);
-  await phonePairs(e, { m: await seal(key, ch, "pair", "something-else") });
-  await new Promise((r) => setTimeout(r, 50));
-  e.clock.advance(1000);
-  await until(() => e.relay.count("GET", "pair") > 1, "second poll");
-  assert.equal((await state(e)).state, "pairing");
-});
+for (const [what, plain] of [
+  ["a wrong type", { t: "req", n: "Pixel 8" }],
+  ["no device name", { t: "pair" }],
+  ["a non-string device name", { t: "pair", n: 8 }],
+]) {
+  test(`a blob that opens but has ${what} is ignored`, async () => {
+    const e = setup();
+    await e.bg.handle({ type: "pair:start" });
+    await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+    await phonePairs(e, { plain });
+    await new Promise((r) => setTimeout(r, 50));
+    e.clock.advance(1000);
+    await until(() => e.relay.count("GET", "pair") > 1, "second poll");
+    assert.equal((await state(e)).state, "pairing");
+  });
+}
 
 test("the QR is replaced after 2 minutes while the popup is open, and dropped when it is not", async () => {
   const open1 = setup();

@@ -40,7 +40,7 @@ test("seal with the fixed IV reproduces the vector blobs", async () => {
   );
   assert.equal(await seal(key, v.channel, "req", JSON.parse(v.reqJson), iv), v.reqBlob);
   assert.equal(await seal(key, v.channel, "res", JSON.parse(v.resJson), iv), v.resBlob);
-  assert.equal(await seal(key, v.channel, "pair", "klefki-pair", iv), v.pairM);
+  assert.equal(await seal(key, v.channel, "pair", JSON.parse(v.pairPlain), iv), v.pairM);
 });
 
 test("open returns the vector objects; pairBlob carries a valid m", async () => {
@@ -55,8 +55,8 @@ test("open returns the vector objects; pairBlob carries a valid m", async () => 
   assert.equal(pair.v, 1);
   assert.equal(pair.k, v.appPub);
   assert.equal(new TextDecoder().decode(b64uDecode(v.pairBlob)), v.pairJson);
-  assert.equal(pair.n, v.deviceName);
-  assert.equal(await open(key, v.channel, "pair", pair.m), "klefki-pair");
+  assert.equal(pair.n, undefined);
+  assert.deepEqual(await open(key, v.channel, "pair", pair.m), { t: "pair", n: v.deviceName });
 });
 
 test("open throws with another slot, channel, or tampered blob", async () => {

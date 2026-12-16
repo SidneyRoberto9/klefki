@@ -62,7 +62,7 @@ class PairingCryptoTest {
         val key = sessionKey()
         assertEquals(s("reqJson"), PairingCrypto.open(key, s("channel"), Slot.REQ, s("reqBlob")))
         assertEquals(s("resJson"), PairingCrypto.open(key, s("channel"), Slot.RES, s("resBlob")))
-        assertEquals("\"klefki-pair\"", PairingCrypto.open(key, s("channel"), Slot.PAIR, s("pairM")))
+        assertEquals(s("pairPlain"), PairingCrypto.open(key, s("channel"), Slot.PAIR, s("pairM")))
     }
 
     // O JDK recusa selar duas vezes com a mesma chave e o mesmo IV no mesmo Cipher (guarda contra reuso de IV).
@@ -76,7 +76,7 @@ class PairingCryptoTest {
         PairingCrypto.seal(key, channel, Slot.REQ, s("reqJson"))
         assertEquals(s("resBlob"), PairingCrypto.seal(key, channel, Slot.RES, s("resJson"), iv))
         PairingCrypto.seal(key, channel, Slot.REQ, s("reqJson"))
-        assertEquals(s("pairM"), PairingCrypto.seal(key, channel, Slot.PAIR, "\"klefki-pair\"", iv))
+        assertEquals(s("pairM"), PairingCrypto.seal(key, channel, Slot.PAIR, s("pairPlain"), iv))
     }
 
     @Test
@@ -106,7 +106,9 @@ class PairingCryptoTest {
         assertEquals("""{"t":"reject","id":"${res.id}","r":"nomatch","ts":${res.ts}}""", Messages.json.encodeToString(reject))
         val pair = Messages.json.decodeFromString<PairMsg>(s("pairJson"))
         assertEquals(s("pairJson"), Messages.json.encodeToString(pair))
-        assertEquals(s("deviceName"), pair.n)
+        val plain = Messages.json.decodeFromString<PairPlain>(s("pairPlain"))
+        assertEquals(s("pairPlain"), Messages.json.encodeToString(plain))
+        assertEquals(s("deviceName"), plain.n)
     }
 
     @Test

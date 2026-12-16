@@ -11,9 +11,13 @@ data class RequestMsg(val t: String, val id: String, val o: String, val ts: Long
 @Serializable
 data class ResponseMsg(val t: String, val id: String, val c: String? = null, val r: String? = null, val ts: Long)
 
-/** Corpo do slot pair; [m] é o selo de "klefki-pair" para a extensão confirmar a chave. */
+/** Corpo do slot pair; [m] é o selo de [PairPlain] (o nome do aparelho vai só dentro dele) para a extensão confirmar a chave. */
 @Serializable
-data class PairMsg(val v: Int, val k: String, val n: String, val m: String)
+data class PairMsg(val v: Int, val k: String, val m: String)
+
+/** Texto claro de [PairMsg.m]. */
+@Serializable
+data class PairPlain(val t: String, val n: String)
 
 object Messages {
     // explicitNulls = false: c e r ausentes saem do JSON, como na extensão. A ordem das propriedades é a do protocolo.

@@ -30,9 +30,10 @@ const priv = (p) => subtle.importKey("pkcs8", b64uDecode(p), ECDH, false, ["deri
 const extPriv = await priv(ext.priv);
 const appPub = await importPublic(app.pub);
 const key = await deriveSessionKey(extPriv, appPub, channel);
-const pairM = await seal(key, channel, "pair", "klefki-pair", iv);
 const deviceName = "Pixel 8";
-const pairJson = JSON.stringify({ v: 1, k: app.pub, n: deviceName, m: pairM });
+const pairPlain = JSON.stringify({ t: "pair", n: deviceName });
+const pairM = await seal(key, channel, "pair", JSON.parse(pairPlain), iv);
+const pairJson = JSON.stringify({ v: 1, k: app.pub, m: pairM });
 
 const vectors = {
   relay, name, channel, ivHex,
@@ -42,8 +43,9 @@ const vectors = {
   reqJson, resJson,
   reqBlob: await seal(key, channel, "req", JSON.parse(reqJson), iv),
   resBlob: await seal(key, channel, "res", JSON.parse(resJson), iv),
-  pairM,
   deviceName,
+  pairPlain,
+  pairM,
   pairJson,
   pairBlob: b64uEncode(new TextEncoder().encode(pairJson)),
   pairUri: pairUri({ relay, channel, pub: ext.pub, name }),
