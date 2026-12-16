@@ -14,7 +14,7 @@ ler.
 - Restaurar tudo num celular novo (ou reinstalado) só com o código de recuperação.
 - Três cópias independentes:
   1. o celular;
-  2. o banco Postgres no Coolify, com histórico de versões;
+  2. o banco Postgres no Coolify, com a última versão e a anterior;
   3. o backup diário desse banco no Cloudflare R2, fora do servidor.
 - O servidor, o R2 e quem tiver acesso a eles não conseguem ler nada: só blobs cifrados no celular.
 
@@ -36,12 +36,15 @@ ler.
 ## Decisões do usuário
 - Ponta a ponta, guardado no relay do Coolify, em armazenamento persistente (Postgres), com backup diário no R2 e a
   cópia do celular: "os 3".
-- Código de recuperação: 24 palavras, mostrado na ativação.
+- Código de recuperação: 12 palavras, mostrado na ativação (era 24; trocado em 2026-12-16: 128 bits já bastam para
+  uma chave aleatória, e é metade para anotar e digitar).
+- Versões guardadas: só a última e a anterior (decisão do usuário, 2026-12-16, para não acumular espaço). A anterior
+  é o único "voltar um passo" se um envio apagar contas por engano.
 - Bucket R2 dedicado: `klefki-backup`, já criado e cadastrado no Coolify como armazenamento de backup "Klefki Backup
   (R2)" (uuid `yayep0owl3uwum6kzcgbd1pb`, conexão validada).
 
 ## Abordagens consideradas
-- **Código de recuperação como única chave (escolhida).** Um segredo aleatório de 256 bits, mostrado como 24
+- **Código de recuperação como única chave (escolhida).** Um segredo aleatório de 128 bits, mostrado como 12
   palavras. Dele saem, por HKDF, o id do cofre na nuvem, o token de escrita e a chave de cifra.
   - Ganho: não há senha fraca para adivinhar, e um vazamento do banco ou do R2 não permite ataque de dicionário.
   - Custo: perder o código e o celular ao mesmo tempo é perder a nuvem. Mitigação: o app mostra o código de novo a
@@ -53,8 +56,8 @@ ler.
 ## O desenho
 
 ### Chaves
-- **Raiz:** `root`, 32 bytes aleatórios gerados no celular ao ativar a nuvem. As 24 palavras são `root` codificado
-  com a lista BIP-39 em português (256 bits + 8 de checksum = 24 palavras). O checksum detecta palavra errada na
+- **Raiz:** `root`, 16 bytes aleatórios gerados no celular ao ativar a nuvem. As 12 palavras são `root` codificado
+  com a lista BIP-39 em português (128 bits + 4 de checksum = 12 palavras). O checksum detecta palavra errada na
   digitação.
 - **Derivação:** HKDF-SHA256 de `root`, sem salt. Cada `info` dá um valor de 32 bytes:
   - `vaultId`: `info "klefki/cloud/id"`, base64url;
@@ -74,27 +77,26 @@ ler.
 - Tabelas:
   - `vaults(id text pk, token_hash bytea, version int, updated_at)`;
   - `versions(vault_id, version, blob bytea, created_at)`, com pk `(vault_id, version)`.
-- **Retenção (decisão de quem desenhou, depois da revisão):**
-  - O servidor mantém todas as versões das últimas 24 h e uma por dia (a última do dia) por 90 dias.
-  - Nunca apaga a mais recente.
+- **Retenção (decisão do usuário, 2026-12-16):**
+  - O servidor guarda só a versão mais recente e a anterior; cada envio apaga as demais.
   - Limite de 60 escritas por hora por cofre.
-  - Motivo: "as últimas 30" deixaria 30 envios de lixo, com um token roubado ou só com uso normal intenso, empurrarem
-    para fora todas as versões boas.
+  - Custo aceito: dois envios ruins seguidos (bug ou token roubado) empurram a última versão boa para fora. Sobram a
+    cópia do celular e o backup diário do banco no R2.
 - Endpoints, todos com `Authorization: Bearer <writeToken>` (o servidor compara hashes; o id sozinho não abre nada):
   - `PUT /v1/vault/{id}` com `If-Match: <version>`. Grava `version + 1`.
     - Versão diferente da atual: `409` com a versão atual.
     - Cofre novo: `If-Match: 0` cria o cofre e grava os hashes do token de escrita e do `deleteToken` (enviado no corpo da criação).
   - `GET /v1/vault/{id}`: última versão (blob e número).
-  - `GET /v1/vault/{id}/versions`: lista de números e datas.
-  - `GET /v1/vault/{id}/versions/{n}`: uma versão antiga.
+  - `GET /v1/vault/{id}/versions`: lista de números e datas (no máximo duas).
+  - `GET /v1/vault/{id}/versions/{n}`: a versão anterior.
   - `DELETE /v1/vault/{id}` com `Authorization: Bearer <deleteToken>`: só para "Gerar código novo" (ver Casos de borda).
     O token de escrita não apaga nada.
 - **Acesso aberto, com cotas (decisão do usuário, 2026-12-16):** qualquer instalação do app pode criar um cofre, sem
   convite. As cotas protegem o servidor:
   - no máximo 5 cofres novos por IP a cada 24 h (`429` além disso);
   - no máximo `MAX_VAULTS` cofres no total (variável de ambiente, padrão 500; `507` além disso);
-  - no máximo 64 MiB guardados por cofre somando as versões; além disso o `PUT` responde `507` e o app mostra o erro
-    na linha "Nuvem" (nunca falha calada).
+  - o `507` aparece na linha "Nuvem" do app (nunca falha calada). Não há cota de bytes por cofre: com duas versões
+    de no máximo 256 KiB, um cofre não passa de 512 KiB.
 - Limite de taxa por IP e por cofre. Os logs não registram corpo, token nem id inteiro.
 - Os endpoints de repasse atuais (`/v1/c/...`) não mudam.
 
@@ -115,7 +117,7 @@ ler.
 - **"Desativar" e depois "Ativar" no mesmo celular reaproveitam o mesmo código.**
   - "Gerar código novo" (para código vazado) cria um cofre novo e apaga o antigo no servidor.
   - O apagamento usa um `deleteToken` derivado de `root` (`info "klefki/cloud/delete"`), diferente do token de
-    escrita: só quem tem as 24 palavras apaga.
+    escrita: só quem tem as 12 palavras apaga.
   - Esse é o único DELETE, e as cópias do R2 continuam pelos 30 dias delas.
 
 ### Sincronização no app
@@ -135,18 +137,17 @@ ler.
 ### Telas (novas, desenhadas no Doop antes do código, pelo processo de design)
 - **Ajustes → Nuvem, desligada:** explicação curta e "Ativar nuvem".
 - **Ativar:**
-  - mostra as 24 palavras;
+  - mostra as 12 palavras;
   - pede para confirmar 3 delas, sorteadas;
   - oferece copiar e "Salvar como arquivo".
   - Só depois do primeiro envio com sucesso mostra "Nuvem ativa".
-- **Ajustes → Nuvem, ligada:** status, "Ver código de recuperação" (biometria), "Versões anteriores" (lista com data
-  e número de contas, com "Restaurar esta versão", que cria uma nova versão e não apaga nada) e "Desativar".
-- **Primeira abertura (frame 1.3) e Importar (6.3):** "Restaurar da nuvem", onde a pessoa digita as 24 palavras e o
+- **Ajustes → Nuvem, ligada:** status, "Ver código de recuperação" (biometria), "Versão anterior" (data e número de
+  contas da versão anterior, com "Restaurar esta versão", que cria uma nova versão e não apaga nada) e "Desativar".
+- **Primeira abertura (frame 1.3) e Importar (6.3):** "Restaurar da nuvem", onde a pessoa digita as 12 palavras e o
   app baixa, decifra e liga a nuvem com o mesmo código.
 
 ## Garantia, com honestidade
-"Não perder de todo modo" vira três cópias em lugares diferentes, mais o histórico no banco (todas as versões de 24 h e
-uma por dia por 90 dias) e 30 dias de backups no R2. A perda só acontece se o celular, o servidor do Coolify e o R2 se perderem juntos, ou se o usuário perder o
+"Não perder de todo modo" vira três cópias em lugares diferentes, mais a versão anterior no banco e 30 dias de backups no R2. A perda só acontece se o celular, o servidor do Coolify e o R2 se perderem juntos, ou se o usuário perder o
 celular **e** o código de recuperação. O código de recuperação é a peça que só o usuário pode guardar: o app vai
 insistir nisso. O backup manual em arquivo continua existindo.
 
