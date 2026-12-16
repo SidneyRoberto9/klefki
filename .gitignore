@@ -26,3 +26,7 @@ node_modules/
 .superpowers/
 .claude/settings.local.json
 brand/logo/final/_preview/
+
+# Extension
+extension/node_modules/
+extension/dist/
