@@ -377,6 +377,7 @@ test("if the content script could not fill, the popup says notfilled", async () 
   await readReq(e, phone);
   await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
   await waitState(e, "notfilled");
+  assert.equal((await state(e)).moved, false);
 });
 
 test("tab left the origin before the code arrived: notfilled and no fill message", async () => {
@@ -387,6 +388,7 @@ test("tab left the origin before the code arrived: notfilled and no fill message
   await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
   await waitState(e, "notfilled");
   assert.equal((await state(e)).site, "github.com");
+  assert.equal((await state(e)).moved, true);
   assert.equal(e.sent.filter((s) => s.msg.type === "fill").length, 0);
 });
 

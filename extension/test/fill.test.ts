@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
-import { applyFill, fill } from "../src/content/fill.ts";
+import { applyFill, fill, focusedField } from "../src/content/fill.ts";
 
 const page = (html: string) => parseHTML(`<!doctype html><html><body>${html}</body></html>`).document as unknown as Document;
 const watch = (doc: Document, el: HTMLInputElement) => {
@@ -102,4 +102,15 @@ test("applyFill: same origin fills; a field the user typed in is refused as bloc
   el.value = "99";
   assert.deepEqual(applyFill(el, "111111", "https://bank.example", "https://bank.example", "482913"), { filled: false, reason: "blocked" });
   assert.equal(el.value, "99");
+});
+
+test("focusedField: the last focused input is the fallback target, under the same filters as detection", () => {
+  const doc = page(`<input id="a" name="security_code"><input id="b" type="password"><input id="c" readonly><input id="d" autocomplete="email"><input id="e" hidden>`);
+  const pick = (id: string) => focusedField(doc, doc.getElementById(id) as HTMLInputElement) !== null;
+  assert.equal(pick("a"), true);
+  for (const id of ["b", "c", "d", "e"]) assert.equal(pick(id), false, id);
+  assert.equal(focusedField(doc, null) === null, true);
+  const gone = doc.getElementById("a") as HTMLInputElement;
+  gone.remove();
+  assert.equal(focusedField(doc, gone) === null, true);
 });

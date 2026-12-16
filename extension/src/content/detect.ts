@@ -56,14 +56,15 @@ const looksLikeCode = (el: HTMLInputElement) => {
   return (ml >= 6 && ml <= 8) || mode === "numeric" || mode === "decimal" || typeOf(el) === "tel" || typeOf(el) === "number";
 };
 
+// An input that may hold a code at all: the filter findOtpField starts from, also used for the focused-input fallback.
+export const eligible = (el: HTMLInputElement) =>
+  TEXTLIKE.has(typeOf(el)) &&
+  !el.hasAttribute("readonly") &&
+  !autocompleteOf(el).some((t) => OTHER_AUTOCOMPLETE.test(t)) &&
+  !invisible(el);
+
 export function findOtpField(doc: Document): OtpField | null {
-  const all = [...doc.querySelectorAll("input")].filter(
-    (el) =>
-      TEXTLIKE.has(typeOf(el)) &&
-      !el.hasAttribute("readonly") &&
-      !autocompleteOf(el).some((t) => OTHER_AUTOCOMPLETE.test(t)) &&
-      !invisible(el),
-  );
+  const all = [...doc.querySelectorAll("input")].filter(eligible);
 
   // Split OTP: a run of exactly 6 or 8 neighbouring maxlength=1 inputs (neighbouring = consecutive among the visible
   // text inputs). ponytail: a run of 12 (two groups) or 4 boxes is not recognised; add if a real site needs it.

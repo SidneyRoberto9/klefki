@@ -4,8 +4,8 @@
 import type { FillReply, Message, RequestReply, ToContent } from "../messages.ts";
 import uiCss from "../ui.css";
 import { createChip } from "./chip.ts";
-import { findOtpField, type OtpField } from "./detect.ts";
-import { applyFill } from "./fill.ts";
+import { eligible, findOtpField, type OtpField } from "./detect.ts";
+import { applyFill, focusedField } from "./fill.ts";
 
 const send = (m: Message): Promise<any> => {
   try {
@@ -20,6 +20,7 @@ let field: OtpField | null = null;
 let reported: boolean | null = null; // last `found` the background was told
 let requested = false; // a request was sent for this field's appearance (reset when the field goes away)
 let lastRequestAt = -Infinity;
+let focused: HTMLInputElement | null = null; // last eligible input the user focused: the target when no field was detected
 let lastFill: string | null = null; // what we last typed: only that, or an empty field, may be replaced
 
 // A page must not be able to churn the phone: at most one request per 10 s per page, even if the field is removed and
@@ -83,7 +84,7 @@ const scan = () => {
 
 const onFill = (code: string, origin: string): boolean => {
   // Pure re-detect if the page re-rendered: a fill must not emit field/request/cancel messages.
-  const target = field && els(field).every((e) => e.isConnected) ? field : findOtpField(document);
+  const target = (field && els(field).every((e) => e.isConnected) ? field : findOtpField(document)) ?? focusedField(document, focused);
   if (!target) return false;
   const r = applyFill(target, code, origin, location.origin, lastFill);
   if (r.filled) {
@@ -98,6 +99,11 @@ chrome.runtime.onMessage.addListener((msg: ToContent, sender: { id?: string }, r
   if (sender.id !== chrome.runtime.id) return;
   if (msg?.type === "fill") reply({ filled: onFill(String(msg.code), String(msg.origin)) });
   else if (msg?.type === "cancelled") hideChip(); // `requested` stays true: a cancel must not trigger a new request
+});
+
+document.addEventListener("focusin", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.tagName === "INPUT" && eligible(t)) focused = t;
 });
 
 document.addEventListener("visibilitychange", () => visible() && scan());

@@ -147,7 +147,7 @@ const views = (s: Snapshot): Kid[] => {
     case "notfilled":
       return [
         el("p", "title", "Código não preenchido"),
-        el("p", "sub", `A aba saiu de ${site} antes do código chegar.`),
+        el("p", "sub", s.moved ? `A aba saiu de ${site} antes do código chegar.` : `Nenhum campo livre para preencher em ${site}.`),
         button("Pedir de novo", "secondary", askAgain),
       ];
     case "nofield":

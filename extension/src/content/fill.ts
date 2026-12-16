@@ -1,5 +1,5 @@
 // Writes the code into the field the way a user typing would, so React/Vue see it. Never submits anything.
-import type { OtpField } from "./detect.ts";
+import { eligible, type OtpField } from "./detect.ts";
 
 const CODE = /^[0-9A-Za-z]{4,12}$/;
 
@@ -39,6 +39,13 @@ export function fill(target: OtpField, code: string, previous: string | null = n
   type(target, code);
   return target.value === code;
 }
+
+/**
+ * Where "Pedir código mesmo assim" types when no field was detected: the focused input, or the last one that had focus
+ * (clicking the toolbar may blur it), if it passes the same filters as detection.
+ */
+export const focusedField = (doc: Document, last: HTMLInputElement | null): HTMLInputElement | null =>
+  [doc.activeElement, last].find((el): el is HTMLInputElement => el?.tagName === "INPUT" && el.isConnected && eligible(el as HTMLInputElement)) ?? null;
 
 export type FillResult = { filled: true } | { filled: false; reason: "origin" | "blocked" };
 

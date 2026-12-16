@@ -21,6 +21,7 @@ export type Snapshot = {
   pairExpiresAt: number | null; // `pairing`: epoch ms when the QR is replaced
   relay: string; // relay used for the NEXT pairing
   tabId: number | null; // tab that owns the open request
+  moved: boolean; // `notfilled`: the tab left the request origin (otherwise there was no free field to fill)
 };
 
 // Anyone -> background. From a content script only `field`, `request` and `request:cancel` are accepted, and tab and

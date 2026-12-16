@@ -48,6 +48,7 @@ type Req = {
   origin: string;
   ts: number;
   state: PopupState;
+  moved?: boolean; // the tab left the origin before the code arrived
   ctl: AbortController;
   timer?: unknown; // 60 s deadline
   reset?: unknown; // back to idle
@@ -215,7 +216,10 @@ export const createBackground = (deps: Deps) => {
   const deliver = async (r: Req, code: string) => {
     const origin = await originOf(r.tabId);
     if (cur !== r) return;
-    if (origin !== r.origin) return settle(r, "notfilled");
+    if (origin !== r.origin) {
+      r.moved = true;
+      return settle(r, "notfilled");
+    }
     let filled = false;
     try {
       const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin }, { frameId: 0 })) as FillReply | undefined;
@@ -318,6 +322,7 @@ export const createBackground = (deps: Deps) => {
       pairExpiresAt: null,
       relay: await relayUrl(),
       tabId: null,
+      moved: false,
     };
     if (!session) {
       if (!pairing) return s;
@@ -332,6 +337,7 @@ export const createBackground = (deps: Deps) => {
         site: host(cur.origin),
         deadline: cur.state === "waiting" ? cur.ts + REQ_TTL : null,
         tabId: cur.tabId,
+        moved: cur.moved === true,
       };
     }
     if (tabId !== undefined && fields.get(tabId) === false) {
