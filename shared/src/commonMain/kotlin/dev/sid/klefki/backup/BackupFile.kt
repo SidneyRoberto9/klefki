@@ -1,6 +1,7 @@
 package dev.sid.klefki.backup
 
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.syncable
 import dev.sid.klefki.vault.VaultCodec
 import dev.whyoleg.cryptography.BinarySize.Companion.bits
 import dev.whyoleg.cryptography.CryptographyProvider
@@ -53,11 +54,11 @@ object BackupFile {
 
     private val provider get() = CryptographyProvider.Default
 
-    /** O backup não leva computadores pareados nem escolhas por site: depois de restaurar, é preciso parear de novo. */
+    /** O backup não leva computadores pareados, escolhas por site nem a nuvem: depois de restaurar, é preciso parear de novo. */
     suspend fun write(vault: Vault, password: String): ByteArray {
         val salt = CryptographyRandom.nextBytes(SALT_BYTES)
         val iv = CryptographyRandom.nextBytes(IV_BYTES)
-        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault.copy(computers = emptyList(), siteChoices = emptyMap())))
+        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault.syncable()))
         val envelope = Envelope(
             format = FORMAT,
             v = VERSION,

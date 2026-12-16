@@ -19,12 +19,14 @@ data class Account(
     val createdAt: Long,
     /** Origens exatas (esquema, host e porta, como `RequestMsg.o`) para as quais um código desta conta já foi enviado. */
     val sites: List<String> = emptyList(),
+    /** Última alteração, em segundos (relógio do app); 0 = cofre anterior aos carimbos. Decide a fusão com a nuvem. */
+    val updatedAt: Long = 0,
 )
 
 fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)
 
 @Serializable
-data class Group(val id: String, val name: String, val expanded: Boolean = true)
+data class Group(val id: String, val name: String, val expanded: Boolean = true, val updatedAt: Long = 0)
 
 @Serializable
 data class VaultSettings(
@@ -63,4 +65,27 @@ data class Vault(
     val computers: List<Computer> = emptyList(),
     /** `"<canal do computador> <origem exata do pedido>"` (origem = esquema, host e porta, ex. `https://github.com`) -> id da conta escolhida da última vez. */
     val siteChoices: Map<String, String> = emptyMap(),
+    /** Contas e grupos apagados: id -> segundos em que foram apagados. Some da fusão só o que não foi editado depois. */
+    val deleted: Map<String, Long> = emptyMap(),
+    /** Quando a ordem das contas mudou pela última vez (segundos). */
+    val orderUpdatedAt: Long = 0,
+    /** Quando [settings] mudou pela última vez (segundos). */
+    val settingsUpdatedAt: Long = 0,
+    /** Só deste aparelho: nunca vai para a nuvem nem para o backup. */
+    val cloud: CloudConfig? = null,
 )
+
+/** A sincronização com a nuvem deste aparelho. [rootB64] é a raiz secreta; tempos em segundos. */
+@Serializable
+data class CloudConfig(
+    val rootB64: String,
+    val server: String,
+    val enabled: Boolean = true,
+    val lastVersion: Int = 0,
+    val lastOkAt: Long? = null,
+    val dirtySince: Long? = null,
+    val lastError: String? = null,
+)
+
+/** O que vai para a nuvem e para o backup: tudo menos o que é só deste aparelho (computadores, escolhas por site, nuvem). */
+fun Vault.syncable(): Vault = copy(computers = emptyList(), siteChoices = emptyMap(), cloud = null)

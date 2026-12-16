@@ -32,12 +32,13 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// Os carimbos das contas são os que o restore do repositório dá (relógio do teste, em segundos).
 // 10 s depois da virada de um período de 30 s: o código não está perto de expirar.
 private const val BASE = 1_700_000_020_000L
 private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
 private fun account(id: String, issuer: String, label: String) =
-    Account(id, issuer, label, null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 0)
+    Account(id, issuer, label, null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 0, updatedAt = BASE / 1_000)
 
 private val GITHUB = account("a1", "GitHub", "sid")
 private val GOOGLE_1 = account("g1", "Google", "sid@gmail.com")

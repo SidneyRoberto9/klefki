@@ -179,6 +179,14 @@ class BackupStateTest {
         digits = 6, periodSeconds = 30, groupId = group, createdAt = 10L,
     )
 
+    // O restore carimba tudo com o relógio do Setup (52_367 s).
+    private fun stampedByRestore(v: Vault) = v.copy(
+        accounts = v.accounts.map { it.copy(updatedAt = 52_367L) },
+        groups = v.groups.map { it.copy(updatedAt = 52_367L) },
+        orderUpdatedAt = 52_367L,
+        settingsUpdatedAt = 52_367L,
+    )
+
     private fun parsedOf(i: Int) = ParsedAccount("Serviço $i", "conta$i", TotpParams(Base32.decode(Base32.encode("segredo-$i".encodeToByteArray()))))
 
     private suspend fun backupOf(vault: Vault, name: String = "klefki-1970-01-01.totp") =
@@ -315,7 +323,7 @@ class BackupStateTest {
         import.openBackup(PASSWORD)
 
         assertEquals(ImportUi.Done(ImportKind.Klefki, "klefki-1970-01-01.totp", imported = 2, ignored = 0), import.ui.value)
-        assertEquals(vault, s.app.repo.vault.value)
+        assertEquals(stampedByRestore(vault), s.app.repo.vault.value)
         assertFalse(s.platform.screenSecurity.blocked)
     }
 
@@ -338,7 +346,7 @@ class BackupStateTest {
 
         import.confirmReplace()
 
-        assertEquals(vault, s.app.repo.vault.value)
+        assertEquals(stampedByRestore(vault), s.app.repo.vault.value)
         assertEquals(listOf(Route.Codes), s.app.stack.value)
     }
 

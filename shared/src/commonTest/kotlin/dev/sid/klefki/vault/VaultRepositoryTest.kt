@@ -1,6 +1,7 @@
 package dev.sid.klefki.vault
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
@@ -96,6 +97,89 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun everyMutationStampsWhatItChanged() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        val (a, b) = r.addAll("a", "b")
+        assertEquals(1_000L, a.updatedAt)
+
+        now = 2_000L
+        r.update(a.copy(nickname = "x"))
+        assertEquals(2_000L, r.vault.value.accounts.first { it.id == a.id }.updatedAt)
+        assertEquals(1_000L, r.vault.value.accounts.first { it.id == b.id }.updatedAt)
+
+        now = 3_000L
+        r.addSite(b.id, "https://github.com")
+        assertEquals(3_000L, r.vault.value.accounts.first { it.id == b.id }.updatedAt)
+        now = 3_500L
+        r.removeSite(b.id, "https://github.com")
+        assertEquals(3_500L, r.vault.value.accounts.first { it.id == b.id }.updatedAt)
+
+        now = 4_000L
+        r.move(b.id, 0)
+        assertEquals(4_000L, r.vault.value.orderUpdatedAt)
+
+        now = 5_000L
+        r.updateSettings { it.copy(lockAfterSeconds = 99) }
+        assertEquals(5_000L, r.vault.value.settingsUpdatedAt)
+
+        now = 6_000L
+        r.upsertGroup(Group("g", "G"), listOf(a.id))
+        assertEquals(6_000L, r.vault.value.groups.single().updatedAt)
+        assertEquals(6_000L, r.vault.value.accounts.first { it.id == a.id }.updatedAt)
+        now = 6_500L
+        r.setGroupExpanded("g", false)
+        assertEquals(6_500L, r.vault.value.groups.single().updatedAt)
+
+        now = 7_000L
+        r.deleteGroup("g")
+        assertEquals(mapOf("g" to 7_000L), r.vault.value.deleted)
+        assertEquals(7_000L, r.vault.value.accounts.first { it.id == a.id }.updatedAt)
+
+        now = 8_000L
+        r.delete(b.id)
+        assertEquals(8_000L, r.vault.value.deleted[b.id])
+
+        now = 9_000L
+        val before = r.vault.value
+        r.update(r.vault.value.accounts.single())
+        r.setGroupExpanded("missing", true)
+        r.updateSettings { it }
+        assertEquals(before, r.vault.value)
+    }
+
+    @Test
+    fun undeleteClearsTheTombstoneAndStampsTheAccount() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        val (a) = r.addAll("a")
+        now = 2_000L
+        r.delete(a.id)
+        now = 3_000L
+        r.undelete(a, 0)
+        assertEquals(emptyMap(), r.vault.value.deleted)
+        assertEquals(3_000L, r.vault.value.accounts.single().updatedAt)
+    }
+
+    @Test
+    fun applyMergedAndSetCloudDoNotRestamp() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        r.addAll("a")
+        now = 2_000L
+        val cloud = CloudConfig("root", "https://s")
+        r.setCloud { cloud }
+        assertEquals(cloud, r.vault.value.cloud)
+        assertEquals(1_000L, r.vault.value.accounts.single().updatedAt)
+        r.applyMerged { it.copy(orderUpdatedAt = 5) }
+        assertEquals(5L, r.vault.value.orderUpdatedAt)
+        assertEquals(1_000L, r.vault.value.accounts.single().updatedAt)
+    }
+
+    @Test
     fun moveReorders() = runTest {
         val r = repo(FakeSecureStore())
         r.load()
@@ -167,7 +251,7 @@ class VaultRepositoryTest {
         val r = repo(store)
         r.load()
         r.update(broken.copy(issuer = "DO", nickname = "Pessoal"))
-        assertEquals(broken.copy(issuer = "DO", nickname = "Pessoal"), r.vault.value.accounts.single())
+        assertEquals(broken.copy(issuer = "DO", nickname = "Pessoal", updatedAt = 1_000L), r.vault.value.accounts.single())
         assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "2!?")) }
         assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "")) }
         assertEquals("DO", r.vault.value.accounts.single().issuer)
@@ -272,10 +356,16 @@ class VaultRepositoryTest {
         )
         r.restore(restored)
         assertEquals(1, store.writes)
-        assertEquals(restored, r.vault.value)
+        val stamped = restored.copy(
+            accounts = restored.accounts.map { it.copy(updatedAt = 1_000L) },
+            groups = restored.groups.map { it.copy(updatedAt = 1_000L) },
+            orderUpdatedAt = 1_000L,
+            settingsUpdatedAt = 1_000L,
+        )
+        assertEquals(stamped, r.vault.value)
         val reloaded = repo(store)
         assertEquals(LoadResult.Ok, reloaded.load())
-        assertEquals(restored, reloaded.vault.value)
+        assertEquals(stamped, reloaded.vault.value)
         r.updateSettings { VaultSettings() }
     }
 
@@ -309,10 +399,10 @@ class VaultRepositoryTest {
                 ),
             ),
         )
-        assertEquals(listOf(good), r.vault.value.accounts)
+        assertEquals(listOf(good.copy(updatedAt = 1_000L)), r.vault.value.accounts)
         val reloaded = repo(store)
         reloaded.load()
-        assertEquals(listOf(good), reloaded.vault.value.accounts)
+        assertEquals(listOf(good.copy(updatedAt = 1_000L)), reloaded.vault.value.accounts)
     }
 
     @Test
@@ -323,10 +413,11 @@ class VaultRepositoryTest {
         val (a) = r.addAll("a")
         r.upsertGroup(Group("g", "G"), listOf(a.id))
         r.restore(Vault())
-        assertEquals(Vault(), r.vault.value)
+        val stamped = Vault(orderUpdatedAt = 1_000L, settingsUpdatedAt = 1_000L)
+        assertEquals(stamped, r.vault.value)
         val reloaded = repo(store)
         reloaded.load()
-        assertEquals(Vault(), reloaded.vault.value)
+        assertEquals(stamped, reloaded.vault.value)
     }
 
     @Test
@@ -420,11 +511,16 @@ class VaultRepositoryTest {
         store.release.complete(Unit)
         job.join()
 
-        assertEquals(restored, r.vault.value)
+        val stamped = restored.copy(
+            accounts = restored.accounts.map { it.copy(updatedAt = 1_000L) },
+            orderUpdatedAt = 1_000L,
+            settingsUpdatedAt = 1_000L,
+        )
+        assertEquals(stamped, r.vault.value)
         assertTrue(r.writable)
         val reloaded = repo(store)
         assertEquals(LoadResult.Ok, reloaded.load())
-        assertEquals(restored, reloaded.vault.value)
+        assertEquals(stamped, reloaded.vault.value)
     }
 
     @Test

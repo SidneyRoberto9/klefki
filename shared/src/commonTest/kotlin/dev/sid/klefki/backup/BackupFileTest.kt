@@ -1,5 +1,6 @@
 package dev.sid.klefki.backup
 
+import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
@@ -32,6 +33,13 @@ class BackupFileTest {
         assertEquals(emptyList(), back.computers)
         assertEquals(emptyMap(), back.siteChoices)
         assertEquals(vault.groups, back.groups)
+    }
+
+    @Test
+    fun theBackupFileNeverCarriesTheCloudRoot() = runTest {
+        val synced = vault.copy(cloud = CloudConfig("root-secret", "https://s"))
+        val bytes = BackupFile.write(synced, "p")
+        assertEquals(null, BackupFile.read(bytes, "p").getOrThrow().cloud)
     }
 
     @Test

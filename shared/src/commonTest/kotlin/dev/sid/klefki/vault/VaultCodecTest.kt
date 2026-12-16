@@ -39,4 +39,15 @@ class VaultCodecTest {
         val vault = VaultCodec.decode(plan1Vault.encodeToByteArray()).getOrThrow()
         assertEquals(emptyList(), vault.accounts.single().sites)
     }
+
+    @Test
+    fun aVaultWithoutChangeStampsDecodesWithTheDefaults() {
+        val vault = VaultCodec.decode(plan1Vault.encodeToByteArray()).getOrThrow()
+        assertEquals(0L, vault.accounts.single().updatedAt)
+        assertEquals(0L, vault.groups.single().updatedAt)
+        assertEquals(emptyMap(), vault.deleted)
+        assertEquals(0L, vault.orderUpdatedAt)
+        assertEquals(0L, vault.settingsUpdatedAt)
+        assertEquals(null, vault.cloud)
+    }
 }

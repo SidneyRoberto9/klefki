@@ -1,6 +1,7 @@
 package dev.sid.klefki.vault
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
@@ -87,7 +88,16 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      */
     suspend fun restore(v: Vault) = mutex.withLock {
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
-        val clean = v.copy(accounts = v.accounts.filter { runCatching { it.params() }.isSuccess })
+        val now = clock()
+        val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }.map { it.copy(updatedAt = now) }
+        val groups = v.groups.map { it.copy(updatedAt = now) }
+        val clean = v.copy(
+            accounts = accounts,
+            groups = groups,
+            deleted = v.deleted - accounts.map { it.id }.toSet() - groups.map { it.id }.toSet(),
+            orderUpdatedAt = now,
+            settingsUpdatedAt = now,
+        )
         commit(clean)
         writable = true
     }
@@ -115,16 +125,19 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /** The secret is validated only when it changes, so an account whose stored secret is unusable can still be renamed. */
     suspend fun update(a: Account) = mutate { v ->
         val current = v.accounts.firstOrNull { it.id == a.id }
+        if (current == a) return@mutate v to Unit
         if (current == null || a.secretBase32 != current.secretBase32) {
             require(runCatching { Base32.decode(a.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
                 "Não foi possível usar esse segredo."
             }
         }
-        v.copy(accounts = v.accounts.map { if (it.id == a.id) a else it }) to Unit
+        val stamped = a.copy(updatedAt = clock())
+        v.copy(accounts = v.accounts.map { if (it.id == a.id) stamped else it }) to Unit
     }
 
     suspend fun delete(id: String) = mutate { v ->
-        v.copy(accounts = v.accounts.filterNot { it.id == id }) to Unit
+        if (v.accounts.none { it.id == id }) return@mutate v to Unit
+        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = v.deleted + (id to clock())) to Unit
     }
 
     /**
@@ -133,43 +146,57 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      */
     suspend fun undelete(a: Account, index: Int) = mutate { v ->
         if (v.accounts.any { it.id == a.id }) return@mutate v to Unit
-        val back = if (a.groupId != null && v.groups.none { it.id == a.groupId }) a.copy(groupId = null) else a
-        v.copy(accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), back) }) to Unit
+        val group = if (a.groupId != null && v.groups.none { it.id == a.groupId }) null else a.groupId
+        val back = a.copy(groupId = group, updatedAt = clock())
+        v.copy(
+            accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), back) },
+            deleted = v.deleted - a.id,
+        ) to Unit
     }
 
     suspend fun move(id: String, toIndex: Int) = mutate { v ->
         val item = v.accounts.firstOrNull { it.id == id } ?: return@mutate v to Unit
         val rest = v.accounts - item
-        v.copy(accounts = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), item) }) to Unit
+        val moved = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), item) }
+        if (moved == v.accounts) v to Unit else v.copy(accounts = moved, orderUpdatedAt = clock()) to Unit
     }
 
     /** [accountIds] is the group's full membership; accounts no longer listed are ungrouped. */
     suspend fun upsertGroup(g: Group, accountIds: List<String>) = mutate { v ->
-        val groups = if (v.groups.any { it.id == g.id }) v.groups.map { if (it.id == g.id) g else it } else v.groups + g
+        val now = clock()
+        val current = v.groups.firstOrNull { it.id == g.id }
+        val stamped = if (current != null && current.copy(updatedAt = 0) == g.copy(updatedAt = 0)) current else g.copy(updatedAt = now)
+        val groups = if (current != null) v.groups.map { if (it.id == g.id) stamped else it } else v.groups + stamped
         val accounts = v.accounts.map {
             when {
-                it.id in accountIds -> it.copy(groupId = g.id)
-                it.groupId == g.id -> it.copy(groupId = null)
+                it.id in accountIds && it.groupId != g.id -> it.copy(groupId = g.id, updatedAt = now)
+                it.id !in accountIds && it.groupId == g.id -> it.copy(groupId = null, updatedAt = now)
                 else -> it
             }
         }
-        v.copy(groups = groups, accounts = accounts) to Unit
+        v.copy(groups = groups, accounts = accounts, deleted = v.deleted - g.id) to Unit
     }
 
     suspend fun deleteGroup(id: String) = mutate { v ->
+        val now = clock()
         v.copy(
             groups = v.groups.filterNot { it.id == id },
-            accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null) else it },
+            accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null, updatedAt = now) else it },
+            deleted = if (v.groups.any { it.id == id }) v.deleted + (id to now) else v.deleted,
         ) to Unit
     }
 
     suspend fun setGroupExpanded(id: String, expanded: Boolean) = mutate { v ->
-        v.copy(groups = v.groups.map { if (it.id == id) it.copy(expanded = expanded) else it }) to Unit
+        val now = clock()
+        v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded, updatedAt = now) else it }) to Unit
     }
 
     /** [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields. */
     suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) =
-        mutate { v -> v.copy(settings = transform(v.settings)) to Unit }
+        mutate { v ->
+            val next = transform(v.settings)
+            if (next == v.settings) v to Unit else v.copy(settings = next, settingsUpdatedAt = clock()) to Unit
+        }
 
     /** Pareia (ou re-pareia, pelo canal) um computador. */
     suspend fun addComputer(c: Computer) = mutate { v ->
@@ -195,12 +222,20 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     /** Liga [origin] à conta [accountId] (sem repetir); conta que não existe mais é ignorada. */
     suspend fun addSite(accountId: String, origin: String) = mutate { v ->
-        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin !in it.sites) it.copy(sites = it.sites + origin) else it }) to Unit
+        val now = clock()
+        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin !in it.sites) it.copy(sites = it.sites + origin, updatedAt = now) else it }) to Unit
     }
 
     suspend fun removeSite(accountId: String, origin: String) = mutate { v ->
-        v.copy(accounts = v.accounts.map { if (it.id == accountId) it.copy(sites = it.sites - origin) else it }) to Unit
+        val now = clock()
+        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin in it.sites) it.copy(sites = it.sites - origin, updatedAt = now) else it }) to Unit
     }
+
+    /** For the sync engine: writes [transform]'s result as is, with no new stamps, under the repository lock. */
+    suspend fun applyMerged(transform: (Vault) -> Vault) = mutate { v -> transform(v) to Unit }
+
+    /** Changes only the cloud settings of this device; no stamp moves, so it never counts as an edit to sync. */
+    suspend fun setCloud(transform: (CloudConfig?) -> CloudConfig?) = mutate { v -> v.copy(cloud = transform(v.cloud)) to Unit }
 
     suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->
         var accounts = v.accounts
@@ -216,7 +251,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             runCatching { Base32.decode(secretBase32) }.getOrNull()?.contentEquals(p.params.secret) == true
 
     @OptIn(ExperimentalUuidApi::class)
-    private fun newAccount(p: ParsedAccount) = Account(
+    private fun newAccount(p: ParsedAccount, now: Long = clock()) = Account(
         id = Uuid.random().toString(),
         issuer = p.issuer,
         label = p.label,
@@ -225,6 +260,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         algorithm = p.params.algorithm,
         digits = p.params.digits,
         periodSeconds = p.params.periodSeconds,
-        createdAt = clock(),
+        createdAt = now,
+        updatedAt = now,
     )
 }

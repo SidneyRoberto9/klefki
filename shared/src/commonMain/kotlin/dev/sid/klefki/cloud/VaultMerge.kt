@@ -1,0 +1,74 @@
+package dev.sid.klefki.cloud
+
+import dev.sid.klefki.model.Vault
+
+object VaultMerge {
+    private const val TOMBSTONE_SECONDS = 90L * 24 * 3600
+
+    /**
+     * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate: [local]), e uma conta ou
+     * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site e nuvem ficam os de [local].
+     * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio.
+     */
+    fun merge(local: Vault, remote: Vault): Vault {
+        val deleted = (local.deleted.keys + remote.deleted.keys).associateWith {
+            maxOf(local.deleted[it] ?: 0L, remote.deleted[it] ?: 0L)
+        }
+        val groups = newest(local.groups, remote.groups, { it.id }, { it.updatedAt }).filter { !gone(deleted, it.id, it.updatedAt) }
+        val groupIds = groups.map { it.id }.toSet()
+        val accounts = newest(local.accounts, remote.accounts, { it.id }, { it.updatedAt })
+            .filter { !gone(deleted, it.id, it.updatedAt) }
+            .map { if (it.groupId != null && it.groupId !in groupIds) it.copy(groupId = null) else it }
+        val byId = accounts.associateBy { it.id }
+        val (first, second) = if (remote.orderUpdatedAt > local.orderUpdatedAt) remote to local else local to remote
+        val order = (first.accounts.map { it.id } + second.accounts.map { it.id }).distinct()
+        val newerSettings = if (remote.settingsUpdatedAt > local.settingsUpdatedAt) remote else local
+        val now = maxOf(local.latestStamp(), remote.latestStamp())
+        return local.copy(
+            version = maxOf(local.version, remote.version),
+            accounts = order.mapNotNull { byId[it] },
+            groups = groups,
+            settings = newerSettings.settings,
+            deleted = deleted.filterValues { now - it <= TOMBSTONE_SECONDS },
+            orderUpdatedAt = maxOf(local.orderUpdatedAt, remote.orderUpdatedAt),
+            settingsUpdatedAt = maxOf(local.settingsUpdatedAt, remote.settingsUpdatedAt),
+        )
+    }
+
+    /**
+     * Volta a [old] sem apagar o que nasceu depois: cada conta e grupo de [old] entra com `updatedAt = now`, no lugar do
+     * atual de mesmo id e sem a marca de `deleted`; o que só existe em [current] fica.
+     */
+    fun restoreVersion(current: Vault, old: Vault, now: Long): Vault {
+        val groups = old.groups.map { it.copy(updatedAt = now) }
+        val groupsById = groups.associateBy { it.id }
+        val groupIds = groupsById.keys + current.groups.map { it.id }
+        val restored = old.accounts.map { it.copy(updatedAt = now, groupId = it.groupId?.takeIf { g -> g in groupIds }) }
+        val restoredById = restored.associateBy { it.id }
+        val kept = current.accounts.map { restoredById[it.id] ?: it }
+        val keptIds = kept.map { it.id }.toSet()
+        val currentGroupIds = current.groups.map { it.id }.toSet()
+        return current.copy(
+            accounts = kept + restored.filter { it.id !in keptIds },
+            groups = current.groups.map { groupsById[it.id] ?: it } + groups.filter { it.id !in currentGroupIds },
+            deleted = current.deleted - restoredById.keys - groupsById.keys,
+            orderUpdatedAt = now,
+        )
+    }
+
+    private fun gone(deleted: Map<String, Long>, id: String, updatedAt: Long) = (deleted[id] ?: Long.MIN_VALUE) >= updatedAt
+
+    private fun <T> newest(local: List<T>, remote: List<T>, id: (T) -> String, at: (T) -> Long): List<T> {
+        val remoteById = remote.associateBy(id)
+        val localIds = local.map(id).toSet()
+        return local.map { l -> remoteById[id(l)]?.takeIf { at(it) > at(l) } ?: l } + remote.filter { id(it) !in localIds }
+    }
+
+    private fun Vault.latestStamp() = maxOf(
+        orderUpdatedAt,
+        settingsUpdatedAt,
+        accounts.maxOfOrNull { it.updatedAt } ?: 0L,
+        groups.maxOfOrNull { it.updatedAt } ?: 0L,
+        deleted.values.maxOrNull() ?: 0L,
+    )
+}
