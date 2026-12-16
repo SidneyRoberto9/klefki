@@ -1,6 +1,7 @@
 package dev.sid.klefki.vault
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
@@ -71,6 +72,25 @@ class VaultRepositoryTest {
         assertEquals(AddResult.Duplicate(first), second)
         assertEquals(writes, store.writes)
         assertIs<AddResult.Added>(r.add(parsed("GitHub", "outro")))
+    }
+
+    @Test
+    fun computersAndSiteChoicesPersistAndOldVaultsStillLoad() = runTest {
+        val store = FakeSecureStore("""{"version":1,"accounts":[],"groups":[]}""".encodeToByteArray())
+        val r = repo(store)
+        assertEquals(LoadResult.Ok, r.load())
+        assertTrue(r.vault.value.computers.isEmpty())
+        val c = Computer("ch", "Chrome", "http://r", "k", 5L)
+        r.addComputer(c)
+        r.addComputer(c.copy(name = "Chrome 2"))
+        r.touchComputer("ch", 9L)
+        r.setSiteChoice("google.com", "a1")
+        val reloaded = repo(store)
+        reloaded.load()
+        assertEquals(listOf(c.copy(name = "Chrome 2", lastRequestAt = 9L)), reloaded.vault.value.computers)
+        assertEquals(mapOf("google.com" to "a1"), reloaded.vault.value.siteChoices)
+        reloaded.removeComputer("ch")
+        assertTrue(reloaded.vault.value.computers.isEmpty())
     }
 
     @Test

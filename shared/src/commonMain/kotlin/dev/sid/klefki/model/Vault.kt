@@ -37,10 +37,28 @@ data class VaultSettings(
     val lastBackupAccounts: Int? = null,
 )
 
+/**
+ * Um navegador pareado. [sessionKeyB64] é a chave de sessão AES-256 em base64url sem padding.
+ * [pairedAt] e [lastRequestAt] são em milissegundos desde a época (como o `ts` do protocolo); [lastRequestAt] é o `ts`
+ * do último pedido recebido deste computador, null se nenhum chegou.
+ */
+@Serializable
+data class Computer(
+    val channel: String,
+    val name: String,
+    val relay: String,
+    val sessionKeyB64: String,
+    val pairedAt: Long,
+    val lastRequestAt: Long? = null,
+)
+
 @Serializable
 data class Vault(
     val version: Int = 1,
     val accounts: List<Account> = emptyList(),
     val groups: List<Group> = emptyList(),
     val settings: VaultSettings = VaultSettings(),
+    val computers: List<Computer> = emptyList(),
+    /** Domínio registrável do site -> id da conta escolhida da última vez. */
+    val siteChoices: Map<String, String> = emptyMap(),
 )

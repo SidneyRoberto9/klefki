@@ -1,6 +1,7 @@
 package dev.sid.klefki.vault
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
@@ -169,6 +170,24 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /** [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields. */
     suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) =
         mutate { v -> v.copy(settings = transform(v.settings)) to Unit }
+
+    /** Pareia (ou re-pareia, pelo canal) um computador. */
+    suspend fun addComputer(c: Computer) = mutate { v ->
+        v.copy(computers = v.computers.filterNot { it.channel == c.channel } + c) to Unit
+    }
+
+    suspend fun removeComputer(channel: String) = mutate { v ->
+        v.copy(computers = v.computers.filterNot { it.channel == channel }) to Unit
+    }
+
+    /** [lastRequestAt]: `ts` (milissegundos) do último pedido recebido do computador. */
+    suspend fun touchComputer(channel: String, lastRequestAt: Long) = mutate { v ->
+        v.copy(computers = v.computers.map { if (it.channel == channel) it.copy(lastRequestAt = lastRequestAt) else it }) to Unit
+    }
+
+    suspend fun setSiteChoice(site: String, accountId: String) = mutate { v ->
+        v.copy(siteChoices = v.siteChoices + (site to accountId)) to Unit
+    }
 
     suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->
         var accounts = v.accounts
