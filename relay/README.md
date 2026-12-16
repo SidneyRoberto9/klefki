@@ -3,7 +3,7 @@
 A small HTTP relay that holds end-to-end encrypted blobs. The channel routes
 (`/v1/c/...`) keep them for a short time so two Klefki devices can hand data to
 each other; they need nothing but Node.js. The vault routes (`/v1/vault/...`)
-keep the encrypted cloud copy of a vault, with version history, in Postgres
+keep the encrypted cloud copy of a vault, with its previous version, in Postgres
 (the only dependency is `pg`). The server only sees encrypted blobs: it never
 logs bodies, tokens or full ids.
 
@@ -65,14 +65,14 @@ string (UTF-8 bytes) and compares in constant time. Every request carries
 |---|---|---|---|
 | `PUT /v1/vault/{id}` + `If-Match: <n>` | write token | `{"blob":"<string>"}`; creation (`If-Match: 0`) also needs `"deleteToken":"<b64u>"` | `200 {"version":n+1}`; `409 {"version":current}` (stale, or `If-Match: 0` on an existing vault); `404` unknown vault with `If-Match` ≠ 0; `413` blob over 256 KiB; `429`; `507` |
 | `GET /v1/vault/{id}` | write token | — | `200 {"version","blob","createdAt"}` (ms), or `404` |
-| `GET /v1/vault/{id}/versions` | write token | — | `200 {"versions":[{"version","createdAt"}]}`, newest first |
+| `GET /v1/vault/{id}/versions` | write token | — | `200 {"versions":[{"version","createdAt"}]}`, newest first (at most two) |
 | `GET /v1/vault/{id}/versions/{n}` | write token | — | like `GET`, or `404` |
 | `DELETE /v1/vault/{id}` | delete token | — | `204` (vault and all versions), `401`, `404`. The write token never deletes. |
 
 Limits and retention:
 
-- 256 KiB per blob (`413`), 60 writes per hour per vault (`429`), 5 new vaults per IP per 24 h (`429`, kept in memory, so it resets on restart), `MAX_VAULTS` vaults (`507`), 64 MiB per vault summing its versions (`507`).
-- Retention runs on every write: every version of the last 24 h is kept; older ones only the last of each UTC day, for 90 days. The newest version is never deleted.
+- 256 KiB per blob (`413`), 60 writes per hour per vault and 5 new vaults per IP per 24 h (`429`; both kept in memory, so they reset on restart), `MAX_VAULTS` vaults (`507`).
+- Retention runs on every write: only the newest version and the one before it are kept.
 - The vault routes are not CORS-enabled: only the app calls them.
 
 Channel routes:

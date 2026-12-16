@@ -21,9 +21,8 @@ export function createRelay({
   now = Date.now,
   db,
   maxVaults,
-  maxVaultBytes,
 } = {}) {
-  const cloud = db && createCloud({ db, maxVaults, maxVaultBytes, now })
+  const cloud = db && createCloud({ db, maxVaults, now })
   const entries = new Map() // "channel/slot" -> { blob, exp }
   const waiters = new Map() // "channel/slot" -> Set<{ res, timer }>
   const hits = new Map() // ip -> { count, start }

@@ -169,44 +169,16 @@ test('MAX_VAULTS reached is 507', { skip }, async (t) => {
   assert.equal((await put(base, a, 1)).status, 200)
 })
 
-test('over 64 MiB per vault is 507', { skip }, async (t) => {
-  const { base } = await start(t, { maxVaultBytes: 1000 })
+test('retention keeps only the newest and the previous version', { skip }, async (t) => {
+  const { base } = await start(t)
   const v = newVault(t)
-  const blob = 'x'.repeat(400)
-  assert.equal((await put(base, v, 0, blob)).status, 200)
-  assert.equal((await put(base, v, 1, blob)).status, 200)
-  assert.equal((await put(base, v, 2, blob)).status, 507)
-  assert.equal((await (await get(base, v)).json()).version, 2)
-  assert.equal((await put(base, newVault(t), 0, 'x'.repeat(1001))).status, 507)
-})
-
-test('retention keeps 24 h, then the last of each day for 90 days, and always the newest', { skip }, async (t) => {
-  const { base, clock } = await start(t)
-  const v = newVault(t)
-  let version = 0
-  const write = async (iso) => {
-    clock.t = Date.parse(iso)
-    assert.equal((await put(base, v, version)).status, 200)
-    version++
-  }
-
-  await write('2026-01-01T08:00:00Z') // 1
-  await write('2026-01-01T20:00:00Z') // 2
-  await write('2026-01-02T09:00:00Z') // 3: 1 is >24 h old and not the last of its day
-  assert.deepEqual(await versionsOf(base, v), [3, 2])
-  await write('2026-01-02T10:00:00Z') // 4
-  assert.deepEqual(await versionsOf(base, v), [4, 3, 2])
-  await write('2026-01-04T10:00:00Z') // 5: 3 is not the last of 01-02; 2 and 4 are the last of their days
-  assert.deepEqual(await versionsOf(base, v), [5, 4, 2])
-  await write('2026-01-04T10:30:00Z') // 6
-  await write('2026-01-04T11:00:00Z') // 7
-  assert.deepEqual(await versionsOf(base, v), [7, 6, 5, 4, 2])
-  await write('2026-04-03T11:00:00Z') // 8: 89 days later; only the last of 01-04 survives from that day
-  assert.deepEqual(await versionsOf(base, v), [8, 7])
-  await write('2026-04-10T11:00:00Z') // 9: 7 is now older than 90 days
-  assert.deepEqual(await versionsOf(base, v), [9, 8])
-  await write('2027-01-01T00:00:00Z') // 10: everything else is old; the newest is always kept
-  assert.deepEqual(await versionsOf(base, v), [10])
+  assert.equal((await put(base, v, 0)).status, 200)
+  assert.deepEqual(await versionsOf(base, v), [1])
+  assert.equal((await put(base, v, 1)).status, 200)
+  assert.deepEqual(await versionsOf(base, v), [2, 1])
+  assert.equal((await put(base, v, 2)).status, 200)
+  assert.equal((await put(base, v, 3)).status, 200)
+  assert.deepEqual(await versionsOf(base, v), [4, 3])
 })
 
 test('without a database the vault routes answer 503 and the channel routes still work', async (t) => {

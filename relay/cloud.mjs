@@ -7,7 +7,6 @@ const MAX_BLOB = 256 * 1024
 const MAX_RAW = 2 * MAX_BLOB + 1024 // JSON escaping can inflate the blob; the blob itself is checked after parsing
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
-const KEEP_DAYS = 90
 const WRITES_PER_HOUR = 60
 const NEW_VAULTS_PER_IP = 5
 
@@ -31,25 +30,13 @@ export const migrate = (db) =>
       PRIMARY KEY (vault_id, version)
     )`)
 
-// Keep every version of the last 24 h; older, only the last of each UTC day for 90 days; never the newest.
-const prune = async (c, id, t, newest) => {
-  const { rows } = await c.query('SELECT version, created_at FROM versions WHERE vault_id = $1', [id])
-  const day = (r) => Math.floor(r.created_at.getTime() / DAY)
-  const lastOfDay = new Map()
-  for (const r of rows) lastOfDay.set(day(r), Math.max(lastOfDay.get(day(r)) ?? 0, r.version))
-  const drop = rows
-    .filter((r) => {
-      const age = t - r.created_at.getTime()
-      if (r.version === newest || age < DAY) return false
-      return age >= KEEP_DAYS * DAY || lastOfDay.get(day(r)) !== r.version
-    })
-    .map((r) => r.version)
-  if (drop.length) await c.query('DELETE FROM versions WHERE vault_id = $1 AND version = ANY($2)', [id, drop])
-}
+// Keep only the newest version and the one before it (versions are written as current + 1, so they are contiguous).
+const prune = (c, id, newest) => c.query('DELETE FROM versions WHERE vault_id = $1 AND version < $2', [id, newest - 1])
 
-export function createCloud({ db, maxVaults = 500, maxVaultBytes = 64 * 1024 * 1024, now = Date.now }) {
-  // ponytail: in memory, resets on restart; move to a table if restarts become a way around the quota.
+export function createCloud({ db, maxVaults = 500, now = Date.now }) {
+  // ponytail: in memory, resets on restart; move to a table if restarts become a way around the quotas.
   const created = new Map() // ip -> creation times (ms)
+  const writes = new Map() // vault id -> write times (ms), last hour
 
   const overIpQuota = (ip) => {
     const t = now()
@@ -129,20 +116,17 @@ export function createCloud({ db, maxVaults = 500, maxVaultBytes = 64 * 1024 * 1
       if (!same(hash(token), v.token_hash)) return await finish('ROLLBACK', 401)
       if (v.version !== expected) return await finish('ROLLBACK', 409, { version: v.version })
 
-      const recent = await c.query(
-        'SELECT count(*)::int AS n FROM versions WHERE vault_id = $1 AND created_at > $2',
-        [id, new Date(t - HOUR)],
-      )
-      if (recent.rows[0].n >= WRITES_PER_HOUR) return await finish('ROLLBACK', 429)
+      const recent = (writes.get(id) ?? []).filter((x) => t - x < HOUR)
+      writes.set(id, recent)
+      if (recent.length >= WRITES_PER_HOUR) return await finish('ROLLBACK', 429)
 
       const next = v.version + 1
       await c.query('INSERT INTO versions (vault_id, version, blob, created_at) VALUES ($1, $2, $3, $4)', [id, next, blob, at])
       await c.query('UPDATE vaults SET version = $2 WHERE id = $1', [id, next])
-      await prune(c, id, t, next)
-      const size = await c.query('SELECT coalesce(sum(octet_length(blob)), 0)::float8 AS n FROM versions WHERE vault_id = $1', [id])
-      if (size.rows[0].n > maxVaultBytes) return await finish('ROLLBACK', 507)
+      await prune(c, id, next)
 
       await finish('COMMIT', 200, { version: next })
+      recent.push(t)
       if (expected === 0) created.set(ip, [...(created.get(ip) ?? []), t])
     } catch (err) {
       if (!finished) await c.query('ROLLBACK').catch(() => {})
