@@ -1,7 +1,20 @@
 package dev.sid.klefki.ui
 
+import dev.sid.klefki.model.Computer
+import dev.sid.klefki.pairing.Messages
+import dev.sid.klefki.pairing.PairingCrypto
+import dev.sid.klefki.pairing.RequestMsg
+import dev.sid.klefki.pairing.Slot
 import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.vault.VaultRepository
+import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -70,5 +83,31 @@ class AppStateTest {
         assertEquals(listOf(Route.Lock, Route.ScanQr), app.stack.value)
         app.push(Route.Import)
         assertEquals(listOf(Route.Lock, Route.ScanQr, Route.Import), app.stack.value)
+    }
+
+    @Test
+    fun comingBackUnlockedBeforeTheLockTimeoutLooksForARequest() = runTest {
+        val platform = FakePlatform()
+        val key = CryptographyRandom.nextBytes(32)
+        val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+        val computer = Computer("c1AAAAAAAAAAAAAAAAAAAA", "Notebook · Chrome", "http://relay", b64u.encode(key), 1L)
+        val seed = VaultRepository(platform.secureStore) { 0L }
+        seed.load()
+        seed.addComputer(computer)
+        val visible = MutableStateFlow(true)
+        val time = TestTimeSource()
+        val app = AppState(platform, { 0L }, backgroundScope, visible = visible, timeSource = time)
+        app.lock.unlock()
+        runCurrent()
+        assertEquals(listOf<Route>(Route.Codes), app.stack.value)
+
+        visible.value = false
+        val json = Messages.json.encodeToString(RequestMsg.serializer(), RequestMsg("req", "i1", "https://github.com", 0L))
+        platform.relay.slots[computer.channel to Slot.REQ] = PairingCrypto.seal(key, computer.channel, Slot.REQ, json)
+        time += 5.seconds
+        visible.value = true
+        runCurrent()
+
+        assertEquals(listOf(Route.Codes, Route.Request), app.stack.value)
     }
 }

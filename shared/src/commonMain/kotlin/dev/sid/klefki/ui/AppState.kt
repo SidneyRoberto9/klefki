@@ -129,6 +129,7 @@ class AppState(
         val away = mark.elapsedNow()
         val externalHolds = externalFlows > 0 && away < EXTERNAL_HOLD_MAX
         if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
+        if (_stack.value.last() == Route.Codes) request.check()
     }
 
     /**
