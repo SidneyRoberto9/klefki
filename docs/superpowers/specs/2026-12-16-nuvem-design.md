@@ -74,18 +74,43 @@ ler.
 - Tabelas:
   - `vaults(id text pk, token_hash bytea, version int, updated_at)`;
   - `versions(vault_id, version, blob bytea, created_at)`, com pk `(vault_id, version)`.
-- O servidor mantém as últimas 30 versões de cada cofre e nunca apaga a mais recente.
+- **Retenção (decisão de quem desenhou, depois da revisão):**
+  - O servidor mantém todas as versões das últimas 24 h e uma por dia (a última do dia) por 90 dias.
+  - Nunca apaga a mais recente.
+  - Limite de 120 escritas por hora por cofre.
+  - Motivo: "as últimas 30" deixaria 30 envios de lixo, com um token roubado ou só com uso normal intenso, empurrarem
+    para fora todas as versões boas.
 - Endpoints, todos com `Authorization: Bearer <writeToken>` (o servidor compara hashes; o id sozinho não abre nada):
   - `PUT /v1/vault/{id}` com `If-Match: <version>`. Grava `version + 1`.
     - Versão diferente da atual: `409` com a versão atual.
-    - Cofre novo: `If-Match: 0` cria o cofre e grava o hash do token.
+    - Cofre novo: `If-Match: 0` cria o cofre e grava os hashes do token de escrita e do `deleteToken` (enviado no corpo da criação).
   - `GET /v1/vault/{id}`: última versão (blob e número).
   - `GET /v1/vault/{id}/versions`: lista de números e datas.
   - `GET /v1/vault/{id}/versions/{n}`: uma versão antiga.
-  - **Não há DELETE.** "Desativar nuvem" no app só para de enviar. Apagar de verdade fica para depois, se o usuário
-    pedir, porque um token roubado não pode apagar nada.
+  - `DELETE /v1/vault/{id}` com `Authorization: Bearer <deleteToken>`: só para "Gerar código novo" (ver Casos de borda).
+    O token de escrita não apaga nada.
 - Limite de taxa por IP e por cofre. Os logs não registram corpo, token nem id inteiro.
 - Os endpoints de repasse atuais (`/v1/c/...`) não mudam.
+
+### Casos de borda (decisões de quem desenhou, depois da revisão; regra: nunca perder)
+- **Restaurar da nuvem num celular que já tem contas:**
+  - funde o local com a nuvem (união por id, a edição mais recente vence) e envia o resultado;
+  - nunca substitui o local.
+  - Se o celular já sincronizava com outro código, o app avisa que vai trocar de cofre, funde e passa a usar o novo.
+    O cofre antigo fica no servidor.
+- **"Restaurar esta versão" traz de volta, não substitui:**
+  - contas e grupos que existiam naquela versão e foram apagados ou alterados depois voltam com `updatedAt` atual;
+  - o que foi criado depois continua.
+  - Isso evita que uma restauração apague contas novas.
+- **`root` não vai no backup em arquivo.** O arquivo é protegido só pela senha do backup, e levar `root` abriria um
+  ataque de dicionário contra a nuvem.
+  - Restaurar um arquivo não reconecta a nuvem: o app pergunta se a pessoa já tem um código ("Já tenho um código" ou
+    "Criar nuvem nova").
+- **"Desativar" e depois "Ativar" no mesmo celular reaproveitam o mesmo código.**
+  - "Gerar código novo" (para código vazado) cria um cofre novo e apaga o antigo no servidor.
+  - O apagamento usa um `deleteToken` derivado de `root` (`info "klefki/cloud/delete"`), diferente do token de
+    escrita: só quem tem as 24 palavras apaga.
+  - Esse é o único DELETE, e as cópias do R2 continuam pelos 30 dias delas.
 
 ### Sincronização no app
 - **Envio:** depois de cada mudança no cofre (debounce de 2 s), sempre em segundo plano. Um envio que falha tenta de
