@@ -79,14 +79,15 @@ class RequestHandler(
                 relay.delete(c.relay, c.channel, Slot.REQ)
                 return null
             }
-            if ((c.lastRequestAt ?: 0L) < msg.ts) repo.touchComputer(c.channel, msg.ts)
             val now = nowMillis()
+            val expired = now - msg.ts > VALID_MILLIS || msg.ts - now > FUTURE_MILLIS
+            if (!expired) repo.touchComputer(c.channel, now)
             val vault = repo.vault.value
             return PendingRequest(
                 computer = c,
                 msg = msg,
                 site = DomainMatch.registrableDomain(msg.o) ?: DomainMatch.host(msg.o) ?: msg.o,
-                expired = now - msg.ts > VALID_MILLIS || msg.ts - now > FUTURE_MILLIS,
+                expired = expired,
                 candidates = DomainMatch.candidates(msg.o, vault.accounts, vault.siteChoices),
             )
         } catch (e: CancellationException) {
@@ -124,7 +125,13 @@ class RequestHandler(
         val c = req.computer
         val json = Messages.json.encodeToString(ResponseMsg.serializer(), res)
         relay.put(c.relay, c.channel, Slot.RES, PairingCrypto.seal(b64u.decode(c.sessionKeyB64), c.channel, Slot.RES, json))
-        relay.delete(c.relay, c.channel, Slot.REQ)
+        // O código já chegou à extensão: se o DELETE falhar, o TTL do repasse limpa o slot.
+        try {
+            relay.delete(c.relay, c.channel, Slot.REQ)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+        }
     }
 
     suspend fun rememberChoice(site: String, accountId: String) = repo.setSiteChoice(site, accountId)
@@ -143,14 +150,18 @@ class RequestHandler(
         while (waited < pairWindow) {
             delay(pairPoll)
             waited += pairPoll
-            if (relay.get(info.relay, info.channel, Slot.PAIR, 0) == null) {
-                val computer = Computer(info.channel, info.name, info.relay, b64u.encode(key), nowMillis())
-                repo.addComputer(computer)
-                return PairResult.Paired(computer)
-            }
+            if (relay.get(info.relay, info.channel, Slot.PAIR, 0) == null) return paired(info, key)
         }
+        // Uma última olhada: a extensão pode ter consumido o slot no intervalo final.
+        if (relay.get(info.relay, info.channel, Slot.PAIR, 0) == null) return paired(info, key)
         relay.delete(info.relay, info.channel, Slot.PAIR)
         return PairResult.Expired
+    }
+
+    private suspend fun paired(info: PairInfo, key: ByteArray): PairResult {
+        val computer = Computer(info.channel, info.name, info.relay, b64u.encode(key), nowMillis())
+        repo.addComputer(computer)
+        return PairResult.Paired(computer)
     }
 
     private companion object {

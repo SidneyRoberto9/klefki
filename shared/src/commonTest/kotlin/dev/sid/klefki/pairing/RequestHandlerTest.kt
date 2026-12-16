@@ -25,6 +25,7 @@ private class FakeRelay : RelayClient {
     val slots = mutableMapOf<Pair<String, Slot>, String>()
     val deleted = mutableListOf<Pair<String, Slot>>()
     val brokenRelays = mutableSetOf<String>()
+    var failDeletes = false
 
     private fun check(relay: String) {
         if (relay in brokenRelays) throw RelayException(503)
@@ -42,6 +43,7 @@ private class FakeRelay : RelayClient {
 
     override suspend fun delete(relay: String, channel: String, slot: Slot) {
         check(relay)
+        if (failDeletes) throw RelayException(500)
         slots.remove(channel to slot)
         deleted += channel to slot
     }
@@ -88,12 +90,16 @@ class RequestHandlerTest {
     @Test
     fun pendingFlagsExpiredRequestsOnBothSidesOfTheWindow() = runTest {
         val e = env()
+        fun lastRequestAt() = e.repo.vault.value.computers.single().lastRequestAt
         putReq(e, computer, key, "i1", "https://github.com", baseMillis - 61_000)
         assertTrue(e.handler.pending().single().expired)
+        assertNull(lastRequestAt())
         putReq(e, computer, key, "i2", "https://github.com", baseMillis + 31_000)
         assertTrue(e.handler.pending().single().expired)
+        assertNull(lastRequestAt())
         putReq(e, computer, key, "i3", "https://github.com", baseMillis - 59_000)
         assertFalse(e.handler.pending().single().expired)
+        assertEquals(baseMillis, lastRequestAt())
         putReq(e, computer, key, "i4", "https://github.com", baseMillis + 29_000)
         assertFalse(e.handler.pending().single().expired)
     }
@@ -107,7 +113,7 @@ class RequestHandlerTest {
         assertEquals("google.com", p.site)
         assertEquals(computer.channel, p.computer.channel)
         assertEquals(listOf("a2"), p.candidates.map { it.id })
-        assertEquals(baseMillis - 1_000, e.repo.vault.value.computers.single().lastRequestAt)
+        assertEquals(baseMillis, e.repo.vault.value.computers.single().lastRequestAt)
     }
 
     @Test
@@ -180,6 +186,18 @@ class RequestHandlerTest {
         val res = readRes(e, computer, key)
         assertEquals(ResponseMsg("reject", "i1", null, "nomatch", baseMillis), res)
         assertNull(e.relay.slots[computer.channel to Slot.REQ])
+    }
+
+    @Test
+    fun aFailedDeleteAfterTheResponseLandedDoesNotFailSendOrReject() = runTest {
+        val e = env()
+        putReq(e, computer, key, "i1", "https://github.com", baseMillis)
+        val p = e.handler.pending().single()
+        e.relay.failDeletes = true
+        assertEquals(SendResult.Sent, e.handler.send(p, github))
+        assertEquals("code", readRes(e, computer, key).t)
+        e.handler.reject(p, "ignored")
+        assertEquals("reject", readRes(e, computer, key).t)
     }
 
     @Test
