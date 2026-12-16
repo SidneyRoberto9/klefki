@@ -23,7 +23,11 @@ export const pairPhone = async (uri, name = "Pixel 8") => {
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
       const r = await fetch(url("req", "?wait=3"));
-      if (r.status !== 200) continue;
+      if (r.status === 204) continue;
+      if (r.status !== 200) {
+        await new Promise((res) => setTimeout(res, 500)); // relay trouble (429, 5xx): back off
+        continue;
+      }
       const { blob } = await r.json();
       await fetch(url("req"), { method: "DELETE" });
       const req = await P.open(key, info.channel, "req", blob);

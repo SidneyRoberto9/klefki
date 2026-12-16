@@ -1,34 +1,44 @@
 // End-to-end: real Chromium with the unpacked extension, fake phone, local relay. Runs on `sid` (see README.md).
-// Env: PW_CORE (path of playwright-core), RELAY (relay URL as seen from here), SHOTS (capture dir), BASE (first of 3 free ports).
+// Env: PW_CORE (path of playwright-core, required), RELAY (relay URL as seen from here, required), SHOTS (capture dir),
+// E2E_TMP (where the browser profile goes). Page servers take OS-assigned free ports. Use run.sh.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pairPhone } from "./fake-phone.mjs";
 
 const here = new URL(".", import.meta.url).pathname;
-const { chromium } = createRequire(import.meta.url)(process.env.PW_CORE);
-const RELAY = process.env.RELAY ?? "http://localhost:18080";
-const BASE = Number(process.env.BASE ?? 28781);
+const need = (name, ok = (v) => v) => {
+  const v = process.env[name];
+  if (!v || !ok(v)) {
+    console.error(`FAIL: env ${name} is missing or invalid (${v ?? "unset"}); run test/e2e/run.sh`);
+    process.exit(2);
+  }
+  return v;
+};
+const PW_CORE = need("PW_CORE", (v) => existsSync(join(v, "package.json")));
+const RELAY = need("RELAY");
+const { chromium } = createRequire(import.meta.url)(PW_CORE);
 const SHOTS = process.env.SHOTS ?? join(here, "shots");
 const EXT = join(here, "../../dist/chrome");
 const CODE = "482913";
 const page = readFileSync(join(here, "otp-page.html"));
 mkdirSync(SHOTS, { recursive: true });
 
-const servers = [0, 1, 2].map((i) =>
-  createServer((req, res) => {
-    const blank = req.url === "/blank";
-    res.setHeader("content-type", "text/html");
-    res.end(blank ? "<!doctype html><title>blank</title><p>no field here</p>" : page);
-  }).listen(BASE + i, "127.0.0.1"),
-);
-const A = `http://localhost:${BASE}`;
-const B = `http://localhost:${BASE + 1}`;
-const C = `http://localhost:${BASE + 2}`;
-const elsewhere = `http://127.0.0.1:${BASE + 1}/blank`; // another origin than B
+const servers = [];
+const serve = () =>
+  new Promise((resolve, reject) => {
+    const s = createServer((req, res) => {
+      const blank = req.url === "/blank";
+      res.setHeader("content-type", "text/html");
+      res.end(blank ? "<!doctype html><title>blank</title><p>no field here</p>" : page);
+    });
+    servers.push(s);
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => resolve(s.address().port));
+  });
 
 const log = (...a) => console.log(...a);
 const text = async (p) => (await p.locator("#body").innerText()).replace(/\n+/g, " | ");
@@ -41,25 +51,36 @@ const ok = (name, cond, evidence) => {
   log(`PASS ${name} :: ${evidence}`);
 };
 
-const profile = mkdtempSync(join(tmpdir(), "klefki-profile-"));
-const ctx = await chromium.launchPersistentContext(profile, {
-  headless: false,
-  viewport: { width: 1000, height: 700 },
-  args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
-});
+const profile = mkdtempSync(join(process.env.E2E_TMP ?? tmpdir(), "klefki-profile-"));
 const errors = [];
 let failed = false;
+let ctx;
 try {
+  const [pa, pb, pc] = [await serve(), await serve(), await serve()];
+  const A = `http://localhost:${pa}`;
+  const B = `http://localhost:${pb}`;
+  const C = `http://localhost:${pc}`;
+  const elsewhere = `http://127.0.0.1:${pb}/blank`; // another origin than B
+  ctx = await chromium.launchPersistentContext(profile, {
+    headless: false,
+    viewport: { width: 1000, height: 700 },
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker", { timeout: 15_000 });
   const id = new URL(sw.url()).host;
   const ext = (path) => `chrome-extension://${id}/${path}`;
+  // Records every tabs.sendMessage payload in the worker. Idempotent (never wraps twice); `__patched` lets a test prove
+  // the hook survived (a recycled worker loses it), so "nothing was sent" cannot pass vacuously.
   const logSent = () =>
     sw.evaluate(() => {
       globalThis.__sent = [];
+      if (globalThis.__patched) return;
       const orig = chrome.tabs.sendMessage.bind(chrome.tabs);
       chrome.tabs.sendMessage = (...a) => (globalThis.__sent.push(JSON.stringify(a[1])), orig(...a));
+      globalThis.__patched = true;
     });
+  const hookAlive = () => sw.evaluate(() => globalThis.__patched === true && Array.isArray(globalThis.__sent));
   const tabIdOf = (url) => sw.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0]?.id ?? -1, url);
 
   // The toolbar popup cannot be opened by Playwright: open popup.html in a tab and point its "active tab" at `site`.
@@ -132,12 +153,14 @@ try {
   pop = await openPopup(siteB);
   await pop.waitForSelector("text=Código não preenchido", { timeout: 15_000 });
   await shot(pop, "5-notfilled");
+  ok("navigate away: hook still alive (worker not recycled)", await hookAlive(), "__patched=true");
   const sent = await sw.evaluate(() => globalThis.__sent);
   ok("navigate away: no fill message sent", sent.every((s) => !s.includes('"fill"')), `sent=${JSON.stringify(sent)} popup="${await text(pop)}"`);
   await pageB.goBack();
   await pageB.waitForSelector("#otp");
   const valueB = await pageB.inputValue("#otp");
-  ok("navigate away: field empty", valueB === "", `value="${valueB}" submits=${await pageB.evaluate(() => window.__submits)}`);
+  ok("navigate away: field empty", valueB === "", `value="${valueB}"`);
+  ok("navigate away: form never submitted", (await pageB.evaluate(() => window.__submits)) === 0, "submits=0");
   await phone.waitRequest(B); // the reloaded page asks again: read it now so it cannot be mistaken for the next one
   await pop.close();
 
@@ -151,6 +174,7 @@ try {
   const shown = await text(pop);
   ok("nomatch", shown.includes(`O celular não tem conta para ${new URL(C).host}`), shown);
   ok("nomatch: field empty", (await pageC.inputValue("#otp")) === "", "value=''");
+  ok("nomatch: form never submitted", (await pageC.evaluate(() => window.__submits)) === 0, "submits=0");
   await pop.close();
 
   ok("no page or console errors", errors.length === 0, JSON.stringify(errors));
@@ -158,7 +182,7 @@ try {
   failed = true;
   log("FAIL", e.message, JSON.stringify(errors));
 } finally {
-  await ctx.close();
+  await ctx?.close().catch(() => {});
   servers.forEach((s) => s.close());
   rmSync(profile, { recursive: true, force: true });
 }
