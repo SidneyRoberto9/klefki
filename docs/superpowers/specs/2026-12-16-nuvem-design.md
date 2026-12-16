@@ -1,0 +1,137 @@
+# Klefki · Nuvem com criptografia ponta a ponta
+
+Data: 2026-12-16. Pedido do usuário: salvar os códigos na nuvem, cifrados ponta a ponta, no relay dele no Coolify, em
+armazenamento persistente, com "a garantia de que isso não será perdido de todo modo".
+
+## Por que
+Hoje o cofre existe só no celular, e a única cópia é o backup que o usuário exporta à mão. Se o celular for perdido,
+quebrar ou o app for desinstalado sem backup recente, os códigos somem, e com eles o acesso às contas. O usuário quer
+uma cópia automática e sempre atualizada fora do celular, que ele controla, sem que ninguém, nem o servidor, consiga
+ler.
+
+## Metas
+- Cópia automática do cofre a cada mudança, sem o usuário lembrar de fazer backup.
+- Restaurar tudo num celular novo (ou reinstalado) só com o código de recuperação.
+- Três cópias independentes:
+  1. o celular;
+  2. o banco Postgres no Coolify, com histórico de versões;
+  3. o backup diário desse banco no Cloudflare R2, fora do servidor.
+- O servidor, o R2 e quem tiver acesso a eles não conseguem ler nada: só blobs cifrados no celular.
+
+## Não metas
+- Conta de usuário com e-mail, ou login com senha num site.
+- Compartilhar contas entre pessoas.
+- Sincronizar computadores pareados e escolhas por computador (`computers`, `siteChoices`). Ficam fora, como no
+  backup: pareamento é por aparelho.
+- iOS (plano 5). O formato e o protocolo já servem para ele.
+
+## Anti-metas (falha mesmo que "funcione")
+- Qualquer dado legível (segredo, código, emissor, rótulo, site, nome de grupo) chega ao servidor ou ao R2.
+- Uma sincronização apaga ou sobrescreve contas sem deixar como voltar. Toda escrita deixa a versão anterior no
+  histórico.
+- A sincronização falha em silêncio: o usuário acha que está salvo e não está.
+- Quem rouba só o token de escrita (sem o código de recuperação) consegue apagar o histórico.
+- A cópia local para de funcionar ou fica mais lenta por causa da nuvem: o app nunca espera a rede para mostrar códigos.
+
+## Decisões do usuário
+- Ponta a ponta, guardado no relay do Coolify, em armazenamento persistente (Postgres), com backup diário no R2 e a
+  cópia do celular: "os 3".
+- Código de recuperação: 24 palavras, mostrado na ativação.
+- Bucket R2 dedicado: `klefki-backup`, já criado e cadastrado no Coolify como armazenamento de backup "Klefki Backup
+  (R2)" (uuid `yayep0owl3uwum6kzcgbd1pb`, conexão validada).
+
+## Abordagens consideradas
+- **Código de recuperação como única chave (escolhida).** Um segredo aleatório de 256 bits, mostrado como 24
+  palavras. Dele saem, por HKDF, o id do cofre na nuvem, o token de escrita e a chave de cifra.
+  - Ganho: não há senha fraca para adivinhar, e um vazamento do banco ou do R2 não permite ataque de dicionário.
+  - Custo: perder o código e o celular ao mesmo tempo é perder a nuvem. Mitigação: o app mostra o código de novo a
+    qualquer momento, atrás da biometria, e lembra o usuário de guardá-lo.
+- **Senha escolhida pelo usuário + nome de usuário.** É mais fácil de lembrar, mas a chave sai da senha: quem obtiver o
+  banco ou o R2 pode tentar senhas offline. Descartada, porque contraria "ninguém consegue ler".
+- **Arquivo num Google Drive do usuário.** Não é o relay dele no Coolify, que é o que ele pediu. Descartada.
+
+## O desenho
+
+### Chaves
+- **Raiz:** `root`, 32 bytes aleatórios gerados no celular ao ativar a nuvem. As 24 palavras são `root` codificado
+  com a lista BIP-39 em português (256 bits + 8 de checksum = 24 palavras). O checksum detecta palavra errada na
+  digitação.
+- **Derivação:** HKDF-SHA256 de `root`, sem salt. Cada `info` dá um valor de 32 bytes:
+  - `vaultId`: `info "klefki/cloud/id"`, base64url;
+  - `writeToken`: `info "klefki/cloud/write"`, base64url. O servidor guarda só `SHA-256(writeToken)`;
+  - `encKey`: `info "klefki/cloud/enc"`, AES-256-GCM.
+- `root` fica guardado dentro do cofre local, que já é cifrado no aparelho.
+
+### Blob
+- **Conteúdo:** `AES-256-GCM(encKey, iv aleatório de 12 bytes, json do cofre sem computers e siteChoices)`, com AAD
+  `"klefki/cloud|<vaultId>|<version>"`. O AAD impede trocar blobs entre versões e cofres.
+- **Envelope:** `{"v":1,"iv":…,"ct":…}`, que o servidor guarda opaco.
+- **Limite:** 1 MiB por blob, folgado para milhares de contas.
+
+### Servidor (relay, mesmo app no Coolify)
+- Banco Postgres novo no mesmo projeto do Coolify, com o volume persistente do Coolify.
+- Backup agendado diário para "Klefki Backup (R2)", com retenção de 30 dias.
+- Tabelas:
+  - `vaults(id text pk, token_hash bytea, version int, updated_at)`;
+  - `versions(vault_id, version, blob bytea, created_at)`, com pk `(vault_id, version)`.
+- O servidor mantém as últimas 30 versões de cada cofre e nunca apaga a mais recente.
+- Endpoints, todos com `Authorization: Bearer <writeToken>` (o servidor compara hashes; o id sozinho não abre nada):
+  - `PUT /v1/vault/{id}` com `If-Match: <version>`. Grava `version + 1`.
+    - Versão diferente da atual: `409` com a versão atual.
+    - Cofre novo: `If-Match: 0` cria o cofre e grava o hash do token.
+  - `GET /v1/vault/{id}`: última versão (blob e número).
+  - `GET /v1/vault/{id}/versions`: lista de números e datas.
+  - `GET /v1/vault/{id}/versions/{n}`: uma versão antiga.
+  - **Não há DELETE.** "Desativar nuvem" no app só para de enviar. Apagar de verdade fica para depois, se o usuário
+    pedir, porque um token roubado não pode apagar nada.
+- Limite de taxa por IP e por cofre. Os logs não registram corpo, token nem id inteiro.
+- Os endpoints de repasse atuais (`/v1/c/...`) não mudam.
+
+### Sincronização no app
+- **Envio:** depois de cada mudança no cofre (debounce de 2 s), sempre em segundo plano. Um envio que falha tenta de
+  novo com espera crescente e na próxima abertura do app.
+- **Leitura:** ao abrir/desbloquear o app, busca a versão da nuvem. Se ela for mais nova que a última que este
+  aparelho viu (outro aparelho escreveu), funde e depois envia.
+- **Fusão:**
+  - Por id de conta e de grupo. Contas e grupos ganham `updatedAt`, e a edição mais recente vence.
+  - Exclusão vira marca (`deletedAt`), guardada 90 dias para que outro aparelho não ressuscite a conta.
+  - Ordem e configurações: vence a mais recente.
+  - Num `409`: buscar, fundir, reenviar.
+- **Status visível:**
+  - Em Ajustes, a linha "Nuvem" mostra "Salvo há 2 min", "Enviando…" ou "Sem conexão desde <data>".
+  - Se passar 3 dias sem envio com sucesso havendo mudanças pendentes, a lista de códigos mostra um aviso neutro.
+
+### Telas (novas, desenhadas no Doop antes do código, pelo processo de design)
+- **Ajustes → Nuvem, desligada:** explicação curta e "Ativar nuvem".
+- **Ativar:**
+  - mostra as 24 palavras;
+  - pede para confirmar 3 delas, sorteadas;
+  - oferece copiar e "Salvar como arquivo".
+  - Só depois do primeiro envio com sucesso mostra "Nuvem ativa".
+- **Ajustes → Nuvem, ligada:** status, "Ver código de recuperação" (biometria), "Versões anteriores" (lista com data
+  e número de contas, com "Restaurar esta versão", que cria uma nova versão e não apaga nada) e "Desativar".
+- **Primeira abertura (frame 1.3) e Importar (6.3):** "Restaurar da nuvem", onde a pessoa digita as 24 palavras e o
+  app baixa, decifra e liga a nuvem com o mesmo código.
+
+## Garantia, com honestidade
+"Não perder de todo modo" vira três cópias em lugares diferentes, mais o histórico de 30 versões no banco e de 30 dias
+no R2. A perda só acontece se o celular, o servidor do Coolify e o R2 se perderem juntos, ou se o usuário perder o
+celular **e** o código de recuperação. O código de recuperação é a peça que só o usuário pode guardar: o app vai
+insistir nisso. O backup manual em arquivo continua existindo.
+
+## Restrições
+- O relay segue em Node, com o driver `pg` como dependência (a primeira dependência de produção do relay). Deploy no
+  Coolify a partir do push na `main`, como hoje. Criar o Postgres e o agendamento de backup no Coolify faz parte do
+  trabalho; o usuário já autorizou.
+- A criptografia no app usa a mesma `cryptography-kotlin` do pareamento e do backup.
+- Os vetores de teste (`protocol/vectors.json` ou um arquivo novo) fixam a derivação e o blob para o Android e o
+  futuro iOS.
+- Textos em pt-BR, no tom do app.
+
+## Para quem constrói
+Ficam a seu critério:
+- nomes, estrutura dos arquivos e esquema exato das migrações;
+- os números de debounce e retry, desde que dentro do que está escrito;
+- de onde vem a lista BIP-39 em português (arquivo oficial do repositório `bitcoin/bips`, embutido como recurso).
+
+Os frames do Doop vêm antes das telas.
