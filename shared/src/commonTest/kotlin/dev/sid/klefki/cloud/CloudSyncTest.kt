@@ -1,6 +1,7 @@
 package dev.sid.klefki.cloud
 
 import dev.sid.klefki.model.Computer
+import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.testing.FakeCloudClient
@@ -324,6 +325,65 @@ class CloudSyncTest {
         assertFalse(oldId in server.vaults)
         assertEquals(emptyList(), a.cloud.pendingDeletes)
         assertIs<CloudStatus.Saved>(a.sync.status.value)
+    }
+
+    @Test
+    fun restoringTheOldWordsDropsItsPendingDelete() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val oldWords = a.sync.activate()
+        val oldId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
+        server.failDeleteWith = IOException("sem rede")
+        a.sync.regenerate()
+        assertEquals(listOf(oldId), a.cloud.pendingDeletes.map { it.vaultId })
+
+        // A pessoa volta para o código antigo: o cofre dele passa a ser o ativo e não pode mais ser apagado.
+        assertIs<RestoreResult.SwitchedVault>(a.sync.restore(oldWords))
+        assertEquals(emptyList(), a.cloud.pendingDeletes)
+        server.deleteCalls.clear()
+        server.failDeleteWith = null
+        a.sync.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertFalse(oldId in server.deleteCalls)
+        assertTrue(oldId in server.vaults)
+        assertEquals(listOf("GitHub"), latest(server, a).issuers())
+    }
+
+    @Test
+    fun aPendingDeleteOfTheActiveVaultIsDroppedNotSent() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        // Um cofre gravado antes da correção pode trazer o próprio cofre ativo na lista.
+        a.repo.setCloud { it!!.copy(pendingDeletes = listOf(PendingDelete(it.server, keys.vaultId, keys.deleteToken))) }
+        a.sync.onUnlocked()
+        runCurrent()
+        assertEquals(emptyList(), server.deleteCalls)
+        assertEquals(emptyList(), a.cloud.pendingDeletes)
+        assertTrue(keys.vaultId in server.vaults)
+    }
+
+    @Test
+    fun restoreKeepsAnUnrelatedPendingDelete() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        val oldId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
+        server.failDeleteWith = IOException("sem rede")
+        a.sync.regenerate()
+        server.failDeleteWith = null
+        val other = phone(server, "AWS")
+        val otherWords = other.sync.activate()
+
+        a.sync.restore(otherWords)
+        assertEquals(listOf(oldId), a.cloud.pendingDeletes.map { it.vaultId })
+        a.sync.onUnlocked()
+        runCurrent()
+        assertFalse(oldId in server.vaults)
+        assertEquals(emptyList(), a.cloud.pendingDeletes)
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
     }
 
     @Test

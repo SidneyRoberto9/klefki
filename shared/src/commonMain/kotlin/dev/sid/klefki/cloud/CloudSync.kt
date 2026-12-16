@@ -142,7 +142,8 @@ class CloudSync(
             val remote = open(keys, r)
             val cloud = CloudConfig(
                 b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds(),
-                pendingDeletes = before?.pendingDeletes.orEmpty(),
+                // Voltar para um código cujo cofre esperava ser apagado: ele passa a ser o ativo e sai da lista.
+                pendingDeletes = before?.pendingDeletes.orEmpty().filter { it.vaultId != keys.vaultId },
             )
             if (repo.writable) {
                 repo.applyMerged { v -> VaultMerge.merge(v, remote).copy(cloud = cloud) }
@@ -369,7 +370,14 @@ class CloudSync(
     }
 
     private suspend fun deletePendingLocked() {
-        for (p in repo.vault.value.cloud?.pendingDeletes.orEmpty()) {
+        val c = repo.vault.value.cloud ?: return
+        val active = keysOf(c).vaultId
+        for (p in c.pendingDeletes) {
+            // Nunca apaga o cofre em uso: a entrada só sai da lista.
+            if (p.vaultId == active) {
+                repo.setCloud { it?.copy(pendingDeletes = it.pendingDeletes - p) }
+                continue
+            }
             try {
                 client.delete(p.server, p.vaultId, p.deleteToken)
             } catch (e: CloudException) {

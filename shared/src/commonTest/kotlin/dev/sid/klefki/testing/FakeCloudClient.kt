@@ -19,6 +19,9 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     /** Quando não nulo, toda chamada lança (sem rede). */
     var failWith: Exception? = null
 
+    /** Os vaultIds de cada `DELETE` que chegou, com ou sem falha. */
+    val deleteCalls = mutableListOf<String>()
+
     /** Quando não nulo, só o `DELETE` lança. */
     var failDeleteWith: Exception? = null
 
@@ -75,6 +78,7 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
 
     override suspend fun delete(server: String, id: String, deleteToken: String) {
         enter()
+        deleteCalls += id
         deleteGate?.await()
         failDeleteWith?.let { throw it }
         val v = vaults[id] ?: throw CloudException(404)
