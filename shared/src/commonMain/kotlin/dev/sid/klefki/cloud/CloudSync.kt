@@ -1,6 +1,7 @@
 package dev.sid.klefki.cloud
 
 import dev.sid.klefki.model.CloudConfig
+import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.syncable
 import dev.sid.klefki.vault.VaultCodec
@@ -53,6 +54,7 @@ private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
 private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
 private const val UNEXPECTED = "Erro inesperado na nuvem."
+private const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
 
 /**
  * Sincroniza o cofre com a nuvem em segundo plano: envia 2 s depois de cada mudança do conteúdo sincronizável, busca e
@@ -138,7 +140,10 @@ class CloudSync(
             val r = client.get(DEFAULT_CLOUD_SERVER, keys.vaultId, keys.writeToken)
                 ?: throw CloudSyncError("Não há cofre na nuvem com este código.")
             val remote = open(keys, r)
-            val cloud = CloudConfig(b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds())
+            val cloud = CloudConfig(
+                b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds(),
+                pendingDeletes = before?.pendingDeletes.orEmpty(),
+            )
             if (repo.writable) {
                 repo.applyMerged { v -> VaultMerge.merge(v, remote).copy(cloud = cloud) }
             } else {
@@ -155,24 +160,23 @@ class CloudSync(
         return result
     }
 
-    /** Cria um cofre novo com o conteúdo atual e apaga o antigo; se o apagamento falhar, o novo vale e [status] mostra a falha. */
+    /**
+     * Cria um cofre novo com o conteúdo atual e apaga o antigo. O apagamento fica guardado em
+     * [CloudConfig.pendingDeletes] junto com a troca de raiz: se falhar (ou for cancelado), o novo vale, [status] mostra
+     * a falha e o app tenta de novo depois de cada envio e a cada [onUnlocked] até o servidor responder 204 ou 404.
+     */
     suspend fun regenerate(): List<String> {
-        val (old, root) = guarded {
+        val root = guarded {
             val old = cloud()
+            val keys = keysOf(old)
             val root = crypto.newRoot()
             synced = null
-            upload(CloudConfig(b64u.encode(root), old.server))
+            val gone = PendingDelete(old.server, keys.vaultId, keys.deleteToken)
+            upload(CloudConfig(b64u.encode(root), old.server, pendingDeletes = old.pendingDeletes + gone))
             seen = repo.vault.value
-            old to root
+            root
         }
-        try {
-            val keys = keysOf(old)
-            client.delete(old.server, keys.vaultId, keys.deleteToken)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            failed(CloudSyncError("O cofre antigo não foi apagado da nuvem. O código novo já vale."))
-        }
+        attempt { deletePendingLocked() }
         return RecoveryCode.encode(root)
     }
 
@@ -205,6 +209,7 @@ class CloudSync(
             attempt {
                 pullLocked()
                 pushLocked()
+                deletePendingLocked()
             }
         }
     }
@@ -238,7 +243,10 @@ class CloudSync(
         pending = scope.launch {
             delay(wait)
             pending = null
-            attempt { pushLocked() }
+            attempt {
+                pushLocked()
+                deletePendingLocked()
+            }
         }
     }
 
@@ -358,6 +366,21 @@ class CloudSync(
             return
         }
         throw CloudSyncError("Outro aparelho está salvando ao mesmo tempo. O app tenta de novo daqui a pouco.")
+    }
+
+    private suspend fun deletePendingLocked() {
+        for (p in repo.vault.value.cloud?.pendingDeletes.orEmpty()) {
+            try {
+                client.delete(p.server, p.vaultId, p.deleteToken)
+            } catch (e: CloudException) {
+                if (e.status != 404) throw CloudSyncError(DELETE_FAILED)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw CloudSyncError(DELETE_FAILED)
+            }
+            repo.setCloud { it?.copy(pendingDeletes = it.pendingDeletes - p) }
+        }
     }
 
     private suspend fun mergeRemote(c: CloudConfig, keys: CloudKeys, r: Remote) {

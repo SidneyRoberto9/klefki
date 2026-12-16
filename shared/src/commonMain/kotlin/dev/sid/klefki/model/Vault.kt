@@ -85,7 +85,13 @@ data class CloudConfig(
     val lastOkAt: Long? = null,
     val dirtySince: Long? = null,
     val lastError: String? = null,
+    /** Cofres antigos ainda a apagar no servidor ("Gerar código novo" cujo DELETE não chegou); só saem com 204 ou 404. */
+    val pendingDeletes: List<PendingDelete> = emptyList(),
 )
+
+/** O que basta para apagar um cofre antigo: o `deleteToken` dele, não a raiz. */
+@Serializable
+data class PendingDelete(val server: String, val vaultId: String, val deleteToken: String)
 
 /** O que vai para a nuvem e para o backup: tudo menos o que é só deste aparelho (computadores, escolhas por site, nuvem). */
 fun Vault.syncable(): Vault = copy(computers = emptyList(), siteChoices = emptyMap(), cloud = null)

@@ -4,6 +4,7 @@ import dev.sid.klefki.cloud.CloudClient
 import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.Remote
 import dev.sid.klefki.cloud.VersionInfo
+import kotlinx.coroutines.CompletableDeferred
 
 /** A nuvem de mentira: as mesmas regras de versão do relay (`409`, `404`, `401`), em memória. [now] em segundos. */
 class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
@@ -17,6 +18,12 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
 
     /** Quando não nulo, toda chamada lança (sem rede). */
     var failWith: Exception? = null
+
+    /** Quando não nulo, só o `DELETE` lança. */
+    var failDeleteWith: Exception? = null
+
+    /** Quando não nulo, o `DELETE` espera por ele (o pedido fica no ar). */
+    var deleteGate: CompletableDeferred<Unit>? = null
 
     /** true = o `PUT` responde `507` (espaço cheio). */
     var full = false
@@ -68,6 +75,8 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
 
     override suspend fun delete(server: String, id: String, deleteToken: String) {
         enter()
+        deleteGate?.await()
+        failDeleteWith?.let { throw it }
         val v = vaults[id] ?: throw CloudException(404)
         if (v.deleteToken != deleteToken) throw CloudException(401)
         vaults.remove(id)

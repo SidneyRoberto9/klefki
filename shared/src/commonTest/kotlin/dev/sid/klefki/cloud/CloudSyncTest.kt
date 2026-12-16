@@ -10,6 +10,8 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -291,14 +293,55 @@ class CloudSyncTest {
         assertEquals(1, server.vaults.size)
         assertEquals(listOf("GitHub"), latest(server, a).issuers())
 
-        // O apagamento do antigo falha: o novo vale mesmo assim e o status mostra a falha.
-        val middleId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
-        val stored = server.vaults.getValue(middleId)
-        server.vaults[middleId] = FakeCloudClient.Stored(stored.token, "outro", stored.versions)
-        val third = a.sync.regenerate()
-        assertEquals(third, a.sync.recoveryWords())
-        assertEquals(2, server.vaults.size)
-        assertIs<CloudStatus.Failed>(a.sync.status.value)
+        assertEquals(emptyList(), a.cloud.pendingDeletes)
+    }
+
+    @Test
+    fun aFailedDeleteOfTheOldVaultIsKeptAndRetried() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        val oldId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
+        server.failDeleteWith = IOException("sem rede")
+
+        val fresh = a.sync.regenerate()
+        assertEquals(fresh, a.sync.recoveryWords()) // o código novo vale mesmo assim
+        assertEquals(listOf(oldId), a.cloud.pendingDeletes.map { it.vaultId })
+        val failing = CloudStatus.Failed("Não foi possível apagar o cofre antigo. Tentando de novo.")
+        assertEquals(failing, a.sync.status.value)
+
+        // Um envio que dá certo não apaga o aviso enquanto o cofre antigo continua lá.
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertEquals(failing, a.sync.status.value)
+        assertTrue(oldId in server.vaults)
+
+        server.failDeleteWith = null
+        a.sync.onUnlocked()
+        runCurrent()
+        assertFalse(oldId in server.vaults)
+        assertEquals(emptyList(), a.cloud.pendingDeletes)
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+    }
+
+    @Test
+    fun aCancelAfterTheNewVaultExistsKeepsThePendingDelete() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        val oldRoot = a.cloud.rootB64
+        val oldId = CloudCrypto.keys(b64u.decode(oldRoot)).vaultId
+        server.deleteGate = CompletableDeferred()
+
+        val job = launch { a.sync.regenerate() }
+        runCurrent()
+        job.cancel()
+        runCurrent()
+        assertNotEquals(oldRoot, a.cloud.rootB64)
+        assertEquals(listOf(oldId), a.cloud.pendingDeletes.map { it.vaultId })
+        assertTrue(oldId in server.vaults)
     }
 
     @Test

@@ -50,4 +50,12 @@ class VaultCodecTest {
         assertEquals(0L, vault.settingsUpdatedAt)
         assertEquals(null, vault.cloud)
     }
+
+    @Test
+    fun aCloudWrittenBeforePendingDeletesDecodesWithNone() {
+        val json = """{"version":1,"cloud":{"rootB64":"r","server":"https://s","enabled":true,"lastVersion":3}}"""
+        val cloud = VaultCodec.decode(json.encodeToByteArray()).getOrThrow().cloud!!
+        assertEquals(3, cloud.lastVersion)
+        assertEquals(emptyList(), cloud.pendingDeletes)
+    }
 }
