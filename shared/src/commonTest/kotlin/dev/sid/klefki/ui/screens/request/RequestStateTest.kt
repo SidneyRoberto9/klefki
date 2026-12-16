@@ -450,4 +450,75 @@ class RequestStateTest {
         assertEquals(listOf(Route.Lock), app.stack.value)
         assertNull(app.request.ui.value)
     }
+
+    private fun Env.sitesOf(id: String) = repo.vault.value.accounts.first { it.id == id }.sites
+
+    @Test
+    fun aSentCodeLinksTheOriginToTheAccount() = runTest {
+        val e = env()
+        e.request(notebook, key, "i1", "https://github.com")
+        e.state.check()
+        advanceUntilIdle()
+
+        e.state.choose(GITHUB)
+        runCurrent()
+
+        assertIs<Sent>(e.ui)
+        assertEquals(listOf("https://github.com"), e.sitesOf("a1"))
+    }
+
+    @Test
+    fun pickingFromAnyAccountAlsoLinksTheSite() = runTest {
+        val e = env()
+        e.request(notebook, key, "i1", "https://portal.exemplo.com.br")
+        e.state.check()
+        advanceUntilIdle()
+        assertIs<NoMatch>(e.ui)
+
+        e.state.chooseAnyAccount()
+        e.state.choose(AWS)
+        runCurrent()
+
+        assertIs<Sent>(e.ui)
+        assertEquals(listOf("https://portal.exemplo.com.br"), e.sitesOf("w1"))
+    }
+
+    @Test
+    fun aLinkedAccountOpensConfirmOnAnotherComputer() = runTest {
+        val linked = GITHUB.copy(issuer = "Minha Empresa", sites = listOf("https://github.com"))
+        val e = env(accounts = listOf(linked, AWS), choices = mapOf("https://github.com" to "a1"), computers = listOf(notebook, desktop))
+        e.request(desktop, key2, "i1", "https://github.com")
+
+        e.state.check()
+        runCurrent()
+
+        assertEquals(Confirm(e.ui!!.req, linked), e.ui)
+        assertNull(e.response(desktop, key2))
+    }
+
+    @Test
+    fun aFailedSendDoesNotLinkTheSite() = runTest {
+        val e = env()
+        e.request(notebook, key, "i1", "https://github.com")
+        e.state.check()
+        advanceUntilIdle()
+
+        e.relay.failWith = RuntimeException("sem rede")
+        e.state.choose(GITHUB)
+        runCurrent()
+
+        assertIs<SendFailed>(e.ui)
+        assertEquals(emptyList(), e.sitesOf("a1"))
+    }
+
+    @Test
+    fun aRememberedChoiceStillLinksTheSite() = runTest {
+        val e = env(choices = mapOf("https://github.com" to "a1"))
+        e.request(notebook, key, "i1", "https://github.com")
+        e.state.check()
+        runCurrent()
+
+        assertIs<Sent>(e.ui)
+        assertEquals(listOf("https://github.com"), e.sitesOf("a1"))
+    }
 }

@@ -147,10 +147,16 @@ class RequestState(
         }
     }
 
+    // A escolha lembrada vale só para este computador; a ligação conta × site (Account.sites) vale em qualquer um.
     private suspend fun remember(req: PendingRequest, account: Account) {
-        if (repo.vault.value.siteChoices[DomainMatch.choiceKey(req.computer.channel, req.msg.o)] == account.id) return
+        val origin = req.msg.o
         try {
-            handler.rememberChoice(req.computer.channel, req.msg.o, account.id)
+            if (repo.vault.value.siteChoices[DomainMatch.choiceKey(req.computer.channel, origin)] != account.id) {
+                handler.rememberChoice(req.computer.channel, origin, account.id)
+            }
+            if (repo.vault.value.accounts.firstOrNull { it.id == account.id }?.sites?.contains(origin) == false) {
+                repo.addSite(account.id, origin)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
