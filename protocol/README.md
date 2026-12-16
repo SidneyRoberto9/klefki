@@ -18,3 +18,4 @@ Implementação de referência: `extension/src/protocol.ts`. Vetores comuns (Typ
 - O texto claro de `req` e `res` é a string JSON exata de `reqJson` e `resJson` em `vectors.json`, sem espaços, na ordem de chaves mostrada.
 - `vectors.json` traz também `pairM` (o selo de `"klefki-pair"` no slot `pair` com o IV fixo) e o `pairBlob` completo, além de `sessionKeyHex`, `reqBlob`, `resBlob` e `pairUri`. Todos os selos do arquivo usam o mesmo IV fixo (`ivHex`); isso só vale para vetores de teste, nunca em uso real.
 - Chaves privadas dos vetores são PKCS#8 em base64url; as públicas são os 65 bytes não comprimidos em base64url.
+- O JSON do slot `pair` é serializado sem espaços, com as chaves nesta ordem: `{"v","k","n","m"}`; `pairJson` em `vectors.json` é o texto exato dentro de `pairBlob`.

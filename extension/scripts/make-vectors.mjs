@@ -31,7 +31,8 @@ const extPriv = await priv(ext.priv);
 const appPub = await importPublic(app.pub);
 const key = await deriveSessionKey(extPriv, appPub, channel);
 const pairM = await seal(key, channel, "pair", "klefki-pair", iv);
-const pairJson = JSON.stringify({ v: 1, k: app.pub, n: "Pixel 8", m: pairM });
+const deviceName = "Pixel 8";
+const pairJson = JSON.stringify({ v: 1, k: app.pub, n: deviceName, m: pairM });
 
 const vectors = {
   relay, name, channel, ivHex,
@@ -42,6 +43,8 @@ const vectors = {
   reqBlob: await seal(key, channel, "req", JSON.parse(reqJson), iv),
   resBlob: await seal(key, channel, "res", JSON.parse(resJson), iv),
   pairM,
+  deviceName,
+  pairJson,
   pairBlob: b64uEncode(new TextEncoder().encode(pairJson)),
   pairUri: pairUri({ relay, channel, pub: ext.pub, name }),
 };
