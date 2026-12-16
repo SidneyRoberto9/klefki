@@ -26,7 +26,7 @@ export const generateKeyPair = (): Promise<CryptoKeyPair> => subtle.generateKey(
 export const exportPublic = async (k: CryptoKey): Promise<string> =>
   b64uEncode(new Uint8Array(await subtle.exportKey("raw", k)));
 
-export const importPublic = (b64: string): Promise<CryptoKey> => {
+export const importPublic = async (b64: string): Promise<CryptoKey> => {
   const raw = b64uDecode(b64);
   if (raw.length !== 65 || raw[0] !== 4) throw new Error("public key must be uncompressed P-256");
   return subtle.importKey("raw", raw, ECDH, true, []);
