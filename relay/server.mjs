@@ -1,5 +1,6 @@
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
+import { createCloud, migrate } from './cloud.mjs'
 
 const CHANNEL = /^[A-Za-z0-9_-]{22}$/
 const SLOTS = new Set(['pair', 'req', 'res'])
@@ -18,7 +19,11 @@ export function createRelay({
   ratePerMin = 120,
   trustProxy = false,
   now = Date.now,
+  db,
+  maxVaults,
+  maxVaultBytes,
 } = {}) {
+  const cloud = db && createCloud({ db, maxVaults, maxVaultBytes, now })
   const entries = new Map() // "channel/slot" -> { blob, exp }
   const waiters = new Map() // "channel/slot" -> Set<{ res, timer }>
   const hits = new Map() // ip -> { count, start }
@@ -77,6 +82,10 @@ export function createRelay({
     const fwd = trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()
     const ip = fwd || req.socket.remoteAddress
     if (limited(ip)) return send(res, 429)
+
+    if (pathname.startsWith('/v1/vault/')) {
+      return cloud ? cloud(req, res, send, ip, pathname) : send(res, 503)
+    }
 
     const m = /^\/v1\/c\/([^/]+)\/([^/]+)$/.exec(pathname)
     if (!m || !CHANNEL.test(m[1]) || !SLOTS.has(m[2])) return send(res, 400)
@@ -179,6 +188,14 @@ export function createRelay({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 8080
-  createRelay({ trustProxy: process.env.TRUST_PROXY === '1' }).listen(port)
+  let db
+  if (process.env.DATABASE_URL) {
+    const pg = (await import('pg')).default
+    db = new pg.Pool({ connectionString: process.env.DATABASE_URL })
+    db.on('error', (err) => console.error('db error', err.code ?? err.name))
+    await migrate(db)
+  }
+  const maxVaults = Number(process.env.MAX_VAULTS) || undefined
+  createRelay({ trustProxy: process.env.TRUST_PROXY === '1', db, maxVaults }).listen(port)
   process.on('SIGTERM', () => process.exit(0))
 }

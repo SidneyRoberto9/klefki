@@ -1,15 +1,25 @@
 # Klefki relay
 
-A small HTTP relay that holds end-to-end encrypted blobs for a short time so two
-Klefki devices can hand data to each other. It has no dependencies and runs on
-plain Node.js. The server only sees encrypted blobs: it never logs bodies or
-channel ids.
+A small HTTP relay that holds end-to-end encrypted blobs. The channel routes
+(`/v1/c/...`) keep them for a short time so two Klefki devices can hand data to
+each other; they need nothing but Node.js. The vault routes (`/v1/vault/...`)
+keep the encrypted cloud copy of a vault, with version history, in Postgres
+(the only dependency is `pg`). The server only sees encrypted blobs: it never
+logs bodies, tokens or full ids.
 
 ## Running
 
 ```bash
-npm test     # run the unit tests (node --test)
+npm ci       # installs pg
+npm test     # run the tests (node --test)
 npm start    # start the server on PORT (default 8080)
+```
+
+The cloud tests need a Postgres and skip themselves (with a message) without one:
+
+```bash
+docker run --rm -d -p 55432:5432 -e POSTGRES_PASSWORD=t postgres:17
+DATABASE_URL=postgres://postgres:t@localhost:55432/postgres npm test
 ```
 
 With Docker:
@@ -27,6 +37,8 @@ The image runs as the non-root `node` user and has a health check on `/healthz`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | Port the HTTP server listens on. |
+| `DATABASE_URL` | unset | Postgres connection string. Without it the vault routes answer `503`; with it the tables are created on start. |
+| `MAX_VAULTS` | `500` | Most vaults the server holds in total; a new one beyond that gets `507`. |
 | `TRUST_PROXY` | unset (the Docker image sets `1`) | Set to `1` when the server sits behind a reverse proxy. The client IP is then taken from the first entry of `X-Forwarded-For`, which is used for rate limiting. |
 
 ## API
@@ -40,6 +52,30 @@ base64url). `slot` is `pair`, `req` or `res`.
 | `GET /v1/c/{channel}/{slot}?wait={0..25}` | — | `200 {"blob":"…"}` as soon as there is a blob; `204` if nothing arrives in `wait` s |
 | `DELETE /v1/c/{channel}/{slot}` | — | `204` |
 | `GET /healthz` | — | `200 ok` |
+
+### Vault routes
+
+`id` and every token are base64url without padding, exactly 43 characters
+(`^[A-Za-z0-9_-]{43}$`), else `400`. The server stores only `SHA-256` of the token
+string (UTF-8 bytes) and compares in constant time. Every request carries
+`Authorization: Bearer <token>`; missing or malformed is `401`. An unknown vault is
+`404`; an existing vault with the wrong token is `401`.
+
+| Route | Auth | Body | Responses |
+|---|---|---|---|
+| `PUT /v1/vault/{id}` + `If-Match: <n>` | write token | `{"blob":"<string>"}`; creation (`If-Match: 0`) also needs `"deleteToken":"<b64u>"` | `200 {"version":n+1}`; `409 {"version":current}` (stale, or `If-Match: 0` on an existing vault); `404` unknown vault with `If-Match` ≠ 0; `413` blob over 256 KiB; `429`; `507` |
+| `GET /v1/vault/{id}` | write token | — | `200 {"version","blob","createdAt"}` (ms), or `404` |
+| `GET /v1/vault/{id}/versions` | write token | — | `200 {"versions":[{"version","createdAt"}]}`, newest first |
+| `GET /v1/vault/{id}/versions/{n}` | write token | — | like `GET`, or `404` |
+| `DELETE /v1/vault/{id}` | delete token | — | `204` (vault and all versions), `401`, `404`. The write token never deletes. |
+
+Limits and retention:
+
+- 256 KiB per blob (`413`), 60 writes per hour per vault (`429`), 5 new vaults per IP per 24 h (`429`, kept in memory, so it resets on restart), `MAX_VAULTS` vaults (`507`), 64 MiB per vault summing its versions (`507`).
+- Retention runs on every write: every version of the last 24 h is kept; older ones only the last of each UTC day, for 90 days. The newest version is never deleted.
+- The vault routes are not CORS-enabled: only the app calls them.
+
+Channel routes:
 
 Behaviour to know:
 
@@ -56,4 +92,5 @@ Behaviour to know:
 ## Deployment
 
 The production relay runs on Coolify at `https://relay.naofoibugfoifeature.com.br`, built from this
-folder's Dockerfile, behind Coolify's proxy (so `TRUST_PROXY=1`).
+folder's Dockerfile, behind Coolify's proxy (so `TRUST_PROXY=1`). Set `DATABASE_URL` to the
+Postgres in the same Coolify project to turn the vault routes on.
