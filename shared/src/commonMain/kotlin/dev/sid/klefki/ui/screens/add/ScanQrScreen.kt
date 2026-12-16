@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +60,9 @@ import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class Access { Scanning, Asking, Denied }
+internal enum class Access { Scanning, Asking, Denied }
 
-private fun CameraStatus.toAccess() = when (this) {
+internal fun CameraStatus.toAccess() = when (this) {
     CameraStatus.Granted -> Access.Scanning
     CameraStatus.Denied -> Access.Asking
     CameraStatus.DeniedForever -> Access.Denied
@@ -71,17 +72,30 @@ private fun CameraStatus.toAccess() = when (this) {
 // perguntar; negada de vez (ou depois de um "Não permitir") mostra a tela de câmera negada.
 @Composable
 fun ScanQrScreen(app: AppState) {
+    val access by rememberCameraAccess(app)
+    if (access == Access.Denied) {
+        CameraDenied(app, "Ler QR", "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.") {
+            Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
+        }
+    } else {
+        Scanner(app, scanning = access == Access.Scanning)
+    }
+}
+
+// O estado da câmera de uma tela de leitura: pede a permissão quando o app ainda pode perguntar e, quem libera
+// nos Ajustes, volta ao app com a câmera pronta.
+@Composable
+internal fun rememberCameraAccess(app: AppState): State<Access> {
     val camera = app.platform.camera
-    var access by remember { mutableStateOf(camera.status().toAccess()) }
+    val access = remember { mutableStateOf(camera.status().toAccess()) }
     val visible by app.visible.collectAsState()
-    LaunchedEffect(access) {
-        if (access == Access.Asking) access = if (camera.request() == CameraStatus.Granted) Access.Scanning else Access.Denied
+    LaunchedEffect(access.value) {
+        if (access.value == Access.Asking) access.value = if (camera.request() == CameraStatus.Granted) Access.Scanning else Access.Denied
     }
-    // Quem libera a câmera nos Ajustes volta ao app com ela pronta.
     LaunchedEffect(visible) {
-        if (visible && access == Access.Denied && camera.status() == CameraStatus.Granted) access = Access.Scanning
+        if (visible && access.value == Access.Denied && camera.status() == CameraStatus.Granted) access.value = Access.Scanning
     }
-    if (access == Access.Denied) CameraDenied(app) else Scanner(app, scanning = access == Access.Scanning)
+    return access
 }
 
 @Composable
@@ -215,11 +229,11 @@ internal fun DuplicateDialog(p: ParsedAccount, existing: Account, app: AppState,
     }
 }
 
-// Câmera negada (frame 3.4, segunda coluna): o motivo, o caminho para liberar e a saída por digitar a chave.
+// Câmera negada (frames 3.4 e 6.10): o motivo, o caminho para liberar e, em [secondary], a saída que a tela oferece.
 @Composable
-private fun CameraDenied(app: AppState) {
+internal fun CameraDenied(app: AppState, title: String, body: String, secondary: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
-        TopBar(title = "Ler QR", onBack = { app.pop() })
+        TopBar(title = title, onBack = { app.pop() })
         Column(
             Modifier.weight(1f).padding(start = KlefkiSpacing.s5, end = KlefkiSpacing.s5, bottom = 64.dp),
             verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3, Alignment.CenterVertically),
@@ -238,13 +252,10 @@ private fun CameraDenied(app: AppState) {
                 Modifier.semantics { heading() },
                 style = KlefkiType.lg.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
             )
-            BasicText(
-                "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.",
-                style = KlefkiType.md.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center),
-            )
+            BasicText(body, style = KlefkiType.md.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center))
             Column(Modifier.padding(top = KlefkiSpacing.s4), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3)) {
                 Button("Abrir ajustes", { app.platform.camera.openAppSettings() }, width = ButtonWidth.Full, icon = IconName.Settings)
-                Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
+                secondary()
             }
         }
     }
