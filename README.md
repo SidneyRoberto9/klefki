@@ -1,58 +1,121 @@
+<div align="center">
+
+<img src="brand/logo/final/svg/klefki-icon.svg" width="96" alt="Klefki icon">
+
 # Klefki
 
-Klefki is a self-hosted TOTP authenticator for Android with a browser extension that fills the code on your PC; the interface is in Brazilian Portuguese.
+**Two-factor codes on your phone, filled in for you on your PC.**
 
-O Klefki é um autenticador TOTP sem dependência de nuvem. Os códigos ficam só no celular, e a extensão preenche o campo de código na página do PC depois que você aprova no celular.
+[![CI](https://github.com/SidneyRoberto9/klefki/actions/workflows/ci.yml/badge.svg)](https://github.com/SidneyRoberto9/klefki/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/SidneyRoberto9/klefki?label=release)](https://github.com/SidneyRoberto9/klefki/releases/latest)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-## Instalação
+[**Download the latest release**](https://github.com/SidneyRoberto9/klefki/releases/latest) · Android · Chrome, Edge and Firefox
 
-Baixe os arquivos na página de Releases do GitHub deste repositório.
+</div>
 
-- **Celular (Android):** instale o APK. Há um APK por arquitetura (ABI); a maioria dos aparelhos usa o `arm64-v8a`. O `armeabi-v7a` serve para aparelhos de 32 bits e o `x86_64` é só para emulador.
-- **Extensão (Chrome, Edge, Firefox):** baixe o zip da extensão e descompacte.
-  - Chrome e Edge: abra `chrome://extensions` (`edge://extensions` no Edge), ative o modo do desenvolvedor, clique em "Carregar sem compactação" e escolha a pasta descompactada.
-  - Firefox: abra `about:debugging#/runtime/this-firefox` e use "Carregar extensão temporária"; escolha o `manifest.json` da pasta do Firefox. A extensão temporária some ao fechar o navegador.
+![A sign-in page asking for a two-factor code on the PC, and Klefki on the phone sending it](docs/screenshots/hero.png)
 
-## Como funciona e segurança
+Klefki is a TOTP authenticator for Android with a companion browser extension. When a site on your computer asks for
+a two-factor code, the extension asks your phone. You open Klefki, it shows which site is asking, and the code lands in
+the field on the PC. Everything between the two is end-to-end encrypted.
 
-Você pareia o celular com o navegador lendo um QR code. Quando uma página pede o código, a extensão envia um pedido ao celular, você aprova lá e o código volta para a extensão, que preenche o campo.
+## Why
 
-- Os dois lados conversam por um relay que só guarda blobs cifrados de ponta a ponta por 60 s. Ele nunca vê o conteúdo, e não registra corpos nem canais.
-- O envio automático só acontece depois de uma confirmação explícita para cada computador e cada origem (site).
-- A chave privada da extensão não é exportável (non-extractable).
-- Os backups são cifrados.
-- O esquema é ECDH P-256, HKDF-SHA256 e AES-256-GCM. Os detalhes e os vetores de teste estão em [protocol/README.md](protocol/README.md).
+Two-factor codes protect almost every account worth having, and every one of them ends the same way: pick up the
+phone, unlock it, find the account, and type six digits into the computer before the timer runs out. Several times a
+day.
 
-Para reportar uma vulnerabilidade, veja [SECURITY.md](SECURITY.md).
+The usual ways out make you trade something away. Desktop authenticators put the second factor on the same machine as
+the password. Synced authenticators hand your secrets to a vendor's cloud you cannot inspect. Browser autofill of codes
+usually means a password manager holding everything.
 
-## Estrutura do repositório
+Klefki keeps the secrets on the phone, where the second factor belongs, and only removes the typing. The bridge to the
+PC carries sealed messages through a small relay that can be self-hosted and never sees a code, a site or an account
+name. The whole thing is open source.
 
-| Pasta | Conteúdo |
-|---|---|
-| `shared/` | Lógica compartilhada em Kotlin Multiplatform e Compose Multiplatform. |
-| `androidApp/` | App Android. O iOS está planejado, mas ainda não foi feito. |
-| `extension/` | Extensão MV3 para Chrome, Edge e Firefox, em TypeScript com esbuild. |
-| `relay/` | Relay em Node que guarda blobs cifrados com TTL de 60 s. |
-| `protocol/` | Especificação do protocolo e `vectors.json`. |
-| `brand/` | Kit do logotipo, gerado por `brand/logo/build.py`. |
-| `docs/superpowers/` | Specs e planos de desenvolvimento. |
-| `DESIGN.md` | Brief de design. |
+## Features
 
-## Compilar do código-fonte
+- **Fills the code on your PC.** The extension spots the code field, asks the phone, and fills it in once you open
+  Klefki. It never submits the form for you.
+- **One tap, then none.** The first time a computer asks for a site, you confirm the account. After that, codes for
+  that site go to that computer as soon as you unlock.
+- **Built against phishing.** The phone always shows the full address of the site asking. Automatic sending only
+  happens for the exact origin you confirmed, over HTTPS, from the computer you confirmed it on. Look-alike domains
+  start from zero.
+- **Biometric lock.** Fingerprint or face unlock, with the device PIN as fallback, and the app locks again after a
+  delay you choose.
+- **Organized the way you think.** Groups that collapse, search, nicknames for accounts that share a service, and
+  drag to reorder. Service logos for the big names, initials for the rest.
+- **Easy to bring your accounts in.** Scan a QR code, type the key, or import from Google Authenticator, Aegis and
+  2FAS.
+- **Encrypted backups.** Export everything to one file sealed with AES-256-GCM and a key derived from your password
+  (PBKDF2-SHA256, 600,000 rounds).
+- **Private by default.** Screenshots of the app are blocked, copied codes are marked sensitive and cleared from the
+  clipboard, and there are no ads, accounts or analytics.
+- **Works in Chrome, Edge and Firefox.**
 
-```bash
-# App Android
-./gradlew :androidApp:assembleRelease
+The interface is in Brazilian Portuguese.
 
-# Extensão
-cd extension && npm ci && npm test && npm run build
+## How it works
 
-# Relay
-cd relay && npm test
+```mermaid
+sequenceDiagram
+    participant P as Page on the PC
+    participant E as Klefki extension
+    participant R as Relay
+    participant K as Klefki on the phone
+    P->>E: code field appears
+    E->>R: sealed request (site, time)
+    K->>R: unlock: any requests?
+    R-->>K: sealed request
+    K->>K: shows the site, you confirm the account
+    K->>R: sealed code
+    R-->>E: sealed code
+    E->>P: fills the field (same site only)
 ```
 
-## Licença
+Pairing is one QR code: the phone and the browser agree on a key with ECDH P-256, and from then on every message is
+sealed with AES-256-GCM, bound to its channel and purpose. The relay only stores those sealed blobs for 60 seconds.
+The extension's private key cannot be exported, and it re-checks that the page is still on the same site before
+filling anything. The full protocol, with test vectors shared by the app and the extension, is in
+[protocol/README.md](protocol/README.md).
 
-AGPL-3.0-or-later; veja o arquivo [LICENSE](LICENSE). Na prática: quem distribuir ou rodar uma versão modificada como serviço precisa publicar o código-fonte dela sob a mesma licença.
+## Screenshots
 
-Klefki é um nome de Pokémon, marca da Nintendo/Game Freak; este projeto não tem relação com elas.
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/app-codes.png" width="240" alt="The code list with GitHub, Google, Cloudflare and other accounts"><br><sub>Codes</sub></td>
+    <td align="center"><img src="docs/screenshots/app-groups.png" width="240" alt="The code list with an open Google group and a closed Work group"><br><sub>Groups</sub></td>
+    <td align="center"><img src="docs/screenshots/app-request.png" width="240" alt="The request sheet sending a GitHub code to a notebook"><br><sub>A computer asks for a code</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/app-pick.png" width="240" alt="The request sheet asking which Google account to send"><br><sub>Choose the account once</sub></td>
+    <td align="center"><img src="docs/screenshots/app-computers.png" width="240" alt="The list of paired computers"><br><sub>Paired computers</sub></td>
+    <td align="center"><img src="docs/screenshots/app-lock.png" width="240" alt="The lock screen asking for biometrics"><br><sub>Biometric lock</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/browser-filled.png" width="420" alt="The extension popup confirming the code was filled on github.com"><br><sub>Filled on the PC</sub></td>
+    <td align="center"><img src="docs/screenshots/browser-pair.png" width="420" alt="The extension popup showing the pairing QR code"><br><sub>Pair with one QR code</sub></td>
+  </tr>
+</table>
+
+## Roadmap
+
+- **iPhone app**, from the same shared code.
+- **End-to-end encrypted cloud backup** to your own server, restorable with a 24-word recovery code.
+- **Accounts linked to sites**, so a site you confirmed once is found from any computer.
+
+## Security
+
+Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). Anyone who distributes Klefki, or runs a modified version of it as a service, must
+publish their source under the same license.
+
+Klefki is the name of a Pokémon, a trademark of Nintendo and Game Freak. This project is not affiliated with them.
