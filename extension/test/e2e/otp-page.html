@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Two-factor sign in</title>
+    <style>
+      body { font: 16px sans-serif; margin: 48px; }
+      input { width: 340px; padding: 8px; font-size: 18px; }
+    </style>
+  </head>
+  <body>
+    <h1>Verify it is you</h1>
+    <form id="f" action="/never-submitted" method="post">
+      <label for="otp">Authentication code</label><br />
+      <input id="otp" name="otp" autocomplete="one-time-code" inputmode="numeric" maxlength="6" />
+      <button type="submit">Verify</button>
+    </form>
+    <script>
+      window.__submits = 0;
+      document.getElementById("f").addEventListener("submit", (e) => {
+        e.preventDefault();
+        window.__submits += 1;
+      });
+    </script>
+  </body>
+</html>
