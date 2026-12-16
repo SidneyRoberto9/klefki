@@ -2,9 +2,14 @@
 export type OtpField = HTMLInputElement | HTMLInputElement[];
 
 const TEXTLIKE = new Set(["", "text", "tel", "number"]); // password, hidden, email, search... never hold a code
-const STRONG = /otp|totp|2fa|mfa|one.?time/i;
-const WEAK = /code|c[oó]digo|token|verification|verifica[cç][aã]o/i;
-const NOT_OTP = /zip|postal|post.?code|promo|coupon|cupom|voucher|country|area.?code|\bcep\b/i;
+// All three run on `words(hint)`: lower case, camelCase and punctuation split into spaces ("otpCode", "user[otp]").
+// STRONG tokens must stand alone, so `footprint` and `notPrimary` do not match `otp`.
+const STRONG = /(?<!\p{L})(otp|totp|2fa|mfa|one ?time|two ?factor)(?!\p{L})/u;
+const WEAK = /code|c[oó]digo|token|verification|verifica[cç][aã]o/;
+const NOT_OTP =
+  /zip|postal|post ?code|promo|coupon|cupom|voucher|country|area ?code|captcha|cvv|cvc|csc|security|invite|referral|gift|discount|(?<!\p{L})cep(?!\p{L})/u;
+// autocomplete tokens that say "this field holds something else" (off/on/empty do not disqualify)
+const OTHER_AUTOCOMPLETE = /^(cc-.+|postal-code|email|username|(new|current)-password|name|.+-name|.*address.*|country.*|tel.*|organization.*|bday.*|sex|url|transaction-.+)$/;
 const HIDDEN_STYLE = /(^|;)\s*(display\s*:\s*none|visibility\s*:\s*hidden)/i;
 
 // getAttribute, not el.type: linkedom has no `type` property and it is the same thing in a browser.
@@ -29,8 +34,17 @@ const labelText = (el: HTMLInputElement) => {
   return [...own, ...(wrap ? [wrap] : [])].map((l) => l.textContent ?? "").join(" ");
 };
 
+const words = (s: string) =>
+  s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .toLowerCase();
+
 const hintText = (el: HTMLInputElement) =>
-  [el.getAttribute("name"), el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), labelText(el)].join(" ");
+  words([el.getAttribute("name"), el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), labelText(el)].join(" "));
+
+const autocompleteOf = (el: Element) => (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 
 const looksLikeCode = (el: HTMLInputElement) => {
   const hint = hintText(el);
@@ -44,7 +58,11 @@ const looksLikeCode = (el: HTMLInputElement) => {
 
 export function findOtpField(doc: Document): OtpField | null {
   const all = [...doc.querySelectorAll("input")].filter(
-    (el) => TEXTLIKE.has(typeOf(el)) && !el.hasAttribute("readonly") && !invisible(el),
+    (el) =>
+      TEXTLIKE.has(typeOf(el)) &&
+      !el.hasAttribute("readonly") &&
+      !autocompleteOf(el).some((t) => OTHER_AUTOCOMPLETE.test(t)) &&
+      !invisible(el),
   );
 
   // Split OTP: a run of exactly 6 or 8 neighbouring maxlength=1 inputs (neighbouring = consecutive among the visible
@@ -59,7 +77,7 @@ export function findOtpField(doc: Document): OtpField | null {
     return group.length === 6 || group.length === 8 ? group : null;
   };
 
-  const explicit = all.find((el) => (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).includes("one-time-code"));
+  const explicit = all.find((el) => autocompleteOf(el).includes("one-time-code"));
   if (explicit) {
     if (maxLen(explicit) !== 1) return explicit;
     const group = run(explicit);
