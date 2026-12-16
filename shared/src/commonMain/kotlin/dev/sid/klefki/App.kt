@@ -28,6 +28,8 @@ import dev.sid.klefki.ui.screens.add.ScanQrScreen
 import dev.sid.klefki.ui.screens.backup.ExportScreen
 import dev.sid.klefki.ui.screens.backup.ImportScreen
 import dev.sid.klefki.ui.screens.codes.CodesScreen
+import dev.sid.klefki.ui.screens.computers.ComputersScreen
+import dev.sid.klefki.ui.screens.computers.PairScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
 import dev.sid.klefki.ui.screens.lock.LockScreen
@@ -103,6 +105,8 @@ internal fun AppRoutes(app: AppState) {
             Route.ClockSync -> ClockSyncScreen(app)
             Route.ExportBackup -> ExportScreen(app)
             Route.Import -> ImportScreen(app)
+            Route.PairedComputers -> ComputersScreen(app)
+            Route.PairComputer -> PairScreen(app)
             else -> Placeholder(route)
         }
     }

@@ -5,7 +5,9 @@ import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
+import dev.sid.klefki.pairing.RequestHandler
 import dev.sid.klefki.ui.screens.codes.CodesState
+import dev.sid.klefki.ui.screens.computers.ComputersState
 import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.settings.SettingsState
@@ -77,6 +79,9 @@ class AppState(
     val account = AccountState(repo, platform)
 
     val settings = SettingsState(repo, platform, clock)
+
+    /** Computadores pareados e o fluxo de parear; o [RequestHandler] conta o tempo em milissegundos (como o `ts` do protocolo). */
+    val computers = ComputersState(repo, platform, RequestHandler(repo, platform.relay, millis), millis, onPaired = { pop() })
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
