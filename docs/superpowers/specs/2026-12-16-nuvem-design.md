@@ -66,7 +66,7 @@ ler.
 - **Conteúdo:** `AES-256-GCM(encKey, iv aleatório de 12 bytes, json do cofre sem computers e siteChoices)`, com AAD
   `"klefki/cloud|<vaultId>|<version>"`. O AAD impede trocar blobs entre versões e cofres.
 - **Envelope:** `{"v":1,"iv":…,"ct":…}`, que o servidor guarda opaco.
-- **Limite:** 1 MiB por blob, folgado para milhares de contas.
+- **Limite:** 256 KiB por blob, folgado para milhares de contas (um cofre de 100 contas tem cerca de 30 KiB).
 
 ### Servidor (relay, mesmo app no Coolify)
 - Banco Postgres novo no mesmo projeto do Coolify, com o volume persistente do Coolify.
@@ -77,7 +77,7 @@ ler.
 - **Retenção (decisão de quem desenhou, depois da revisão):**
   - O servidor mantém todas as versões das últimas 24 h e uma por dia (a última do dia) por 90 dias.
   - Nunca apaga a mais recente.
-  - Limite de 120 escritas por hora por cofre.
+  - Limite de 60 escritas por hora por cofre.
   - Motivo: "as últimas 30" deixaria 30 envios de lixo, com um token roubado ou só com uso normal intenso, empurrarem
     para fora todas as versões boas.
 - Endpoints, todos com `Authorization: Bearer <writeToken>` (o servidor compara hashes; o id sozinho não abre nada):
@@ -89,6 +89,12 @@ ler.
   - `GET /v1/vault/{id}/versions/{n}`: uma versão antiga.
   - `DELETE /v1/vault/{id}` com `Authorization: Bearer <deleteToken>`: só para "Gerar código novo" (ver Casos de borda).
     O token de escrita não apaga nada.
+- **Acesso aberto, com cotas (decisão do usuário, 2026-12-16):** qualquer instalação do app pode criar um cofre, sem
+  convite. As cotas protegem o servidor:
+  - no máximo 5 cofres novos por IP a cada 24 h (`429` além disso);
+  - no máximo `MAX_VAULTS` cofres no total (variável de ambiente, padrão 500; `507` além disso);
+  - no máximo 64 MiB guardados por cofre somando as versões; além disso o `PUT` responde `507` e o app mostra o erro
+    na linha "Nuvem" (nunca falha calada).
 - Limite de taxa por IP e por cofre. Os logs não registram corpo, token nem id inteiro.
 - Os endpoints de repasse atuais (`/v1/c/...`) não mudam.
 
@@ -139,8 +145,8 @@ ler.
   app baixa, decifra e liga a nuvem com o mesmo código.
 
 ## Garantia, com honestidade
-"Não perder de todo modo" vira três cópias em lugares diferentes, mais o histórico de 30 versões no banco e de 30 dias
-no R2. A perda só acontece se o celular, o servidor do Coolify e o R2 se perderem juntos, ou se o usuário perder o
+"Não perder de todo modo" vira três cópias em lugares diferentes, mais o histórico no banco (todas as versões de 24 h e
+uma por dia por 90 dias) e 30 dias de backups no R2. A perda só acontece se o celular, o servidor do Coolify e o R2 se perderem juntos, ou se o usuário perder o
 celular **e** o código de recuperação. O código de recuperação é a peça que só o usuário pode guardar: o app vai
 insistir nisso. O backup manual em arquivo continua existindo.
 
