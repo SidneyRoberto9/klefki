@@ -51,8 +51,8 @@ jobs:
       # compileSdk is 37.2 (release(37) { minorApiLevel = 2 }); the runner image may not have it yet.
       - name: Install Android platform and build tools
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
 
       - name: Test shared
         run: ./gradlew :shared:testAndroidHostTest
