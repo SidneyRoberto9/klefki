@@ -2,6 +2,7 @@
   "name": "klefki-extension",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "test": "node --max-old-space-size=1024 --test test/*.test.ts",
