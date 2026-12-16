@@ -1,0 +1,484 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createBackground } from "../src/background.ts";
+import type { Snapshot, RequestReply } from "../src/messages.ts";
+import { memoryStore } from "../src/store.ts";
+import {
+  b64uEncode,
+  deriveSessionKey,
+  exportPublic,
+  generateKeyPair,
+  importPublic,
+  open,
+  parsePairUri,
+  seal,
+} from "../src/protocol.ts";
+
+const RELAY = "https://relay.test";
+const ACCENT = "#A970FF";
+const OK = "#5FC98A";
+
+const until = async (cond: () => boolean, what = "condition") => {
+  for (let i = 0; i < 400; i++) {
+    if (cond()) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+
+const makeClock = () => {
+  let t = 1_700_000_000_000;
+  let n = 0;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    now: () => t,
+    setTimeout: (fn: () => void, ms: number) => {
+      timers.set(++n, { at: t + ms, fn });
+      return n;
+    },
+    clearTimeout: (id: unknown) => void timers.delete(id as number),
+    advance(ms: number) {
+      const end = t + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        t = Math.max(t, due[1].at);
+        due[1].fn();
+      }
+      t = end;
+    },
+  };
+};
+
+const makeRelay = () => {
+  const slots = new Map<string, string>();
+  const waiters = new Map<string, Set<(blob: string) => void>>();
+  const log: { method: string; channel: string; slot: string; wait: string | null }[] = [];
+  const r = {
+    down: false,
+    slots,
+    log,
+    put(channel: string, slot: string, blob: string) {
+      const key = `${channel}/${slot}`;
+      slots.set(key, blob);
+      for (const w of waiters.get(key) ?? []) w(blob);
+      waiters.delete(key);
+    },
+    count: (method: string, slot: string) => log.filter((l) => l.method === method && l.slot === slot).length,
+    fetch: async (url: string | URL, init: RequestInit = {}): Promise<Response> => {
+      if (r.down) throw new TypeError("fetch failed");
+      const u = new URL(url);
+      const m = u.pathname.match(/^\/v1\/c\/([^/]+)\/(pair|req|res)$/);
+      assert.ok(m, `unexpected url ${url}`);
+      const [, channel, slot] = m;
+      const method = init.method ?? "GET";
+      const key = `${channel}/${slot}`;
+      log.push({ method, channel, slot, wait: u.searchParams.get("wait") });
+      if (method === "PUT") {
+        r.put(channel, slot, JSON.parse(String(init.body)).blob);
+        return new Response(null, { status: 204 });
+      }
+      if (method === "DELETE") {
+        slots.delete(key);
+        return new Response(null, { status: 204 });
+      }
+      const blob = slots.get(key);
+      if (blob) return Response.json({ blob });
+      return new Promise<Response>((ok, fail) => {
+        const w = (b: string) => ok(Response.json({ blob: b }));
+        const set = waiters.get(key) ?? new Set();
+        set.add(w);
+        waiters.set(key, set);
+        init.signal?.addEventListener("abort", () => {
+          set.delete(w);
+          fail(new DOMException("aborted", "AbortError"));
+        });
+      });
+    },
+  };
+  return r;
+};
+
+const setup = () => {
+  const clock = makeClock();
+  const relay = makeRelay();
+  const store = memoryStore();
+  const urls = new Map<number, string>();
+  const sent: { tabId: number; msg: any }[] = [];
+  const badges: [string, string | undefined][] = [];
+  const env = {
+    clock,
+    relay,
+    store,
+    urls,
+    sent,
+    badges,
+    fillReply: { filled: true } as { filled: boolean },
+    changes: 0,
+  };
+  const bg = createBackground({
+    store,
+    fetch: relay.fetch as typeof fetch,
+    now: clock.now,
+    setTimeout: clock.setTimeout,
+    clearTimeout: clock.clearTimeout,
+    tabs: {
+      get: async (id) => {
+        if (!urls.has(id)) throw new Error("no tab");
+        return { url: urls.get(id) };
+      },
+      sendMessage: async (tabId, msg) => {
+        sent.push({ tabId, msg });
+        return msg.type === "fill" ? env.fillReply : undefined;
+      },
+    },
+    badge: (text, color) => void badges.push([text, color]),
+    deviceName: () => "Chrome · Linux",
+    defaultRelay: RELAY,
+  });
+  return Object.assign(env, { bg });
+};
+type Env = ReturnType<typeof setup>;
+
+const state = (e: Env, tabId?: number) => e.bg.handle({ type: "state", tabId }) as Promise<Snapshot>;
+
+// Plays the phone: scans the pair URI and uploads a pairing blob. Returns the shared session key.
+const phonePairs = async (e: Env, opts: { device?: string; m?: unknown; forgedChannel?: boolean } = {}) => {
+  const snap = await state(e);
+  const p = parsePairUri(snap.pairUri!);
+  const kp = await generateKeyPair();
+  const key = await deriveSessionKey(kp.privateKey, await importPublic(p.pub), p.channel);
+  const m = opts.m ?? (await seal(key, p.channel, "pair", "klefki-pair"));
+  const json = JSON.stringify({ v: 1, k: await exportPublic(kp.publicKey), n: opts.device ?? "Pixel 8", m });
+  e.relay.put(p.channel, "pair", b64uEncode(new TextEncoder().encode(json)));
+  return { key, channel: p.channel };
+};
+
+const pair = async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairs(e);
+  let s: Snapshot | undefined;
+  for (let i = 0; i < 400 && s?.state !== "idle"; i++) {
+    s = await state(e);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.equal(s?.state, "idle");
+  return { e, phone };
+};
+
+type Phone = Awaited<ReturnType<typeof pair>>["phone"];
+
+const request = async (e: Env, tabId: number, origin: string) => {
+  e.urls.set(tabId, `${origin}/two-factor`);
+  const reply = (await e.bg.handle({ type: "request", tabId, origin })) as RequestReply;
+  assert.equal(reply.ok, true);
+  return reply.ok ? reply.id : "";
+};
+
+const readReq = async (e: Env, phone: Phone) => {
+  const key = `${phone.channel}/req`;
+  await until(() => e.relay.slots.has(key), "req blob");
+  return open<{ t: string; id: string; o: string; ts: number }>(phone.key, phone.channel, "req", e.relay.slots.get(key)!);
+};
+
+const phoneAnswers = async (e: Env, phone: Phone, body: Record<string, unknown>) =>
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { ...body, ts: e.clock.now() }));
+
+const waitState = async (e: Env, want: Snapshot["state"], tabId?: number) => {
+  let last = "";
+  for (let i = 0; i < 400; i++) {
+    last = (await state(e, tabId)).state;
+    if (last === want) return;
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  assert.fail(`state is ${last}, wanted ${want}`);
+};
+
+// ---------- pairing ----------
+
+test("pair:start makes a 22-char channel and long-polls the pair slot", async () => {
+  const e = setup();
+  const snap = (await e.bg.handle({ type: "pair:start" })) as Snapshot;
+  assert.equal(snap.state, "pairing");
+  const p = parsePairUri(snap.pairUri!);
+  assert.equal(p.channel.length, 22);
+  assert.equal(p.relay, RELAY);
+  assert.equal(p.name, "Chrome · Linux");
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  assert.deepEqual(e.relay.log[0], { method: "GET", channel: p.channel, slot: "pair", wait: "25" });
+  assert.equal(snap.pairExpiresAt, e.clock.now() + 5 * 60_000);
+});
+
+test("a valid pairing blob stores the session, deletes the slot and goes idle with the device name", async () => {
+  const { e } = await pair();
+  const s = await state(e);
+  assert.equal(s.device, "Pixel 8");
+  assert.equal(s.pairUri, null);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "delete pair");
+  assert.ok(await e.store.get("session"));
+  assert.equal(await e.store.get("pending"), undefined);
+});
+
+test("a blob whose m does not open keeps the extension in pairing and does not touch the slot", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  await phonePairs(e, { m: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" });
+  await new Promise((r) => setTimeout(r, 50));
+  e.clock.advance(1000); // backs off instead of hammering the relay with the same bad blob
+  await until(() => e.relay.count("GET", "pair") > 1, "second poll after the bad blob");
+  assert.equal((await state(e)).state, "pairing");
+  assert.equal(await e.store.get("session"), undefined);
+  assert.equal(e.relay.count("DELETE", "pair"), 0);
+});
+
+test("a blob that opens but is not the pairing marker is ignored", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const snap = await state(e);
+  const ch = parsePairUri(snap.pairUri!).channel;
+  const kp = await generateKeyPair();
+  const key = await deriveSessionKey(kp.privateKey, await importPublic(parsePairUri(snap.pairUri!).pub), ch);
+  await phonePairs(e, { m: await seal(key, ch, "pair", "something-else") });
+  await new Promise((r) => setTimeout(r, 50));
+  e.clock.advance(1000);
+  await until(() => e.relay.count("GET", "pair") > 1, "second poll");
+  assert.equal((await state(e)).state, "pairing");
+});
+
+test("the QR is replaced after 5 minutes while the popup is open, and dropped when it is not", async () => {
+  const open1 = setup();
+  const unsub = open1.bg.subscribe(() => {});
+  const first = (await open1.bg.handle({ type: "pair:start" })) as Snapshot;
+  await until(() => open1.relay.count("GET", "pair") > 0, "poll");
+  open1.clock.advance(5 * 60_000);
+  await until(() => open1.relay.log.filter((l) => l.slot === "pair").some((l) => l.channel !== parsePairUri(first.pairUri!).channel), "new channel polled");
+  const second = await state(open1);
+  assert.equal(second.state, "pairing");
+  assert.notEqual(parsePairUri(second.pairUri!).channel, parsePairUri(first.pairUri!).channel);
+  assert.notEqual(parsePairUri(second.pairUri!).pub, parsePairUri(first.pairUri!).pub);
+  unsub();
+
+  const closed = setup();
+  await closed.bg.handle({ type: "pair:start" });
+  closed.clock.advance(5 * 60_000);
+  await waitState(closed, "unpaired");
+});
+
+// ---------- requests ----------
+
+test("request while unpaired is refused", async () => {
+  const e = setup();
+  e.urls.set(1, "https://github.com/x");
+  const r = (await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" })) as RequestReply;
+  assert.deepEqual(r, { ok: false, error: "unpaired" });
+});
+
+test("request with the relay down shows offline, and retry re-sends the same request", async () => {
+  const { e, phone } = await pair();
+  e.relay.down = true;
+  e.urls.set(1, "https://github.com/x");
+  await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await waitState(e, "offline");
+  e.relay.down = false;
+  e.clock.advance(10_000);
+  await e.bg.handle({ type: "retry" });
+  const req = await readReq(e, phone);
+  assert.equal(req.o, "https://github.com");
+  await waitState(e, "waiting");
+  assert.equal((await state(e)).deadline, req.ts + 60_000);
+});
+
+test("request puts a sealed req on the relay and shows waiting with the accent badge", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 1, "https://github.com");
+  const req = await readReq(e, phone);
+  assert.equal(req.t, "req");
+  assert.equal(req.id, id);
+  assert.equal(req.o, "https://github.com");
+  assert.equal(req.ts, e.clock.now());
+  const s = await state(e);
+  assert.equal(s.state, "waiting");
+  assert.equal(s.site, "github.com");
+  assert.equal(s.deadline, e.clock.now() + 60_000);
+  assert.deepEqual(e.badges.at(-1), [" ", ACCENT]);
+  await until(() => e.relay.count("GET", "res") > 0, "res long-poll");
+});
+
+test("reject nomatch shows nomatch and deletes the res slot", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 1, "https://github-login.co");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "reject", id, r: "nomatch" });
+  await waitState(e, "nomatch");
+  assert.equal((await state(e)).site, "github-login.co");
+  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  assert.equal(e.sent.length, 0);
+  assert.equal(e.badges.at(-1)?.[0], "");
+});
+
+test("reject expired shows expired, reject ignored goes back to idle", async () => {
+  const { e, phone } = await pair();
+  let id = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "reject", id, r: "expired" });
+  await waitState(e, "expired");
+  await e.bg.handle({ type: "request:cancel" });
+  e.relay.slots.delete(`${phone.channel}/req`);
+  id = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "reject", id, r: "ignored" });
+  await waitState(e, "idle");
+});
+
+test("60 s without an answer shows expired and stops polling", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await until(() => e.relay.count("GET", "res") > 0, "res long-poll");
+  e.clock.advance(60_000);
+  await waitState(e, "expired");
+  assert.equal(e.badges.at(-1)?.[0], "");
+  assert.equal(e.sent.length, 0);
+});
+
+test("a code is filled only through the tab on the same origin and shows filled with the ok badge", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "filled");
+  assert.deepEqual(e.sent, [{ tabId: 7, msg: { type: "fill", code: "482913", origin: "https://github.com" } }]);
+  assert.deepEqual(e.badges.at(-1), [" ", OK]);
+  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  // the filled state fades back to idle
+  e.clock.advance(60_000);
+  await waitState(e, "idle");
+  assert.equal(e.badges.at(-1)?.[0], "");
+});
+
+test("if the content script could not fill, the popup says notfilled", async () => {
+  const { e, phone } = await pair();
+  e.fillReply = { filled: false };
+  const id = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "notfilled");
+});
+
+test("tab left the origin before the code arrived: notfilled and no fill message", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  e.urls.set(7, "https://github-login.co/two-factor");
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "notfilled");
+  assert.equal((await state(e)).site, "github.com");
+  assert.equal(e.sent.filter((s) => s.msg.type === "fill").length, 0);
+});
+
+test("a closed tab also means notfilled", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  e.urls.delete(7);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "notfilled");
+  assert.equal(e.sent.length, 0);
+});
+
+test("a second request cancels the first: only the newest counts", async () => {
+  const { e, phone } = await pair();
+  const first = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await until(() => e.relay.count("GET", "res") > 0, "first res poll");
+  const second = await request(e, 2, "https://gitlab.com");
+  assert.notEqual(first, second);
+  assert.deepEqual(e.sent, [{ tabId: 1, msg: { type: "cancelled" } }]);
+  for (let i = 0; i < 400 && (await readReq(e, phone)).id !== second; i++) await new Promise((r) => setTimeout(r, 5));
+  // a late answer for the first request is ignored
+  await phoneAnswers(e, phone, { t: "code", id: first, c: "111111" });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await state(e)).state, "waiting");
+  assert.equal((await state(e)).site, "gitlab.com");
+  assert.equal(e.sent.filter((s) => s.msg.type === "fill").length, 0);
+  // the answer for the second one fills tab 2 only
+  await phoneAnswers(e, phone, { t: "code", id: second, c: "222222" });
+  e.clock.advance(1000); // end of the back-off after the stale blob
+  await waitState(e, "filled");
+  assert.deepEqual(e.sent.at(-1), { tabId: 2, msg: { type: "fill", code: "222222", origin: "https://gitlab.com" } });
+});
+
+test("a response with a foreign id is ignored and the request keeps waiting", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await state(e)).state, "waiting");
+  assert.equal(e.sent.length, 0);
+  assert.equal(e.relay.count("DELETE", "res"), 0);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  e.clock.advance(1000); // end of the back-off
+  await waitState(e, "filled");
+});
+
+test("request refuses an origin that is not the tab's origin", async () => {
+  const { e } = await pair();
+  e.urls.set(1, "https://evil.example/x");
+  const r = (await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" })) as RequestReply;
+  assert.deepEqual(r, { ok: false, error: "origin" });
+  assert.equal((await state(e)).state, "idle");
+});
+
+test("request:cancel returns to idle and aborts the poll", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await e.bg.handle({ type: "request:cancel" });
+  await waitState(e, "idle");
+  assert.equal(e.badges.at(-1)?.[0], "");
+});
+
+// ---------- field detection, unpair, options ----------
+
+test("a tab without an OTP field shows nofield while idle", async () => {
+  const { e } = await pair();
+  e.urls.set(3, "https://github.com/settings");
+  await e.bg.handle({ type: "field", found: false }, { tab: { id: 3 } });
+  const s = await state(e, 3);
+  assert.equal(s.state, "nofield");
+  assert.equal(s.site, "github.com");
+  assert.equal((await state(e, 4)).state, "idle");
+  await e.bg.handle({ type: "field", found: true }, { tab: { id: 3 } });
+  assert.equal((await state(e, 3)).state, "idle");
+});
+
+test("a content-script request takes the tab id from the sender", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(5, "https://github.com/two-factor");
+  const r = (await e.bg.handle({ type: "request", origin: "https://github.com" }, { tab: { id: 5 } })) as RequestReply;
+  assert.equal(r.ok, true);
+  await readReq(e, phone);
+});
+
+test("unpair forgets the session", async () => {
+  const { e } = await pair();
+  await e.bg.handle({ type: "unpair" });
+  assert.equal((await state(e)).state, "unpaired");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("relay:set accepts https and http://localhost, rejects the rest", async () => {
+  const e = setup();
+  assert.deepEqual(await e.bg.handle({ type: "relay:set", url: "https://r.example/" }), { ok: true, relay: "https://r.example" });
+  assert.deepEqual(await e.bg.handle({ type: "relay:set", url: "http://localhost:18080" }), { ok: true, relay: "http://localhost:18080" });
+  for (const bad of ["http://r.example", "ftp://x", "nope", "https://u:p@r.example", "https://r.example/?a=1"]) {
+    assert.equal(((await e.bg.handle({ type: "relay:set", url: bad })) as { ok: boolean }).ok, false, bad);
+  }
+  assert.equal((await state(e)).relay, "http://localhost:18080");
+});

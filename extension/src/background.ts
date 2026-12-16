@@ -1,0 +1,438 @@
+// Service worker: pairing with the phone and code requests through the relay (protocol v1).
+import type { FillReply, Message, PopupState, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
+import {
+  b64uDecode,
+  deriveSessionKey,
+  exportPublic,
+  generateKeyPair,
+  importPublic,
+  newChannel,
+  open,
+  pairUri,
+  seal,
+} from "./protocol.ts";
+import { DEFAULT_RELAY, idbStore, normalizeRelay, type Pending, type Session, type Store } from "./store.ts";
+
+const PAIR_TTL = 5 * 60_000; // QR lifetime
+const REQ_TTL = 60_000; // a request is valid for 60 s from its ts
+const RESET_AFTER = 60_000; // finished states fall back to idle
+const POLL_WAIT = 25; // relay long-poll, seconds
+const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept
+const RETRY = 3_000; // relay errors while pairing
+
+export const ACCENT = "#A970FF";
+export const OK = "#5FC98A";
+
+export type Deps = {
+  store: Store;
+  fetch: typeof fetch;
+  now: () => number;
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+  tabs: { get(id: number): Promise<{ url?: string }>; sendMessage(id: number, msg: ToContent): Promise<unknown> };
+  badge: (text: string, color?: string) => void;
+  deviceName: () => string;
+  defaultRelay?: string;
+  keepAlive?: () => void; // pokes an extension API so the service worker is not suspended mid-poll
+};
+
+type Res = { t?: string; id?: string; c?: unknown; r?: unknown };
+
+type Req = {
+  id: string;
+  tabId: number;
+  origin: string;
+  ts: number;
+  state: PopupState;
+  ctl: AbortController;
+  timer?: unknown; // 60 s deadline
+  reset?: unknown; // back to idle
+};
+
+const host = (origin: string) => new URL(origin).host;
+const cleanName = (n: string) => n.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64) || "Celular";
+
+export const createBackground = (deps: Deps) => {
+  const { store, now } = deps;
+  const listeners = new Set<() => void>();
+  const fields = new Map<number, boolean>(); // tabId -> the content script found an OTP field
+  let pairing: { pending: Pending; ctl: AbortController; timer: unknown } | null = null;
+  let starting: Promise<void> | null = null;
+  let cur: Req | null = null;
+  let seq = 0;
+
+  const notify = () => listeners.forEach((f) => f());
+  const relayUrl = async () => (await store.get("relay")) ?? deps.defaultRelay ?? DEFAULT_RELAY;
+  const sleep = (ms: number, signal: AbortSignal) =>
+    new Promise<void>((done) => {
+      const h = deps.setTimeout(done, ms);
+      signal.addEventListener("abort", () => (deps.clearTimeout(h), done()), { once: true });
+    });
+
+  // ---------- pairing ----------
+
+  const stopPairing = () => {
+    if (!pairing) return;
+    pairing.ctl.abort();
+    deps.clearTimeout(pairing.timer);
+    pairing = null;
+  };
+
+  const acceptPairing = async (p: Pending, blob: string): Promise<boolean> => {
+    try {
+      const j = JSON.parse(new TextDecoder().decode(b64uDecode(blob)));
+      if (j?.v !== 1 || typeof j.k !== "string" || typeof j.n !== "string" || typeof j.m !== "string") return false;
+      const key = await deriveSessionKey(p.priv, await importPublic(j.k), p.channel);
+      if ((await open(key, p.channel, "pair", j.m)) !== "klefki-pair") return false;
+      if (pairing?.pending !== p) return false;
+      await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(j.n), pairedAt: now() });
+      await store.del("pending");
+      stopPairing();
+      deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE" }).catch(() => {});
+      notify();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // A blob that does not open is left in the slot (deleting could eat the real one): back off and look again.
+  const pollPairing = async (p: Pending, signal: AbortSignal) => {
+    const url = `${p.relay}/v1/c/${p.channel}/pair`;
+    while (!signal.aborted) {
+      deps.keepAlive?.();
+      try {
+        const r = await deps.fetch(`${url}?wait=${POLL_WAIT}`, { signal });
+        if (r.status === 204) continue;
+        if (!r.ok) throw new Error(String(r.status));
+        const { blob } = await r.json();
+        if (typeof blob === "string" && (await acceptPairing(p, blob))) return;
+        await sleep(BACKOFF, signal);
+      } catch {
+        await sleep(RETRY, signal);
+      }
+    }
+  };
+
+  const runPairing = (p: Pending) => {
+    const ctl = new AbortController();
+    const timer = deps.setTimeout(onPairExpired, Math.max(0, p.expiresAt - now()));
+    pairing = { pending: p, ctl, timer };
+    void pollPairing(p, ctl.signal);
+  };
+
+  // New channel and key (= new QR) while a popup is open to show it; otherwise stop polling.
+  const onPairExpired = () => {
+    stopPairing();
+    if (listeners.size > 0) void startPairing();
+    else void store.del("pending").then(notify);
+  };
+
+  const startPairing = (): Promise<void> => {
+    starting ??= (async () => {
+      stopPairing();
+      const kp = await generateKeyPair();
+      const p: Pending = {
+        priv: kp.privateKey,
+        pub: await exportPublic(kp.publicKey),
+        channel: newChannel(),
+        relay: await relayUrl(),
+        name: deps.deviceName(),
+        expiresAt: now() + PAIR_TTL,
+      };
+      await store.set("pending", p);
+      runPairing(p);
+      notify();
+    })().finally(() => (starting = null));
+    return starting;
+  };
+
+  // After a service worker restart the memory is gone but the QR on screen is still valid.
+  const resumePairing = async () => {
+    if (pairing || starting || (await store.get("session"))) return;
+    const p = await store.get("pending");
+    if (!p) return;
+    if (p.expiresAt > now()) runPairing(p);
+    else await store.del("pending");
+  };
+
+  // ---------- requests ----------
+
+  const originOf = async (tabId: number): Promise<string | null> => {
+    try {
+      const u = new URL((await deps.tabs.get(tabId)).url ?? "");
+      return u.protocol === "http:" || u.protocol === "https:" ? u.origin : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const paint = (r: Req | null) => {
+    if (r?.state === "waiting") deps.badge(" ", ACCENT);
+    else if (r?.state === "filled") deps.badge(" ", OK);
+    else deps.badge("");
+  };
+
+  const clearTimers = (r: Req) => {
+    deps.clearTimeout(r.timer);
+    deps.clearTimeout(r.reset);
+  };
+
+  const drop = (r: Req) => {
+    clearTimers(r);
+    r.ctl.abort();
+    if (cur === r) cur = null;
+    paint(null);
+    notify();
+  };
+
+  // Finished (or failed) states stay visible for a minute, then the popup is idle again.
+  const settle = (r: Req, state: PopupState) => {
+    if (cur !== r) return;
+    clearTimers(r);
+    r.ctl.abort();
+    r.state = state;
+    r.reset = deps.setTimeout(() => cur === r && drop(r), RESET_AFTER);
+    paint(r);
+    notify();
+  };
+
+  const cancelCurrent = () => {
+    const r = cur;
+    if (!r) return;
+    const open = r.state === "waiting" || r.state === "offline";
+    drop(r);
+    if (open) deps.tabs.sendMessage(r.tabId, { type: "cancelled" }).catch(() => {});
+  };
+
+  const deliver = async (r: Req, code: string) => {
+    const origin = await originOf(r.tabId);
+    if (cur !== r) return;
+    if (origin !== r.origin) return settle(r, "notfilled");
+    let filled = false;
+    try {
+      const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin })) as FillReply | undefined;
+      filled = reply?.filled === true;
+    } catch {}
+    settle(r, filled ? "filled" : "notfilled");
+  };
+
+  const run = async (s: Session, r: Req) => {
+    const { signal } = r.ctl;
+    const base = `${s.relay}/v1/c/${s.channel}`;
+    const live = () => cur === r && !signal.aborted;
+    const offline = () => live() && settle(r, "offline");
+    r.state = "waiting";
+    paint(r);
+    notify();
+    try {
+      const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
+      const put = await deps.fetch(`${base}/req`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ blob }),
+        signal,
+      });
+      if (!put.ok) throw new Error(String(put.status));
+    } catch {
+      return offline();
+    }
+    r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
+    while (live()) {
+      deps.keepAlive?.();
+      let msg = null as Res | null;
+      try {
+        const res = await deps.fetch(`${base}/res?wait=${POLL_WAIT}`, { signal });
+        if (res.status === 204) continue;
+        if (!res.ok) throw new Error(String(res.status));
+        const { blob } = await res.json();
+        msg = typeof blob === "string" ? await open<Res>(s.key, s.channel, "res", blob).catch(() => null) : null;
+      } catch {
+        return offline();
+      }
+      if (!live()) return;
+      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause.
+      if (!msg || msg.id !== r.id || (msg.t !== "code" && msg.t !== "reject")) {
+        await sleep(BACKOFF, signal);
+        continue;
+      }
+      if (now() >= r.ts + REQ_TTL) return settle(r, "expired");
+      if (msg.t === "code") {
+        if (typeof msg.c === "string" && /^[0-9A-Za-z]{4,12}$/.test(msg.c)) await deliver(r, msg.c);
+        else settle(r, "notfilled");
+      } else if (msg.r === "nomatch" || msg.r === "expired") {
+        settle(r, msg.r);
+      } else {
+        drop(r); // "ignored": the user dismissed it on the phone, nothing to show
+      }
+      // Consumed. Not when a newer request took over meanwhile: the slot may already hold its answer.
+      if (cur === r || cur === null) deps.fetch(`${base}/res`, { method: "DELETE" }).catch(() => {});
+      return;
+    }
+  };
+
+  const startRequest = async (tabId: number, origin: string): Promise<RequestReply> => {
+    const mine = ++seq;
+    const session = await store.get("session");
+    if (!session) return { ok: false, error: "unpaired" };
+    if ((await originOf(tabId)) !== origin) return { ok: false, error: "origin" };
+    if (mine !== seq) return { ok: false, error: "superseded" };
+    cancelCurrent();
+    const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), state: "waiting", ctl: new AbortController() };
+    cur = r;
+    void run(session, r);
+    return { ok: true, id: r.id };
+  };
+
+  const retry = async (): Promise<RequestReply> => {
+    const r = cur;
+    const session = await store.get("session");
+    if (!r || !session) return { ok: false, error: "unpaired" };
+    if (r.state !== "offline" || now() >= r.ts + REQ_TTL) return startRequest(r.tabId, r.origin);
+    clearTimers(r);
+    r.ctl = new AbortController();
+    void run(session, r);
+    return { ok: true, id: r.id };
+  };
+
+  // ---------- popup state ----------
+
+  const snapshot = async (tabId?: number): Promise<Snapshot> => {
+    await resumePairing();
+    const session = await store.get("session");
+    const s: Snapshot = {
+      state: "unpaired",
+      device: session?.device ?? null,
+      pairedAt: session?.pairedAt ?? null,
+      site: null,
+      deadline: null,
+      pairUri: null,
+      pairExpiresAt: null,
+      relay: await relayUrl(),
+      tabId: null,
+    };
+    if (!session) {
+      if (!pairing) return s;
+      const p = pairing.pending;
+      return { ...s, state: "pairing", pairUri: pairUri(p), pairExpiresAt: p.expiresAt };
+    }
+    s.state = "idle";
+    if (cur) {
+      return {
+        ...s,
+        state: cur.state,
+        site: host(cur.origin),
+        deadline: cur.state === "waiting" ? cur.ts + REQ_TTL : null,
+        tabId: cur.tabId,
+      };
+    }
+    if (tabId !== undefined && fields.get(tabId) === false) {
+      const origin = await originOf(tabId);
+      if (origin) return { ...s, state: "nofield", site: host(origin), tabId };
+    }
+    return s;
+  };
+
+  const setRelay = async (url: string): Promise<RelayReply> => {
+    const relay = normalizeRelay(String(url));
+    if (!relay) return { ok: false, error: "invalid" };
+    await store.set("relay", relay);
+    if (pairing) await startPairing(); // the QR in front of the user must carry the new address
+    notify();
+    return { ok: true, relay };
+  };
+
+  const handle = async (msg: Message, sender?: { tab?: { id?: number } }): Promise<unknown> => {
+    switch (msg?.type) {
+      case "state":
+        return snapshot(msg.tabId);
+      case "pair:start":
+        await resumePairing();
+        if (!pairing && !(await store.get("session"))) await startPairing();
+        return snapshot();
+      case "unpair":
+        stopPairing();
+        cancelCurrent();
+        await store.del("session");
+        await store.del("pending");
+        notify();
+        return snapshot();
+      case "request": {
+        const tabId = msg.tabId ?? sender?.tab?.id;
+        if (typeof tabId !== "number" || typeof msg.origin !== "string") return { ok: false, error: "origin" };
+        return startRequest(tabId, msg.origin);
+      }
+      case "retry":
+        return retry();
+      case "request:cancel":
+        cancelCurrent();
+        return snapshot();
+      case "field": {
+        const tabId = sender?.tab?.id;
+        if (typeof tabId === "number") (fields.set(tabId, msg.found === true), notify());
+        return { ok: true };
+      }
+      case "relay:set":
+        return setRelay(msg.url);
+    }
+  };
+
+  return {
+    handle,
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => void listeners.delete(fn);
+    },
+    tabGone(tabId: number) {
+      if (fields.delete(tabId)) notify();
+    },
+  };
+};
+
+// ---------- wiring (browser only) ----------
+
+const deviceName = () => {
+  const ua = navigator.userAgent;
+  const browser = /Firefox\//.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : "Chrome";
+  const os = /Android/.test(ua)
+    ? "Android"
+    : /Windows/.test(ua)
+      ? "Windows"
+      : /Macintosh|Mac OS X/.test(ua)
+        ? "macOS"
+        : /CrOS/.test(ua)
+          ? "ChromeOS"
+          : /Linux|X11/.test(ua)
+            ? "Linux"
+            : "computador";
+  return `${browser} · ${os}`;
+};
+
+if (typeof chrome !== "undefined" && chrome.runtime?.id) {
+  const bg = createBackground({
+    store: idbStore(),
+    fetch: (url, init) => fetch(url, init),
+    now: () => Date.now(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (h) => clearTimeout(h as number),
+    tabs: chrome.tabs,
+    badge: (text, color) => {
+      chrome.action.setBadgeText({ text });
+      if (color) chrome.action.setBadgeBackgroundColor({ color });
+    },
+    deviceName,
+    keepAlive: () => void chrome.runtime.getPlatformInfo(),
+  });
+  chrome.runtime.onMessage.addListener((msg: Message, sender: unknown, reply: (r: unknown) => void) => {
+    bg.handle(msg, sender as { tab?: { id?: number } }).then(reply, () => reply(undefined));
+    return true;
+  });
+  // The popup holds a port while it is open: it gets told when to re-read the state.
+  chrome.runtime.onConnect.addListener((port: any) => {
+    if (port.name !== "popup") return;
+    const off = bg.subscribe(() => port.postMessage("changed"));
+    port.onDisconnect.addListener(off);
+  });
+  chrome.tabs.onRemoved.addListener((id: number) => bg.tabGone(id));
+  chrome.tabs.onUpdated.addListener((id: number, info: { status?: string }) => info.status === "loading" && bg.tabGone(id));
+}
