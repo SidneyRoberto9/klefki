@@ -23,6 +23,7 @@ await build({
   bundle: true,
   format: "iife", // no module loading in the service worker, content script or pages
   target: ["chrome116", "firefox124"],
+  loader: { ".css": "text" },
   logLevel: "warning",
 });
 

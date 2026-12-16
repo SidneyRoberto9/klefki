@@ -23,7 +23,8 @@ export type Snapshot = {
   tabId: number | null; // tab that owns the open request
 };
 
-// Anyone -> background. `sender.tab.id` is used when `tabId` is missing (content script).
+// Anyone -> background. From a content script only `field`, `request` and `request:cancel` are accepted, and tab and
+// origin are taken from the sender (payload `tabId`/`origin` ignored). Extension pages must send `tabId` themselves.
 export type Message =
   | { type: "state"; tabId?: number }
   | { type: "pair:start" }
