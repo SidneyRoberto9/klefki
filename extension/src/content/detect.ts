@@ -3,8 +3,8 @@ export type OtpField = HTMLInputElement | HTMLInputElement[];
 
 const TEXTLIKE = new Set(["", "text", "tel", "number"]); // password, hidden, email, search... never hold a code
 // All three run on `words(hint)`: lower case, camelCase and punctuation split into spaces ("otpCode", "user[otp]").
-// STRONG tokens must stand alone, so `footprint` and `notPrimary` do not match `otp`.
-const STRONG = /(?<!\p{L})(otp|totp|2fa|mfa|one ?time|two ?factor)(?!\p{L})/u;
+// STRONG tokens must start or end a word (`otpcode`, `smsotp`), never sit inside one (`footprint`, `hotpot`).
+const STRONG = /(?<!\p{L})(otp|totp|2fa|mfa)|(otp|totp|2fa|mfa)(?!\p{L})|(?<!\p{L})(one ?time|two ?factor)(?!\p{L})/u;
 const WEAK = /code|c[oó]digo|token|verification|verifica[cç][aã]o/;
 const NOT_OTP =
   /zip|postal|post ?code|promo|coupon|cupom|voucher|country|area ?code|captcha|cvv|cvc|csc|security|invite|referral|gift|discount|(?<!\p{L})cep(?!\p{L})/u;

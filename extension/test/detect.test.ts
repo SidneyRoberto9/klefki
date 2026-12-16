@@ -95,6 +95,13 @@ test("getClientRects() empty means invisible when the API exists", () => {
   assert.equal(got(findOtpField(doc)), null);
 });
 
+test("fused lowercase names with otp at a word edge are OTP fields", () => {
+  for (const name of ["otpcode", "otpinput", "smsotp", "totpcode"]) {
+    const doc = page(`<input id="x" name="${name}" maxlength="6">`);
+    assert.equal(got(findOtpField(doc)), "x", name);
+  }
+});
+
 test("otp is a whole token: footprint and notPrimary are not OTP fields", () => {
   const doc = page(`<input name="footprint" maxlength="6"><input name="notPrimary" maxlength="6" inputmode="numeric"><input name="hotpot" maxlength="6">`);
   assert.equal(got(findOtpField(doc)), null);
