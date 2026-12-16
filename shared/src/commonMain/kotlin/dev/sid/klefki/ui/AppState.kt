@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui
 
 import androidx.compose.ui.geometry.Rect
+import dev.sid.klefki.cloud.CloudSync
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
@@ -94,6 +95,9 @@ class AppState(
         onClose = { if (_stack.value.last() == Route.Request) pop() },
     )
 
+    /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
+    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
+
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
 
@@ -129,7 +133,10 @@ class AppState(
         val away = mark.elapsedNow()
         val externalHolds = externalFlows > 0 && away < EXTERNAL_HOLD_MAX
         if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
-        if (_stack.value.last() == Route.Codes) request.check()
+        if (_stack.value.last() == Route.Codes) {
+            request.check()
+            cloud.onUnlocked()
+        }
     }
 
     /**
@@ -162,6 +169,7 @@ class AppState(
         fadeCodes = true
         _stack.value = listOf(Route.Codes)
         request.check()
+        cloud.onUnlocked()
     }
 
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */

@@ -1,0 +1,344 @@
+package dev.sid.klefki.cloud
+
+import dev.sid.klefki.model.Computer
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.testing.FakeCloudClient
+import dev.sid.klefki.testing.FakeSecureStore
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.VaultCodec
+import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.io.encoding.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val BASE = 1_700_000_000L
+private const val MINUTE = 60_000L
+private const val DAY = 24 * 60 * MINUTE
+private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
+private fun parsed(issuer: String, label: String = "sid", secret: String = "JBSWY3DPEHPK3PXP") =
+    ParsedAccount(issuer, label, TotpParams(Base32.decode(secret), HashAlgorithm.SHA1, 6, 30))
+
+private fun Vault.issuers() = accounts.map { it.issuer }.sorted()
+
+class CloudSyncTest {
+    private class Phone(val repo: VaultRepository, val sync: CloudSync) {
+        val issuers get() = repo.vault.value.issuers()
+        val cloud get() = repo.vault.value.cloud!!
+    }
+
+    private fun TestScope.now() = BASE + testScheduler.currentTime / 1_000
+
+    private fun TestScope.server() = FakeCloudClient { now() }
+
+    private suspend fun TestScope.phone(server: FakeCloudClient, vararg issuers: String): Phone {
+        val repo = VaultRepository(FakeSecureStore()) { now() }
+        repo.load()
+        issuers.forEach { repo.add(parsed(it)) }
+        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        runCurrent()
+        return Phone(repo, sync)
+    }
+
+    /** O que a nuvem guarda por último para o cofre de [phone], decifrado com a raiz dele. */
+    private suspend fun latest(server: FakeCloudClient, phone: Phone): Vault {
+        val keys = CloudCrypto.keys(b64u.decode(phone.cloud.rootB64))
+        val r = server.vaults.getValue(keys.vaultId).versions.last()
+        return VaultCodec.decode(CloudCrypto.open(keys, r.version, r.blob)).getOrThrow()
+    }
+
+    private fun FakeCloudClient.versionCount() = vaults.values.single().versions.size
+
+    @Test
+    fun aChangeIsSentTwoSecondsLater() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        runCurrent()
+        assertEquals(1, server.versionCount())
+        a.repo.add(parsed("AWS"))
+        runCurrent()
+        assertNotNull(a.cloud.dirtySince)
+        advanceTimeBy(1_900)
+        runCurrent()
+        assertEquals(1, server.versionCount())
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(2, server.versionCount())
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertEquals(2, a.cloud.lastVersion)
+        assertNull(a.cloud.dirtySince)
+        assertEquals(CloudStatus.Saved(now()), a.sync.status.value)
+    }
+
+    @Test
+    fun statusOnlyWritesDoNotTriggerASend() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        runCurrent()
+        val calls = server.calls
+        a.repo.setCloud { it!!.copy(lastError = "teste") }
+        a.repo.addComputer(Computer("c1AAAAAAAAAAAAAAAAAAAA", "Notebook", "http://relay", "k", 1L))
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(calls, server.calls)
+        assertNull(a.cloud.dirtySince)
+    }
+
+    @Test
+    fun twoPhonesEditingBothChangesSurvive() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server)
+        b.sync.restore(words)
+        runCurrent()
+        assertEquals(listOf("GitHub"), b.issuers)
+
+        a.repo.add(parsed("AWS"))
+        b.repo.add(parsed("Google"))
+        advanceTimeBy(3_000)
+        runCurrent()
+        a.sync.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        val all = listOf("AWS", "GitHub", "Google")
+        assertEquals(all, a.issuers)
+        assertEquals(all, b.issuers)
+        assertEquals(all, latest(server, a).issuers())
+    }
+
+    @Test
+    fun aNewerRemoteIsMergedOnUnlock() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server)
+        b.sync.restore(words)
+        b.repo.add(parsed("AWS"))
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(listOf("GitHub"), a.issuers)
+
+        a.sync.onUnlocked()
+        runCurrent()
+        assertEquals(listOf("AWS", "GitHub"), a.issuers)
+        assertEquals(server.vaults.values.single().versions.last().version, a.cloud.lastVersion)
+    }
+
+    @Test
+    fun restoringOnAPhoneWithAccountsMerges() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server, "AWS")
+
+        // Palavras como a pessoa digita (maiúsculas): o motor normaliza.
+        assertEquals(RestoreResult.Restored(2), b.sync.restore(words.map { it.uppercase() }))
+        runCurrent()
+        assertEquals(listOf("AWS", "GitHub"), b.issuers)
+        assertEquals(listOf("AWS", "GitHub"), latest(server, b).issuers())
+        assertTrue(b.cloud.enabled)
+        assertEquals(a.cloud.rootB64, b.cloud.rootB64)
+    }
+
+    @Test
+    fun restoringWithAnotherCodeReportsTheSwitch() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server, "AWS")
+        b.sync.activate()
+
+        assertEquals(RestoreResult.SwitchedVault(2), b.sync.restore(words))
+        runCurrent()
+        assertEquals(a.cloud.rootB64, b.cloud.rootB64)
+        assertEquals(listOf("AWS", "GitHub"), latest(server, b).issuers())
+        assertEquals(2, server.vaults.size) // o cofre antigo fica no servidor
+    }
+
+    @Test
+    fun aWrongWordFailsBeforeAnyRequest() = runTest {
+        val server = server()
+        val a = phone(server)
+        val words = RecoveryCode.encode(CloudCrypto.newRoot())
+        assertFailsWith<RecoveryCodeError.UnknownWord> { a.sync.restore(words.toMutableList().also { it[3] = "xyzzy" }) }
+        assertFailsWith<RecoveryCodeError.WrongCount> { a.sync.restore(words.drop(1)) }
+        assertEquals(0, server.calls)
+    }
+
+    @Test
+    fun offlineRetriesWithBackoffAndShowsOffline() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = Exception("sem rede")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        val since = BASE + 2
+        assertEquals(CloudStatus.Offline(since), a.sync.status.value)
+        assertNotNull(a.cloud.lastError)
+
+        var calls = server.calls
+        advanceTimeBy(4_800)
+        runCurrent()
+        assertEquals(calls, server.calls)
+        // 5 s, 30 s, 2 min, 10 min e de novo 10 min depois de cada falha.
+        for (wait in listOf(200L, 30_000L, 2 * MINUTE, 10 * MINUTE, 10 * MINUTE)) {
+            advanceTimeBy(wait)
+            runCurrent()
+            assertEquals(++calls, server.calls)
+        }
+        assertEquals(CloudStatus.Offline(since), a.sync.status.value)
+
+        a.sync.onUnlocked()
+        runCurrent()
+        assertTrue(server.calls > calls)
+
+        server.failWith = null
+        advanceTimeBy(10 * MINUTE)
+        runCurrent()
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+        assertNull(a.cloud.lastError)
+        assertNull(a.cloud.dirtySince)
+    }
+
+    @Test
+    fun offlineForThreeDaysRaisesTheWarning() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = Exception("sem rede")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(3 * DAY - MINUTE)
+        runCurrent()
+        assertFalse(a.sync.showWarning.value)
+        advanceTimeBy(20 * MINUTE)
+        runCurrent()
+        assertTrue(a.sync.showWarning.value)
+
+        server.failWith = null
+        advanceTimeBy(10 * MINUTE)
+        runCurrent()
+        assertFalse(a.sync.showWarning.value)
+    }
+
+    @Test
+    fun fullServerShowsFull() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.full = true
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(CloudStatus.Full, a.sync.status.value)
+        assertNotNull(a.cloud.lastError)
+    }
+
+    @Test
+    fun activateTwiceReusesTheSameWords() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        server.failWith = Exception("sem rede")
+        assertFails { a.sync.activate() }
+        assertFalse(a.cloud.enabled) // a raiz fica guardada, mas a nuvem só liga depois do 200
+
+        server.failWith = null
+        val first = a.sync.activate()
+        assertTrue(a.cloud.enabled)
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+
+        a.sync.disable()
+        assertFalse(a.cloud.enabled)
+        assertEquals(CloudStatus.Off, a.sync.status.value)
+        assertEquals(first, a.sync.activate())
+        assertEquals(first, a.sync.recoveryWords())
+        assertEquals(1, server.vaults.size)
+    }
+
+    @Test
+    fun regenerateCreatesANewVaultAndDeletesTheOld() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val old = a.sync.activate()
+        val oldId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
+
+        val fresh = a.sync.regenerate()
+        assertNotEquals(old, fresh)
+        assertEquals(fresh, a.sync.recoveryWords())
+        assertFalse(oldId in server.vaults)
+        assertEquals(1, server.vaults.size)
+        assertEquals(listOf("GitHub"), latest(server, a).issuers())
+
+        // O apagamento do antigo falha: o novo vale mesmo assim e o status mostra a falha.
+        val middleId = CloudCrypto.keys(b64u.decode(a.cloud.rootB64)).vaultId
+        val stored = server.vaults.getValue(middleId)
+        server.vaults[middleId] = FakeCloudClient.Stored(stored.token, "outro", stored.versions)
+        val third = a.sync.regenerate()
+        assertEquals(third, a.sync.recoveryWords())
+        assertEquals(2, server.vaults.size)
+        assertIs<CloudStatus.Failed>(a.sync.status.value)
+    }
+
+    @Test
+    fun restoreVersionKeepsNewerAccounts() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate() // v1: GitHub
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100) // v2: GitHub, AWS
+        a.repo.delete(a.repo.vault.value.accounts.first { it.issuer == "GitHub" }.id)
+        advanceTimeBy(2_100) // v3: AWS
+        a.repo.add(parsed("Google"))
+        advanceTimeBy(2_100) // v4: AWS, Google
+        runCurrent()
+
+        assertEquals(listOf(4, 3, 2, 1), a.sync.versions().map { it.version })
+        assertEquals(listOf("GitHub"), a.sync.openVersion(1).issuers())
+        a.sync.restoreVersion(1)
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(listOf("AWS", "GitHub", "Google"), a.issuers)
+        assertEquals(5, server.versionCount())
+        assertEquals(listOf("AWS", "GitHub", "Google"), latest(server, a).issuers())
+    }
+
+    @Test
+    fun whatReachesTheServerIsNeverReadable() = runTest {
+        val server = server()
+        val a = phone(server)
+        val secret = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        a.repo.add(parsed("BancoSecreto", "conta@exemplo.com", secret))
+        a.sync.activate()
+        a.repo.add(parsed("OutroBanco", "outra@exemplo.com", secret))
+        advanceTimeBy(2_100)
+        runCurrent()
+
+        assertEquals(2, server.blobs.size)
+        for (blob in server.blobs) {
+            for (plain in listOf("BancoSecreto", "conta@exemplo.com", "OutroBanco", "outra@exemplo.com", secret)) {
+                assertFalse(plain in blob, "\"$plain\" chegou ao servidor")
+            }
+        }
+    }
+}

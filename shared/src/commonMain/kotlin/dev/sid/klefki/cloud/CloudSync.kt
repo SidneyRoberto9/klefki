@@ -1,0 +1,382 @@
+package dev.sid.klefki.cloud
+
+import dev.sid.klefki.model.CloudConfig
+import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.syncable
+import dev.sid.klefki.vault.VaultCodec
+import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.io.encoding.Base64
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** O que a linha "Nuvem" de Ajustes mostra. Tempos em segundos. */
+sealed interface CloudStatus {
+    data object Off : CloudStatus
+    data object Sending : CloudStatus
+    data class Saved(val at: Long) : CloudStatus
+    data class Offline(val since: Long) : CloudStatus
+    data object Full : CloudStatus
+    data class Failed(val message: String) : CloudStatus
+}
+
+sealed interface RestoreResult {
+    /** [accounts]: quantas contas o cofre tem depois da fusão. */
+    data class Restored(val accounts: Int) : RestoreResult
+
+    /** O aparelho sincronizava com outro código; agora usa este (o cofre antigo fica no servidor). */
+    data class SwitchedVault(val accounts: Int) : RestoreResult
+}
+
+/** Falha da nuvem com uma mensagem para a pessoa. */
+class CloudSyncError(message: String) : Exception(message)
+
+private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+private val DEBOUNCE = 2.seconds
+private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
+private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
+private const val CONFLICT_RETRIES = 3
+
+/**
+ * Sincroniza o cofre com a nuvem em segundo plano: envia 2 s depois de cada mudança do conteúdo sincronizável, busca e
+ * funde a versão da nuvem a cada [onUnlocked] e num `409`. Todo o trabalho de rede roda em [scope]; a lista nunca espera.
+ * As funções suspensas (para as telas) lançam a falha depois de mostrá-la em [status]. [clockSeconds] em segundos.
+ */
+class CloudSync(
+    private val repo: VaultRepository,
+    private val client: CloudClient,
+    private val crypto: CloudCrypto = CloudCrypto,
+    private val scope: CoroutineScope,
+    private val clockSeconds: () -> Long,
+) {
+    private val mutex = Mutex()
+    private val activity = MutableStateFlow<CloudStatus?>(null)
+    private val warning = MutableStateFlow(false)
+    private var pending: Job? = null
+    private var failures = 0
+    private var offlineSince: Long? = null
+
+    /** O conteúdo sincronizável da versão `lastVersion` da nuvem, quando este aparelho o conhece (só em memória). */
+    private var synced: Vault? = null
+
+    /**
+     * O último cofre que o observador comparou. Ativar, restaurar e gerar código novo o avançam: o StateFlow junta
+     * emissões, e uma edição logo depois delas chegaria junto com a troca de nuvem e não contaria como edição.
+     */
+    private var seen: Vault? = null
+
+    /** Sending/Offline/Full/Failed desta sessão; sem eles, o que está guardado em [CloudConfig]. */
+    val status: StateFlow<CloudStatus> = combine(repo.vault, activity) { v, a -> a ?: settled(v.cloud) }
+        .stateIn(scope + Dispatchers.Unconfined, SharingStarted.Eagerly, CloudStatus.Off)
+
+    /** Nuvem ativa com mudança pendente há 3 dias ou mais. */
+    val showWarning: StateFlow<Boolean> = warning.asStateFlow()
+
+    init {
+        scope.launch {
+            repo.vault.collect { v ->
+                val p = seen
+                seen = v
+                if (p != null && isEdit(p, v)) onEdit(v)
+            }
+        }
+    }
+
+    /** Liga a nuvem (reaproveita a raiz guardada, se houver) e devolve as 24 palavras. Só fica ativa depois do envio. */
+    suspend fun activate(): List<String> = guarded {
+        val current = repo.vault.value.cloud
+        if (current?.enabled == true) return@guarded RecoveryCode.encode(rootOf(current))
+        val c = current ?: CloudConfig(b64u.encode(crypto.newRoot()), DEFAULT_CLOUD_SERVER, enabled = false)
+        if (current == null) repo.setCloud { c }
+        upload(c.copy(enabled = true))
+        seen = repo.vault.value
+        RecoveryCode.encode(rootOf(c))
+    }
+
+    suspend fun enable() {
+        activate()
+    }
+
+    /** Desliga sem tocar no servidor; a raiz fica guardada para [activate] usar as mesmas palavras. */
+    suspend fun disable() = mutex.withLock {
+        pending?.cancel()
+        pending = null
+        repo.setCloud { it?.copy(enabled = false) }
+        synced = null
+        activity.value = null
+        failures = 0
+        offlineSince = null
+        refreshWarning()
+    }
+
+    /**
+     * Baixa o cofre das [words] (digitadas como vierem), funde com o local e liga a nuvem com ele. Erros de
+     * [RecoveryCode] saem antes de qualquer pedido. O envio do resultado da fusão segue em segundo plano.
+     */
+    suspend fun restore(words: List<String>): RestoreResult {
+        val root = RecoveryCode.decode(RecoveryCode.parse(words.joinToString(" ")))
+        val result = guarded {
+            val before = repo.vault.value.cloud
+            val keys = crypto.keys(root)
+            val r = client.get(DEFAULT_CLOUD_SERVER, keys.vaultId, keys.writeToken)
+                ?: throw CloudSyncError("Não há cofre na nuvem com este código.")
+            val remote = open(keys, r)
+            val cloud = CloudConfig(b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds())
+            if (repo.writable) {
+                repo.applyMerged { v -> VaultMerge.merge(v, remote).copy(cloud = cloud) }
+            } else {
+                repo.restore(remote) // cofre ilegível: não há o que fundir
+                repo.setCloud { cloud }
+            }
+            synced = remote.syncable()
+            if (repo.vault.value.syncable() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
+            seen = repo.vault.value
+            val n = repo.vault.value.accounts.size
+            if (before != null && before.rootB64 != cloud.rootB64) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
+        }
+        schedule(Duration.ZERO)
+        return result
+    }
+
+    /** Cria um cofre novo com o conteúdo atual e apaga o antigo; se o apagamento falhar, o novo vale e [status] mostra a falha. */
+    suspend fun regenerate(): List<String> {
+        val (old, root) = guarded {
+            val old = cloud()
+            val root = crypto.newRoot()
+            synced = null
+            upload(CloudConfig(b64u.encode(root), old.server))
+            seen = repo.vault.value
+            old to root
+        }
+        try {
+            val keys = keysOf(old)
+            client.delete(old.server, keys.vaultId, keys.deleteToken)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed(CloudSyncError("O cofre antigo não foi apagado da nuvem. O código novo já vale."))
+        }
+        return RecoveryCode.encode(root)
+    }
+
+    suspend fun recoveryWords(): List<String> = RecoveryCode.encode(rootOf(cloud()))
+
+    suspend fun versions(): List<VersionInfo> {
+        val c = cloud()
+        val keys = keysOf(c)
+        return client.versions(c.server, keys.vaultId, keys.writeToken)
+    }
+
+    suspend fun openVersion(n: Int): Vault {
+        val c = cloud()
+        val keys = keysOf(c)
+        val r = client.version(c.server, keys.vaultId, keys.writeToken, n) ?: throw CloudSyncError("Essa versão não existe mais na nuvem.")
+        return open(keys, r)
+    }
+
+    /** Traz de volta o que a versão [n] tinha, sem apagar o que nasceu depois; o envio segue como qualquer mudança. */
+    suspend fun restoreVersion(n: Int) {
+        val old = openVersion(n)
+        repo.applyMerged { VaultMerge.restoreVersion(it, old, clockSeconds()) }
+    }
+
+    /** Busca a nuvem, funde se outro aparelho escreveu e envia o que estiver pendente. */
+    fun onUnlocked() {
+        refreshWarning()
+        if (repo.vault.value.cloud?.enabled != true) return
+        scope.launch {
+            attempt {
+                pullLocked()
+                pushLocked()
+            }
+        }
+    }
+
+    // Só mudança do conteúdo sincronizável com a mesma nuvem ativa antes e depois: carregar o cofre, ligar a nuvem,
+    // trocar de código e gravar status não contam.
+    private fun isEdit(p: Vault, v: Vault): Boolean {
+        val c = v.cloud ?: return false
+        val pc = p.cloud ?: return false
+        if (!c.enabled || !pc.enabled || c.rootB64 != pc.rootB64) return false
+        val content = v.syncable()
+        return content != p.syncable() && content != synced
+    }
+
+    private suspend fun onEdit(v: Vault) {
+        if (v.cloud?.dirtySince == null) {
+            try {
+                repo.setCloud { it?.copy(dirtySince = it.dirtySince ?: clockSeconds()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Só a marca de pendente não foi gravada; o envio segue.
+            }
+        }
+        refreshWarning()
+        schedule(DEBOUNCE)
+    }
+
+    private fun schedule(wait: Duration) {
+        pending?.cancel()
+        pending = scope.launch {
+            delay(wait)
+            pending = null
+            attempt { pushLocked() }
+        }
+    }
+
+    private suspend fun attempt(block: suspend () -> Unit) {
+        try {
+            guarded(block)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            failures++
+            if (repo.vault.value.cloud?.enabled == true) schedule(BACKOFF[minOf(failures, BACKOFF.size) - 1])
+        }
+    }
+
+    /** Roda [block] sob o lock; sucesso limpa o erro, falha vai para [status] e para `lastError` e é relançada. */
+    private suspend fun <T> guarded(block: suspend () -> T): T {
+        try {
+            val result = mutex.withLock { block() }
+            failures = 0
+            offlineSince = null
+            repo.setCloud { it?.copy(lastError = null) }
+            activity.value = null
+            return result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed(e)
+            throw e
+        } finally {
+            refreshWarning()
+        }
+    }
+
+    private suspend fun failed(e: Exception) {
+        val (status, message) = when {
+            e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
+            e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }
+            e is CloudSyncError -> e.message.orEmpty().let { CloudStatus.Failed(it) to it }
+            // Ktor lança as próprias exceções de rede e de tempo esgotado: tudo o mais é "sem conexão".
+            else -> CloudStatus.Offline(offlineSince ?: clockSeconds()).also { offlineSince = it.since } to "Sem conexão com a nuvem."
+        }
+        activity.value = status
+        try {
+            repo.setCloud { it?.copy(lastError = message) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // O status em memória já mostra a falha.
+        }
+    }
+
+    private fun statusMessage(status: Int) = when (status) {
+        401 -> "A nuvem recusou o código deste aparelho."
+        404 -> "O cofre não existe mais na nuvem."
+        413 -> "O cofre ficou grande demais para a nuvem."
+        429 -> "Muitos envios seguidos. O app tenta de novo daqui a pouco."
+        else -> "A nuvem respondeu com erro (HTTP $status)."
+    }
+
+    private fun settled(c: CloudConfig?): CloudStatus = when {
+        c == null || !c.enabled -> CloudStatus.Off
+        c.lastError != null -> CloudStatus.Failed(c.lastError)
+        c.lastOkAt != null -> CloudStatus.Saved(c.lastOkAt)
+        else -> CloudStatus.Off
+    }
+
+    private fun refreshWarning() {
+        val c = repo.vault.value.cloud
+        val since = c?.dirtySince
+        warning.value = c?.enabled == true && since != null && clockSeconds() - since >= WARN_AFTER_SECONDS
+    }
+
+    private suspend fun pullLocked() {
+        val c = repo.vault.value.cloud?.takeIf { it.enabled } ?: return
+        val keys = keysOf(c)
+        val r = client.get(c.server, keys.vaultId, keys.writeToken) ?: throw CloudException(404)
+        if (r.version > c.lastVersion) mergeRemote(c, keys, r)
+    }
+
+    private suspend fun pushLocked() {
+        val v = repo.vault.value
+        val c = v.cloud?.takeIf { it.enabled } ?: return
+        val content = v.syncable()
+        if (content == synced || (synced == null && c.dirtySince == null)) {
+            if (c.dirtySince != null) repo.setCloud { it?.copy(dirtySince = null) }
+            return
+        }
+        upload(c)
+    }
+
+    /** Envia o conteúdo atual como `lastVersion + 1` (o AAD amarra essa versão); num `409` busca, funde e reenvia. */
+    private suspend fun upload(c: CloudConfig) {
+        activity.value = CloudStatus.Sending
+        val keys = keysOf(c)
+        var base = c.lastVersion
+        repeat(CONFLICT_RETRIES + 1) {
+            val content = repo.vault.value.syncable()
+            val blob = crypto.seal(keys, base + 1, VaultCodec.encode(content))
+            val version = try {
+                client.put(c.server, keys.vaultId, keys.writeToken, base, blob, keys.deleteToken.takeIf { base == 0 })
+            } catch (e: CloudException) {
+                if (e.status != 409) throw e
+                val r = client.get(c.server, keys.vaultId, keys.writeToken) ?: throw CloudException(404)
+                mergeRemote(c, keys, r)
+                base = r.version
+                return@repeat
+            }
+            val now = clockSeconds()
+            synced = content
+            repo.applyMerged { v ->
+                val dirty = if (v.syncable() == content) null else v.cloud?.dirtySince ?: now
+                v.copy(cloud = c.copy(lastVersion = version, lastOkAt = now, dirtySince = dirty, lastError = null))
+            }
+            // Uma edição chegou depois do selo: vai no próximo envio.
+            if (repo.vault.value.cloud?.dirtySince != null) schedule(DEBOUNCE)
+            return
+        }
+        throw CloudSyncError("Outro aparelho está salvando ao mesmo tempo. O app tenta de novo daqui a pouco.")
+    }
+
+    private suspend fun mergeRemote(c: CloudConfig, keys: CloudKeys, r: Remote) {
+        val remote = open(keys, r)
+        repo.applyMerged { v ->
+            val cloud = v.cloud?.takeIf { it.rootB64 == c.rootB64 }?.copy(lastVersion = r.version) ?: v.cloud
+            VaultMerge.merge(v, remote).copy(cloud = cloud)
+        }
+        synced = remote.syncable()
+    }
+
+    private suspend fun open(keys: CloudKeys, r: Remote): Vault = try {
+        VaultCodec.decode(crypto.open(keys, r.version, r.blob)).getOrThrow()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        throw CloudSyncError("Não foi possível abrir a cópia da nuvem com este código.")
+    }
+
+    private fun cloud(): CloudConfig = repo.vault.value.cloud ?: throw CloudSyncError("A nuvem não está ativa.")
+
+    private fun rootOf(c: CloudConfig) = b64u.decode(c.rootB64)
+
+    private suspend fun keysOf(c: CloudConfig) = crypto.keys(rootOf(c))
+}
