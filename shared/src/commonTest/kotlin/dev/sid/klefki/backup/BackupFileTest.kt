@@ -69,4 +69,14 @@ class BackupFileTest {
         val v2 = good.decodeToString().replace(envelope, "\"v\":2").encodeToByteArray()
         assertIs<BackupError.UnsupportedVersion>(BackupFile.check(v2).exceptionOrNull())
     }
+
+    @Test
+    fun sitesSurviveABackupRoundTrip() = runTest {
+        val account = dev.sid.klefki.model.Account(
+            "a1", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, null, 0,
+            sites = listOf("https://github.com"),
+        )
+        val back = BackupFile.read(BackupFile.write(vault.copy(accounts = listOf(account)), "p"), "p").getOrThrow()
+        assertEquals(listOf("https://github.com"), back.accounts.single().sites)
+    }
 }

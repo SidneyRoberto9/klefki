@@ -33,4 +33,10 @@ class VaultCodecTest {
         val vault = VaultCodec.decode("""{"version":1}""".encodeToByteArray()).getOrThrow()
         assertEquals(VaultSettings(), vault.settings)
     }
+
+    @Test
+    fun aVaultWithoutSitesDecodesWithEmptySites() {
+        val vault = VaultCodec.decode(plan1Vault.encodeToByteArray()).getOrThrow()
+        assertEquals(emptyList(), vault.accounts.single().sites)
+    }
 }

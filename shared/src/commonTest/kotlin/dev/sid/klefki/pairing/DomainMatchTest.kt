@@ -85,4 +85,30 @@ class DomainMatchTest {
         assertEquals(emptyList(), ids("https://my.com"), "palavra curta demais")
         assertEquals(emptyList(), ids("https://github.evil.com"), "subdomínio nunca casa")
     }
+
+    private val portal = "https://portaldeassinaturas.vivo.com.br"
+
+    @Test
+    fun aLinkedAccountIsACandidateEvenWithAnUnrelatedIssuer() {
+        val linked = account("9", "Minha Empresa").copy(sites = listOf(portal))
+        assertEquals(listOf(linked), DomainMatch.candidates("c1", portal, all + linked, emptyMap()))
+    }
+
+    @Test
+    fun candidatesComeRememberedThenLinkedThenByName() {
+        val g1 = account("g1", "Google")
+        val g2 = account("g2", "Google").copy(sites = listOf("https://accounts.google.com"))
+        val x = account("x", "Outro").copy(sites = listOf("https://accounts.google.com"))
+        val g3 = account("g3", "Google")
+        val choices = mapOf(DomainMatch.choiceKey("c1", "https://accounts.google.com") to "g1")
+        val got = DomainMatch.candidates("c1", "https://accounts.google.com", listOf(g3, g1, x, g2), choices)
+        assertEquals(listOf("g1", "x", "g2", "g3"), got.map { it.id })
+    }
+
+    @Test
+    fun aLinkMatchesOnlyTheExactOrigin() {
+        val linked = account("9", "Minha Empresa").copy(sites = listOf("https://a.com"))
+        assertEquals(emptyList(), DomainMatch.candidates("c1", "https://a.com:8443", listOf(linked), emptyMap()))
+        assertEquals(emptyList(), DomainMatch.candidates("c1", "http://a.com", listOf(linked), emptyMap()))
+    }
 }

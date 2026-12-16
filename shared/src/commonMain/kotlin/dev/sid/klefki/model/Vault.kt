@@ -17,6 +17,8 @@ data class Account(
     val periodSeconds: Int,
     val groupId: String? = null,
     val createdAt: Long,
+    /** Origens exatas (esquema, host e porta, como `RequestMsg.o`) para as quais um código desta conta já foi enviado. */
+    val sites: List<String> = emptyList(),
 )
 
 fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)

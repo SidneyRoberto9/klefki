@@ -193,6 +193,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(siteChoices = v.siteChoices + (origin to accountId)) to Unit
     }
 
+    /** Liga [origin] à conta [accountId] (sem repetir); conta que não existe mais é ignorada. */
+    suspend fun addSite(accountId: String, origin: String) = mutate { v ->
+        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin !in it.sites) it.copy(sites = it.sites + origin) else it }) to Unit
+    }
+
+    suspend fun removeSite(accountId: String, origin: String) = mutate { v ->
+        v.copy(accounts = v.accounts.map { if (it.id == accountId) it.copy(sites = it.sites - origin) else it }) to Unit
+    }
+
     suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->
         var accounts = v.accounts
         var skipped = 0

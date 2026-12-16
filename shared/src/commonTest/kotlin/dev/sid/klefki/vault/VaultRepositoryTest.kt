@@ -426,4 +426,36 @@ class VaultRepositoryTest {
         assertEquals(LoadResult.Ok, reloaded.load())
         assertEquals(restored, reloaded.vault.value)
     }
+
+    @Test
+    fun addSiteDoesNotRepeatAndRemoveSiteDropsIt() = runTest {
+        val r = repo(FakeSecureStore()).also { it.load() }
+        val a = r.addAll("GitHub").single()
+        r.addSite(a.id, "https://github.com")
+        r.addSite(a.id, "https://github.com")
+        assertEquals(listOf("https://github.com"), r.vault.value.accounts.single().sites)
+        r.removeSite(a.id, "https://github.com")
+        assertEquals(emptyList(), r.vault.value.accounts.single().sites)
+    }
+
+    @Test
+    fun removingAComputerKeepsSites() = runTest {
+        val r = repo(FakeSecureStore()).also { it.load() }
+        val a = r.addAll("GitHub").single()
+        r.addComputer(Computer("chan", "Chrome", "http://r", "key", 1L))
+        r.addSite(a.id, "https://github.com")
+        r.removeComputer("chan")
+        assertEquals(listOf("https://github.com"), r.vault.value.accounts.single().sites)
+    }
+
+    @Test
+    fun undeleteBringsTheSitesBack() = runTest {
+        val r = repo(FakeSecureStore()).also { it.load() }
+        val a = r.addAll("GitHub").single()
+        r.addSite(a.id, "https://github.com")
+        val withSite = r.vault.value.accounts.single()
+        r.delete(a.id)
+        r.undelete(withSite, 0)
+        assertEquals(listOf("https://github.com"), r.vault.value.accounts.single().sites)
+    }
 }

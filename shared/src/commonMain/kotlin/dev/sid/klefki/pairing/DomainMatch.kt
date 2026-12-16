@@ -45,17 +45,19 @@ object DomainMatch {
     /**
      * A conta lembrada para a origem exata do pedido (esquema, host e porta) vinda do computador [channel]
      * ([siteChoices] é chaveada por [choiceKey], nunca pelo domínio registrável, que junta inquilinos de hospedagem
-     * compartilhada), se ela ainda existe, seguida das contas cujo emissor atende o site. Sem repetição.
+     * compartilhada), se ela ainda existe; depois as contas ligadas a essa origem exata ([Account.sites]); por fim as
+     * contas cujo emissor atende o site. Sem repetição.
      */
     fun candidates(channel: String, origin: String, accounts: List<Account>, siteChoices: Map<String, String>): List<Account> {
         val remembered = accounts.firstOrNull { it.id == siteChoices[choiceKey(channel, origin)] }
-        val domain = registrableDomain(origin) ?: return listOfNotNull(remembered)
+        val linked = accounts.filter { origin in it.sites }
+        val domain = registrableDomain(origin) ?: return (listOfNotNull(remembered) + linked).distinct()
         val label = domain.substringBefore('.')
         val matches = accounts.filter {
             val issuer = normalize(it.issuer)
             issuer.isNotEmpty() && (issuer == label || label in aliases[issuer].orEmpty() || label in words(it.issuer))
         }
-        return (listOfNotNull(remembered) + matches).distinct()
+        return (listOfNotNull(remembered) + linked + matches).distinct()
     }
 
     // As palavras do emissor com 3+ letras ("Portal de Assinaturas Vivo" -> portal, assinaturas, vivo): emissor com nome
