@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.io.IOException
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -51,6 +52,7 @@ private val DEBOUNCE = 2.seconds
 private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
 private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
+private const val UNEXPECTED = "Erro inesperado na nuvem."
 
 /**
  * Sincroniza o cofre com a nuvem em segundo plano: envia 2 s depois de cada mudança do conteúdo sincronizável, busca e
@@ -275,8 +277,9 @@ class CloudSync(
             e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
             e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }
             e is CloudSyncError -> e.message.orEmpty().let { CloudStatus.Failed(it) to it }
-            // Ktor lança as próprias exceções de rede e de tempo esgotado: tudo o mais é "sem conexão".
-            else -> CloudStatus.Offline(offlineSince ?: clockSeconds()).also { offlineSince = it.since } to "Sem conexão com a nuvem."
+            // Rede fora e tempo esgotado chegam do Ktor (e do OkHttp) como IOException; o resto é erro de verdade.
+            e is IOException -> CloudStatus.Offline(offlineSince ?: clockSeconds()).also { offlineSince = it.since } to "Sem conexão com a nuvem."
+            else -> CloudStatus.Failed(UNEXPECTED) to UNEXPECTED
         }
         activity.value = status
         try {

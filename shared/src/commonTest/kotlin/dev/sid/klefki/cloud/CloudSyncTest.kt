@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.IOException
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -189,7 +190,7 @@ class CloudSyncTest {
         val server = server()
         val a = phone(server, "GitHub")
         a.sync.activate()
-        server.failWith = Exception("sem rede")
+        server.failWith = IOException("sem rede")
         a.repo.add(parsed("AWS"))
         advanceTimeBy(2_100)
         runCurrent()
@@ -227,7 +228,7 @@ class CloudSyncTest {
         val server = server()
         val a = phone(server, "GitHub")
         a.sync.activate()
-        server.failWith = Exception("sem rede")
+        server.failWith = IOException("sem rede")
         a.repo.add(parsed("AWS"))
         advanceTimeBy(3 * DAY - MINUTE)
         runCurrent()
@@ -259,7 +260,7 @@ class CloudSyncTest {
     fun activateTwiceReusesTheSameWords() = runTest {
         val server = server()
         val a = phone(server, "GitHub")
-        server.failWith = Exception("sem rede")
+        server.failWith = IOException("sem rede")
         assertFails { a.sync.activate() }
         assertFalse(a.cloud.enabled) // a raiz fica guardada, mas a nuvem só liga depois do 200
 
@@ -298,6 +299,19 @@ class CloudSyncTest {
         assertEquals(third, a.sync.recoveryWords())
         assertEquals(2, server.vaults.size)
         assertIs<CloudStatus.Failed>(a.sync.status.value)
+    }
+
+    @Test
+    fun anUnexpectedErrorIsNotShownAsOffline() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = IllegalStateException("bug")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(CloudStatus.Failed("Erro inesperado na nuvem."), a.sync.status.value)
+        assertEquals("Erro inesperado na nuvem.", a.cloud.lastError)
     }
 
     @Test
