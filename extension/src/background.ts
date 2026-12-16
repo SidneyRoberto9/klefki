@@ -13,12 +13,14 @@ import {
 } from "./protocol.ts";
 import { DEFAULT_RELAY, idbStore, normalizeRelay, type Pending, type Session, type Store } from "./store.ts";
 
-const PAIR_TTL = 5 * 60_000; // QR lifetime
+const PAIR_TTL = 2 * 60_000; // QR lifetime
 const REQ_TTL = 60_000; // a request is valid for 60 s from its ts
 const RESET_AFTER = 60_000; // finished states fall back to idle
 const POLL_WAIT = 25; // relay long-poll, seconds
 const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept
 const RETRY = 3_000; // relay errors while pairing
+const WRITE_TIMEOUT = 5_000; // PUT / DELETE
+const POLL_TIMEOUT = (POLL_WAIT + 10) * 1000; // a long-poll that outlives its wait by 10 s is dead
 
 export const ACCENT = "#A970FF";
 export const OK = "#5FC98A";
@@ -29,7 +31,9 @@ export type Deps = {
   now: () => number;
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (handle: unknown) => void;
-  tabs: { get(id: number): Promise<{ url?: string }>; sendMessage(id: number, msg: ToContent): Promise<unknown> };
+  tabs: {
+    get(id: number): Promise<{ url?: string }>; sendMessage(id: number, msg: ToContent, opts?: { frameId?: number }): Promise<unknown>;
+  };
   badge: (text: string, color?: string) => void;
   deviceName: () => string;
   defaultRelay?: string;
@@ -49,6 +53,8 @@ type Req = {
   reset?: unknown; // back to idle
 };
 
+const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+type Sender = { tab?: { id?: number }; url?: string; origin?: string };
 const host = (origin: string) => new URL(origin).host;
 const cleanName = (n: string) => n.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64) || "Celular";
 
@@ -88,7 +94,7 @@ export const createBackground = (deps: Deps) => {
       await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(j.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
-      deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE" }).catch(() => {});
+      deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
       notify();
       return true;
     } catch {
@@ -102,7 +108,7 @@ export const createBackground = (deps: Deps) => {
     while (!signal.aborted) {
       deps.keepAlive?.();
       try {
-        const r = await deps.fetch(`${url}?wait=${POLL_WAIT}`, { signal });
+        const r = await deps.fetch(`${url}?wait=${POLL_WAIT}`, { signal: within(signal, POLL_TIMEOUT) });
         if (r.status === 204) continue;
         if (!r.ok) throw new Error(String(r.status));
         const { blob } = await r.json();
@@ -211,7 +217,7 @@ export const createBackground = (deps: Deps) => {
     if (origin !== r.origin) return settle(r, "notfilled");
     let filled = false;
     try {
-      const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin })) as FillReply | undefined;
+      const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin }, { frameId: 0 })) as FillReply | undefined;
       filled = reply?.filled === true;
     } catch {}
     settle(r, filled ? "filled" : "notfilled");
@@ -225,24 +231,25 @@ export const createBackground = (deps: Deps) => {
     r.state = "waiting";
     paint(r);
     notify();
+    // The 60 s start before the PUT: a relay that hangs cannot keep the request alive past its validity.
+    r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
     try {
       const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
       const put = await deps.fetch(`${base}/req`, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ blob }),
-        signal,
+        signal: within(signal, WRITE_TIMEOUT),
       });
       if (!put.ok) throw new Error(String(put.status));
     } catch {
       return offline();
     }
-    r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
     while (live()) {
       deps.keepAlive?.();
       let msg = null as Res | null;
       try {
-        const res = await deps.fetch(`${base}/res?wait=${POLL_WAIT}`, { signal });
+        const res = await deps.fetch(`${base}/res?wait=${POLL_WAIT}`, { signal: within(signal, POLL_TIMEOUT) });
         if (res.status === 204) continue;
         if (!res.ok) throw new Error(String(res.status));
         const { blob } = await res.json();
@@ -263,10 +270,10 @@ export const createBackground = (deps: Deps) => {
       } else if (msg.r === "nomatch" || msg.r === "expired") {
         settle(r, msg.r);
       } else {
-        drop(r); // "ignored": the user dismissed it on the phone, nothing to show
+        cancelCurrent(); // "ignored": dismissed on the phone, nothing to show; the tab is told like any cancellation
       }
       // Consumed. Not when a newer request took over meanwhile: the slot may already hold its answer.
-      if (cur === r || cur === null) deps.fetch(`${base}/res`, { method: "DELETE" }).catch(() => {});
+      if (cur === r || cur === null) deps.fetch(`${base}/res`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
       return;
     }
   };
@@ -342,7 +349,37 @@ export const createBackground = (deps: Deps) => {
     return { ok: true, relay };
   };
 
-  const handle = async (msg: Message, sender?: { tab?: { id?: number } }): Promise<unknown> => {
+  // A message from a web page's content script is taken at the sender, never at the payload; it may only
+  // report a field, ask for a code for its own tab, or cancel its own tab's request. Everything else is for
+  // the extension's own pages (popup, options), which includes those opened in a tab.
+  const handle = async (msg: Message, sender?: Sender): Promise<unknown> => {
+    const fromPage = !!sender?.tab && !/^(chrome|moz)-extension:/.test(sender.url ?? "");
+    const forbidden = { ok: false, error: "forbidden" };
+    if (fromPage) {
+      const tabId = sender!.tab!.id;
+      if (typeof tabId !== "number") return forbidden;
+      switch (msg?.type) {
+        case "field":
+          fields.set(tabId, msg.found === true);
+          notify();
+          return { ok: true };
+        case "request": {
+          let origin: string;
+          try {
+            origin = new URL(sender!.url ?? sender!.origin ?? "").origin;
+          } catch {
+            return { ok: false, error: "origin" };
+          }
+          return startRequest(tabId, origin);
+        }
+        case "request:cancel":
+          if (cur?.tabId !== tabId) return forbidden;
+          cancelCurrent();
+          return { ok: true };
+        default:
+          return forbidden;
+      }
+    }
     switch (msg?.type) {
       case "state":
         return snapshot(msg.tabId);
@@ -357,21 +394,14 @@ export const createBackground = (deps: Deps) => {
         await store.del("pending");
         notify();
         return snapshot();
-      case "request": {
-        const tabId = msg.tabId ?? sender?.tab?.id;
-        if (typeof tabId !== "number" || typeof msg.origin !== "string") return { ok: false, error: "origin" };
-        return startRequest(tabId, msg.origin);
-      }
+      case "request":
+        if (typeof msg.tabId !== "number" || typeof msg.origin !== "string") return { ok: false, error: "origin" };
+        return startRequest(msg.tabId, msg.origin);
       case "retry":
         return retry();
       case "request:cancel":
         cancelCurrent();
         return snapshot();
-      case "field": {
-        const tabId = sender?.tab?.id;
-        if (typeof tabId === "number") (fields.set(tabId, msg.found === true), notify());
-        return { ok: true };
-      }
       case "relay:set":
         return setRelay(msg.url);
     }
@@ -423,8 +453,10 @@ if (typeof chrome !== "undefined" && chrome.runtime?.id) {
     deviceName,
     keepAlive: () => void chrome.runtime.getPlatformInfo(),
   });
-  chrome.runtime.onMessage.addListener((msg: Message, sender: unknown, reply: (r: unknown) => void) => {
-    bg.handle(msg, sender as { tab?: { id?: number } }).then(reply, () => reply(undefined));
+  chrome.action.setBadgeText({ text: "" }); // a restarted worker has no request, so no stale dot
+  chrome.runtime.onMessage.addListener((msg: Message, sender: Sender & { id?: string }, reply: (r: unknown) => void) => {
+    if (sender.id !== chrome.runtime.id) return;
+    bg.handle(msg, sender as Sender).then(reply, () => reply(undefined));
     return true;
   });
   // The popup holds a port while it is open: it gets told when to re-read the state.
