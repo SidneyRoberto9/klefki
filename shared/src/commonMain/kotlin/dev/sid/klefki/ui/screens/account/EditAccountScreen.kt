@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui.screens.account
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,10 +30,12 @@ import dev.sid.klefki.ui.components.Banner
 import dev.sid.klefki.ui.components.BannerTone
 import dev.sid.klefki.ui.components.Button
 import dev.sid.klefki.ui.components.ButtonState
+import dev.sid.klefki.ui.components.IconButton
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.KIcon
 import dev.sid.klefki.ui.components.ListItem
 import dev.sid.klefki.ui.components.ListItemTone
+import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.TextField
 import dev.sid.klefki.ui.components.TextFieldState
 import dev.sid.klefki.ui.components.TopBar
@@ -40,6 +43,7 @@ import dev.sid.klefki.ui.screens.add.SAVE_FAILED
 import dev.sid.klefki.ui.screens.add.label
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
+import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.launch
 
 // Editar conta (frames 4.2 e 4.5): serviço, conta e apelido; o segredo e os parâmetros vêm do QR e não mudam.
@@ -86,11 +90,9 @@ fun EditAccountScreen(id: String, app: AppState) {
                     }
                 },
             )
+            Column(Modifier.weight(1f).verticalScroll(scroll)) {
             Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(scroll)
-                    .padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
+                Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
                 verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s4),
             ) {
                 failure?.let { Banner(it, tone = BannerTone.Danger) }
@@ -116,6 +118,29 @@ fun EditAccountScreen(id: String, app: AppState) {
                     "TOTP · ${account.periodSeconds} s · ${account.digits} dígitos · ${account.algorithm.label}. Vêm do QR e não mudam.",
                     tone = BannerTone.Info,
                 )
+            }
+            // Frame 4.2, seção Sites: linhas de ponta a ponta; o endereço quebra em vez de cortar (R16).
+            if (account.sites.isNotEmpty()) {
+                SectionLabel("Sites")
+                BasicText(
+                    "Ligados ao enviar um código. Abrem esta conta direto em qualquer computador.",
+                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2),
+                    style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
+                )
+                account.sites.forEach { origin ->
+                    val host = origin.removePrefix("https://")
+                    ListItem(
+                        host,
+                        titleMaxLines = 3,
+                        icon = { KIcon(IconName.Globe) },
+                        trailing = {
+                            IconButton(IconName.X, "Remover $host", {
+                                scope.launch { if (!app.account.removeSite(id, origin)) failure = SAVE_FAILED }
+                            })
+                        },
+                    )
+                }
+            }
             }
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = KlefkiSpacing.s2)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(KlefkiColors.line))

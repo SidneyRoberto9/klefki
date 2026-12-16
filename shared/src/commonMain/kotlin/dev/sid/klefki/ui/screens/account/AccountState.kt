@@ -87,6 +87,9 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         }
     }
 
+    /** Tira [origin] dos sites ligados à conta; grava na hora, sem depender de "Salvar". */
+    suspend fun removeSite(id: String, origin: String): Boolean = attempt { repo.removeSite(id, origin) }
+
     suspend fun undoDelete(notice: DeletedAccount): Boolean = attempt {
         repo.undelete(notice.account, notice.index)
         if (deleted.value == notice) deleted.value = null

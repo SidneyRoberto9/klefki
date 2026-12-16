@@ -698,4 +698,37 @@ class AccountScreensTest {
         assertEquals(Route.Codes, f.app.route.value)
         f.scope.cancel()
     }
+
+    @Test
+    fun editAccountListsLinkedSitesAndRemovesOne() = runComposeUiTest {
+        val f = Fixture()
+        val id = f.id("GitHub")
+        runBlocking {
+            f.app.repo.addSite(id, "https://github.com")
+            f.app.repo.addSite(id, "http://intranet.local:8080")
+        }
+        f.open(Route.EditAccount(id))
+        show(f)
+        onNodeWithText("Sites").assertExists()
+        onNodeWithText("github.com").assertExists()
+        onNodeWithText("http://intranet.local:8080").assertExists()
+        capture("account-4-2-edit-sites")
+
+        onNodeWithContentDescription("Remover github.com").performClick()
+        waitForIdle()
+        onNodeWithText("github.com").assertDoesNotExist()
+        assertEquals(listOf("http://intranet.local:8080"), f.accounts.first { it.id == id }.sites)
+        onNodeWithText("Salvar").assertIsNotEnabled()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun editAccountHasNoSitesSectionWhenEmpty() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EditAccount(f.id("GitHub")))
+        show(f)
+        onNodeWithText("Editar conta").assertExists()
+        onNodeWithText("Sites").assertDoesNotExist()
+        f.scope.cancel()
+    }
 }
