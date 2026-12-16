@@ -66,7 +66,7 @@ private class Fixture(computers: List<Computer> = emptyList(), camera: CameraSta
 
     fun qr(name: String = "Notebook · Chrome"): String = runBlocking {
         val pub = PairingCrypto.generateKeyPair().publicB64
-        "klefki://pair?v=1&r=http%3A%2F%2Frelay&c=$CHANNEL&k=$pub&n=${name.replace(" ", "+").replace("·", "%C2%B7")}"
+        "klefki://pair?v=1&r=http%3A%2F%2Flocalhost%3A8787&c=$CHANNEL&k=$pub&n=${name.replace(" ", "+").replace("·", "%C2%B7")}"
     }
 }
 

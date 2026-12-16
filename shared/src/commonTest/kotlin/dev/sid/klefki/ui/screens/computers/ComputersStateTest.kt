@@ -37,7 +37,7 @@ class ComputersStateTest {
     private suspend fun qr(name: String = "Notebook · Chrome", channel: String = CHANNEL): String {
         val pub = PairingCrypto.generateKeyPair().publicB64
         val n = name.replace(" ", "+").replace("·", "%C2%B7")
-        return "klefki://pair?v=1&r=http%3A%2F%2Frelay&c=$channel&k=$pub&n=$n"
+        return "klefki://pair?v=1&r=http%3A%2F%2Flocalhost%3A8787&c=$channel&k=$pub&n=$n"
     }
 
     @Test

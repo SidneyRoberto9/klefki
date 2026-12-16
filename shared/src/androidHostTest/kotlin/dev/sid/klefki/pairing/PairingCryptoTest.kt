@@ -142,8 +142,24 @@ class PairingCryptoTest {
             uri.replace("&n=Chrome", "&n=%-1"),
             uri.replace("&n=Chrome", "&n=%+1"),
             uri.replace("&n=Chrome", "&n=%4"),
+            uri.replace("&k=${s("extensionPub")}", "&k=${s("extensionPub").dropLast(4)}"),
+            uri.replace("&k=${s("extensionPub")}", "&k=A${s("extensionPub").drop(1)}"),
+            uri.replace("&k=${s("extensionPub")}", "&k=not*base64"),
+            uri.replace("r=https%3A", "r=http%3A"),
+            uri.replace("r=https%3A", "r=ftp%3A"),
+            uri.replace("r=https%3A%2F%2F", "r=https%3A%2F%2Fuser%40"),
             "not a uri",
         )
         bad.forEach { assertTrue(PairUri.parse(it).isFailure, it) }
+    }
+
+    @Test
+    fun acceptsPlainHttpOnlyForTheLocalMachine() {
+        val uri = s("pairUri")
+        val https = "r=${s("relay").replace(":", "%3A").replace("/", "%2F")}"
+        listOf("http%3A%2F%2Flocalhost%3A8787", "http%3A%2F%2F127.0.0.1", "http%3A%2F%2F127.0.0.1%3A3000%2Fklefki").forEach {
+            assertTrue(PairUri.parse(uri.replace(https, "r=$it")).isSuccess, it)
+        }
+        assertTrue(PairUri.parse(uri.replace(https, "r=http%3A%2F%2Flocalhost.evil.com")).isFailure)
     }
 }

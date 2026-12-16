@@ -1,11 +1,17 @@
 package dev.sid.klefki.pairing
 
+import kotlin.io.encoding.Base64
+
 data class PairInfo(val relay: String, val channel: String, val extensionPub: String, val name: String)
 
 /** `klefki://pair?v=1&r=<repasse>&c=<canal>&k=<chave da extensão>&n=<nome>` (ver protocol/README.md). */
 object PairUri {
     private const val PREFIX = "klefki://pair?"
     private val channelRe = Regex("^[A-Za-z0-9_-]{22}$")
+    private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
+    // Como `normalizeRelay` da extensão: https, ou http só para a máquina local; sem usuário, query nem fragmento.
+    private val relayRe = Regex("^(https://[^/?#@\\s]+|http://(localhost|127\\.0\\.0\\.1)(:\\d+)?)(/[^?#\\s]*)?$")
 
     fun parse(uri: String): Result<PairInfo> {
         if (!uri.startsWith(PREFIX)) return Result.failure(invalid())
@@ -26,8 +32,16 @@ object PairUri {
         if (q["v"] != "1" || relay.isNullOrEmpty() || pub.isNullOrEmpty() || name == null) {
             return Result.failure(invalid())
         }
-        if (channel == null || !channelRe.matches(channel)) return Result.failure(invalid())
+        if (channel == null || !channelRe.matches(channel) || !relayRe.matches(relay) || !isUncompressedPoint(pub)) {
+            return Result.failure(invalid())
+        }
         return Result.success(PairInfo(relay, channel, pub, name))
+    }
+
+    // Ponto P-256 não comprimido: 65 bytes, o primeiro é 4.
+    private fun isUncompressedPoint(k: String): Boolean {
+        val bytes = runCatching { b64u.decode(k) }.getOrNull() ?: return false
+        return bytes.size == 65 && bytes[0] == 4.toByte()
     }
 
     private fun invalid() = IllegalArgumentException("invalid klefki v1 pair uri")
