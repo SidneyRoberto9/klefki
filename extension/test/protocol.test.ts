@@ -54,6 +54,8 @@ test("open returns the vector objects; pairBlob carries a valid m", async () => 
   const pair = JSON.parse(new TextDecoder().decode(b64uDecode(v.pairBlob)));
   assert.equal(pair.v, 1);
   assert.equal(pair.k, v.appPub);
+  assert.equal(new TextDecoder().decode(b64uDecode(v.pairBlob)), v.pairJson);
+  assert.equal(pair.n, v.deviceName);
   assert.equal(await open(key, v.channel, "pair", pair.m), "klefki-pair");
 });
 
@@ -66,6 +68,9 @@ test("open throws with another slot, channel, or tampered blob", async () => {
   await assert.rejects(open(key, v.channel, "res", v.reqBlob));
   await assert.rejects(open(key, newChannel(), "req", v.reqBlob));
   await assert.rejects(open(key, v.channel, "req", "AAAA"));
+  const raw = b64uDecode(v.reqBlob);
+  raw[20] ^= 1;
+  await assert.rejects(open(key, v.channel, "req", b64uEncode(raw)));
 });
 
 test("fresh key pairs agree, private key is not extractable, IV is random", async () => {
@@ -81,13 +86,16 @@ test("fresh key pairs agree, private key is not extractable, IV is random", asyn
   assert.equal(b64uDecode(await exportPublic(a.publicKey)).length, 65);
 });
 
-test("pairUri round-trips with a non-ASCII name", () => {
+test("pairUri round-trips with a non-ASCII name", async () => {
   const p = { relay: v.relay, channel: v.channel, pub: v.extensionPub, name: v.name };
   const uri = pairUri(p);
   assert.equal(uri, v.pairUri);
   assert.deepEqual(parsePairUri(uri), p);
   assert.throws(() => parsePairUri(uri.replace("v=1", "v=2")));
   assert.throws(() => parsePairUri("https://x.com/?v=1"));
+  assert.throws(() => parsePairUri(uri.replace(v.channel, v.channel.slice(1))));
+  assert.throws(() => parsePairUri(uri.replace(/&k=[^&]*/, "")));
+  await assert.rejects(importPublic("AAAA"));
 });
 
 test("channel is 22 base64url chars of 16 bytes", () => {
