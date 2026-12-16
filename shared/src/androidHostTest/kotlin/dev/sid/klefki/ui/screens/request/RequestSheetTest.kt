@@ -73,6 +73,7 @@ private val ACCOUNTS = listOf(
     account("cf", "Cloudflare", "sidney@sidroberto.dev"),
     account("aws", "AWS", "root"),
     account("do", "DigitalOcean", "sidney@sidroberto.dev"),
+    account("fly", "Fly", "sidney"),
 )
 
 // O put do código espera o portão: "Enviando…" fica na tela pelo tempo que o teste quiser.
@@ -207,7 +208,7 @@ class RequestSheetTest {
 
         inSheet("Escolher conta mesmo assim").performClick()
         waitForIdle()
-        inSheet("9 contas. Toque na que vai entrar.").assertExists()
+        inSheet("10 contas. Toque na que vai entrar.").assertExists()
         f.scope.cancel()
     }
 
@@ -234,6 +235,20 @@ class RequestSheetTest {
         inSheet("Ok").performClick()
         waitForIdle()
         assertNull(f.state.ui.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theSheetShowsTheFullHostOfTheOriginNeverTheRegistrableDomain() = runComposeUiTest {
+        val f = Fixture("https://evil.fly.dev:8443")
+        show(f)
+        listOf("evil.fly.dev:8443", "Confira se este endereço é o do site que você abriu.").forEach { inSheet(it).assertExists() }
+        inSheet("fly.dev").assertDoesNotExist()
+        capture("request-confirm-shared-host")
+
+        inSheet("Enviar").performClick()
+        waitForIdle()
+        inSheet("O código está no campo de evil.fly.dev:8443.").assertExists()
         f.scope.cancel()
     }
 
