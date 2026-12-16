@@ -53,10 +53,11 @@ object BackupFile {
 
     private val provider get() = CryptographyProvider.Default
 
+    /** O backup não leva computadores pareados nem escolhas por site: depois de restaurar, é preciso parear de novo. */
     suspend fun write(vault: Vault, password: String): ByteArray {
         val salt = CryptographyRandom.nextBytes(SALT_BYTES)
         val iv = CryptographyRandom.nextBytes(IV_BYTES)
-        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault))
+        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault.copy(computers = emptyList(), siteChoices = emptyMap())))
         val envelope = Envelope(
             format = FORMAT,
             v = VERSION,

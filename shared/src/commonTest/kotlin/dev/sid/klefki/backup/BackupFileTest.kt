@@ -1,5 +1,6 @@
 package dev.sid.klefki.backup
 
+import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import kotlinx.coroutines.test.runTest
@@ -19,6 +20,18 @@ class BackupFileTest {
         val wrong = BackupFile.read(bytes, "senha-errada").exceptionOrNull()
         assertIs<BackupError.WrongPassword>(wrong)
         assertEquals("Senha incorreta. Use a mesma senha do backup.", wrong.message)
+    }
+
+    @Test
+    fun backupCarriesNeitherComputersNorSiteChoices() = runTest {
+        val paired = vault.copy(
+            computers = listOf(Computer("c", "Chrome", "http://r", "key", 1L)),
+            siteChoices = mapOf("google.com" to "a1"),
+        )
+        val back = BackupFile.read(BackupFile.write(paired, "p"), "p").getOrThrow()
+        assertEquals(emptyList(), back.computers)
+        assertEquals(emptyMap(), back.siteChoices)
+        assertEquals(vault.groups, back.groups)
     }
 
     @Test
