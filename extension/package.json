@@ -6,7 +6,9 @@
   "scripts": {
     "test": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "vectors": "node scripts/make-vectors.mjs"
+    "vectors": "node scripts/make-vectors.mjs",
+    "build": "node scripts/build.mjs",
+    "lint:firefox": "web-ext lint -s dist/firefox"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
