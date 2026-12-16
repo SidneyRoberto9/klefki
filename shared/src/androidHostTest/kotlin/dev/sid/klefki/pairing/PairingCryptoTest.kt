@@ -135,6 +135,11 @@ class PairingCryptoTest {
             uri.replace("klefki://", "https://"),
             uri.replace("//pair", "//other"),
             uri.replace(s("channel"), "curto"),
+            uri.replace("&n=Chrome", "&n=%FF"),
+            uri.replace("&k=", "&k=%C3"),
+            uri.replace("&n=Chrome", "&n=%-1"),
+            uri.replace("&n=Chrome", "&n=%+1"),
+            uri.replace("&n=Chrome", "&n=%4"),
             "not a uri",
         )
         bad.forEach { assertTrue(PairUri.parse(it).isFailure, it) }

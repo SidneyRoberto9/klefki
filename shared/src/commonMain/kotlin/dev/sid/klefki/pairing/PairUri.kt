@@ -15,7 +15,8 @@ object PairUri {
                 val key = decode(it.substringBefore('='))
                 if (key !in q) q[key] = decode(it.substringAfter('=', ""))
             }
-        } catch (e: IllegalArgumentException) {
+        } catch (e: Exception) {
+            // decodeToString lança CharacterCodingException (IOException) na JVM; qualquer entrada malformada vira falha.
             return Result.failure(e)
         }
         val relay = q["r"]
@@ -39,9 +40,11 @@ object PairUri {
             val c = s[i]
             when {
                 c == '%' -> {
-                    val b = s.substring(i + 1, minOf(i + 3, s.length)).takeIf { it.length == 2 }?.toIntOrNull(16)
-                    require(b != null) { "bad percent escape" }
-                    out.add(b.toByte())
+                    val hex = s.substring(i + 1, minOf(i + 3, s.length))
+                    require(hex.length == 2 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                        "bad percent escape"
+                    }
+                    out.add(hex.toInt(16).toByte())
                     i += 3
                 }
                 c == '+' -> {
