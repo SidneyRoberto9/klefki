@@ -203,8 +203,8 @@ class RequestHandlerTest {
     @Test
     fun rememberChoiceIsStoredInTheVault() = runTest {
         val e = env()
-        e.handler.rememberChoice("https://accounts.google.com", "a2")
-        assertEquals(mapOf("https://accounts.google.com" to "a2"), e.repo.vault.value.siteChoices)
+        e.handler.rememberChoice(computer.channel, "https://accounts.google.com", "a2")
+        assertEquals(mapOf("${computer.channel} https://accounts.google.com" to "a2"), e.repo.vault.value.siteChoices)
     }
 
     @Test

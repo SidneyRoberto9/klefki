@@ -176,8 +176,12 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(computers = v.computers.filterNot { it.channel == c.channel } + c) to Unit
     }
 
+    /** Tira o computador e as escolhas de site que ele confirmou (chaves `"<canal> <origem>"`). */
     suspend fun removeComputer(channel: String) = mutate { v ->
-        v.copy(computers = v.computers.filterNot { it.channel == channel }) to Unit
+        v.copy(
+            computers = v.computers.filterNot { it.channel == channel },
+            siteChoices = v.siteChoices.filterKeys { !it.startsWith("$channel ") },
+        ) to Unit
     }
 
     /** [lastRequestAt]: `ts` (milissegundos) do último pedido recebido do computador. */

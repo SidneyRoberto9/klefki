@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui.screens.request
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.pairing.DomainMatch
 import dev.sid.klefki.pairing.PendingRequest
 import dev.sid.klefki.pairing.RequestHandler
 import dev.sid.klefki.pairing.SendResult
@@ -86,7 +87,7 @@ class RequestState(
     private fun open(req: PendingRequest) {
         val vault = repo.vault.value
         val list = req.candidates
-        val remembered = list.firstOrNull { it.id == vault.siteChoices[req.msg.o] }
+        val remembered = list.firstOrNull { it.id == vault.siteChoices[DomainMatch.choiceKey(req.computer.channel, req.msg.o)] }
         val next: RequestUi = when {
             req.expired -> Expired(req)
             list.isEmpty() -> NoMatch(req, vault.accounts.isNotEmpty())
@@ -147,9 +148,9 @@ class RequestState(
     }
 
     private suspend fun remember(req: PendingRequest, account: Account) {
-        if (repo.vault.value.siteChoices[req.msg.o] == account.id) return
+        if (repo.vault.value.siteChoices[DomainMatch.choiceKey(req.computer.channel, req.msg.o)] == account.id) return
         try {
-            handler.rememberChoice(req.msg.o, account.id)
+            handler.rememberChoice(req.computer.channel, req.msg.o, account.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

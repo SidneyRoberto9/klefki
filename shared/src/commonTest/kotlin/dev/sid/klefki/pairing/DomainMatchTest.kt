@@ -17,7 +17,7 @@ class DomainMatchTest {
     private val all = listOf(github, googleA, googleB, aws)
 
     private fun ids(origin: String, choices: Map<String, String> = emptyMap()) =
-        DomainMatch.candidates(origin, all, choices).map { it.id }
+        DomainMatch.candidates("c1", origin, all, choices.mapKeys { DomainMatch.choiceKey("c1", it.key) }).map { it.id }
 
     @Test
     fun registrableDomain() {
@@ -66,10 +66,10 @@ class DomainMatchTest {
         val ms = account("6", "Microsoft")
         val x = account("7", "X")
         val list = listOf(accents, ms, x)
-        assertEquals(listOf("5"), DomainMatch.candidates("https://itauunibanco.com.br", list, emptyMap()).map { it.id })
-        assertEquals(listOf("6"), DomainMatch.candidates("https://login.live.com", list, emptyMap()).map { it.id })
-        assertEquals(listOf("6"), DomainMatch.candidates("https://outlook.com", list, emptyMap()).map { it.id })
-        assertEquals(listOf("7"), DomainMatch.candidates("https://twitter.com", list, emptyMap()).map { it.id })
-        assertEquals(listOf("2", "3"), DomainMatch.candidates("https://youtube.com", all, emptyMap()).map { it.id })
+        assertEquals(listOf("5"), DomainMatch.candidates("c1", "https://itauunibanco.com.br", list, emptyMap()).map { it.id })
+        assertEquals(listOf("6"), DomainMatch.candidates("c1", "https://login.live.com", list, emptyMap()).map { it.id })
+        assertEquals(listOf("6"), DomainMatch.candidates("c1", "https://outlook.com", list, emptyMap()).map { it.id })
+        assertEquals(listOf("7"), DomainMatch.candidates("c1", "https://twitter.com", list, emptyMap()).map { it.id })
+        assertEquals(listOf("2", "3"), DomainMatch.candidates("c1", "https://youtube.com", all, emptyMap()).map { it.id })
     }
 }

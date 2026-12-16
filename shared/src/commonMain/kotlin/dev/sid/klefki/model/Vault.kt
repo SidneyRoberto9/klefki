@@ -59,6 +59,6 @@ data class Vault(
     val groups: List<Group> = emptyList(),
     val settings: VaultSettings = VaultSettings(),
     val computers: List<Computer> = emptyList(),
-    /** Origem exata do pedido (esquema, host e porta, ex. `https://github.com`) -> id da conta escolhida da última vez. */
+    /** `"<canal do computador> <origem exata do pedido>"` (origem = esquema, host e porta, ex. `https://github.com`) -> id da conta escolhida da última vez. */
     val siteChoices: Map<String, String> = emptyMap(),
 )

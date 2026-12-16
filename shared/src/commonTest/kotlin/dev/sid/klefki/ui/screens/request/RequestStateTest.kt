@@ -4,6 +4,7 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
+import dev.sid.klefki.pairing.DomainMatch
 import dev.sid.klefki.pairing.Messages
 import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RequestHandler
@@ -71,7 +72,7 @@ class RequestStateTest {
         val relay = FakeRelayClient()
         val repo = VaultRepository(FakeSecureStore()) { BASE / 1_000 }
         repo.load()
-        repo.restore(Vault(accounts = accounts, siteChoices = choices))
+        repo.restore(Vault(accounts = accounts, siteChoices = choices.mapKeys { DomainMatch.choiceKey(notebook.channel, it.key) }))
         computers.forEach { repo.addComputer(it) }
         val now = { BASE + startAt + testScheduler.currentTime }
         val opened = IntArray(1)
@@ -89,6 +90,8 @@ class RequestStateTest {
         val blob = relay.slots[c.channel to Slot.RES] ?: return null
         return Messages.json.decodeFromString(ResponseMsg.serializer(), PairingCrypto.open(k, c.channel, Slot.RES, blob))
     }
+
+    private fun saved(vararg choices: Pair<String, String>) = choices.toMap().mapKeys { DomainMatch.choiceKey(notebook.channel, it.key) }
 
     private fun codeOf(a: Account, atMillis: Long) = Totp.code(a.params(), atMillis / 1_000)
 
@@ -113,7 +116,7 @@ class RequestStateTest {
         assertEquals("code", res.t)
         assertEquals("i1", res.id)
         assertEquals(codeOf(GITHUB, e.clock), res.c)
-        assertEquals(mapOf("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
+        assertEquals(saved("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -135,6 +138,18 @@ class RequestStateTest {
     }
 
     @Test
+    fun aChoiceRememberedOnOneComputerStillAsksOnAnother() = runTest {
+        val e = env(choices = mapOf("https://github.com" to "a1"), computers = listOf(notebook, desktop))
+        e.request(desktop, key2, "i1", "https://github.com")
+
+        e.state.check()
+        runCurrent()
+
+        assertEquals(Confirm(e.ui!!.req, GITHUB), e.ui)
+        assertNull(e.response(desktop, key2))
+    }
+
+    @Test
     fun severalAccountsAreListedWithTheLastUsedMarkedAndPickingOneSendsItAndRemembersIt() = runTest {
         val e = env(choices = mapOf("https://accounts.google.com" to "g2"))
         e.request(notebook, key, "i1", "https://accounts.google.com")
@@ -152,7 +167,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals(codeOf(GOOGLE_1, e.clock), e.response()!!.c)
-        assertEquals(mapOf("https://accounts.google.com" to "g1"), e.repo.vault.value.siteChoices)
+        assertEquals(saved("https://accounts.google.com" to "g1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -203,7 +218,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals(codeOf(AWS, e.clock), e.response()!!.c)
-        assertEquals(mapOf("https://githhub-login.co" to "w1"), e.repo.vault.value.siteChoices)
+        assertEquals(saved("https://githhub-login.co" to "w1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -262,7 +277,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals("code", e.response()!!.t)
-        assertEquals(mapOf("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
+        assertEquals(saved("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
     }
 
     @Test

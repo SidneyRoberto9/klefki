@@ -39,13 +39,16 @@ object DomainMatch {
         return host.lowercase().trimEnd('.').ifEmpty { null }
     }
 
+    /** A chave de `siteChoices`: a escolha vale só para o computador ([channel]) em que o usuário a confirmou. */
+    fun choiceKey(channel: String, origin: String) = "$channel $origin"
+
     /**
-     * A conta lembrada para a origem exata do pedido (esquema, host e porta; [siteChoices] é chaveada por ela, nunca pelo
-     * domínio registrável, que junta inquilinos de hospedagem compartilhada), se ela ainda existe, seguida das contas cujo
-     * emissor atende o site. Sem repetição.
+     * A conta lembrada para a origem exata do pedido (esquema, host e porta) vinda do computador [channel]
+     * ([siteChoices] é chaveada por [choiceKey], nunca pelo domínio registrável, que junta inquilinos de hospedagem
+     * compartilhada), se ela ainda existe, seguida das contas cujo emissor atende o site. Sem repetição.
      */
-    fun candidates(origin: String, accounts: List<Account>, siteChoices: Map<String, String>): List<Account> {
-        val remembered = accounts.firstOrNull { it.id == siteChoices[origin] }
+    fun candidates(channel: String, origin: String, accounts: List<Account>, siteChoices: Map<String, String>): List<Account> {
+        val remembered = accounts.firstOrNull { it.id == siteChoices[choiceKey(channel, origin)] }
         val domain = registrableDomain(origin) ?: return listOfNotNull(remembered)
         val label = domain.substringBefore('.')
         val matches = accounts.filter {

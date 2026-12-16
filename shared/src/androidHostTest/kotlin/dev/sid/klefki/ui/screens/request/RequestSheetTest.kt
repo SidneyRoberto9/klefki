@@ -21,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.pairing.DomainMatch
 import dev.sid.klefki.pairing.Messages
 import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RelayClient
@@ -99,7 +100,7 @@ private class Fixture(
     init {
         runBlocking {
             app.repo.load()
-            app.repo.restore(Vault(accounts = ACCOUNTS, siteChoices = choices))
+            app.repo.restore(Vault(accounts = ACCOUNTS, siteChoices = choices.mapKeys { DomainMatch.choiceKey(NOTEBOOK.channel, it.key) }))
             app.repo.addComputer(NOTEBOOK)
             val json = Messages.json.encodeToString(RequestMsg.serializer(), RequestMsg("req", "i1", origin, NOW - sentAgoMillis))
             platform.relay.slots[NOTEBOOK.channel to Slot.REQ] = PairingCrypto.seal(KEY, NOTEBOOK.channel, Slot.REQ, json)
@@ -160,7 +161,7 @@ class RequestSheetTest {
         inSheet("Enviado").assertExists()
         inSheet("O código está no campo de github.com.").assertExists()
         assertEquals("code", f.response()?.t)
-        assertEquals(mapOf("https://github.com" to "gh"), f.app.repo.vault.value.siteChoices)
+        assertEquals(mapOf(DomainMatch.choiceKey(NOTEBOOK.channel, "https://github.com") to "gh"), f.app.repo.vault.value.siteChoices)
         capture("request-8-2-sent")
         f.scope.cancel()
     }
@@ -192,7 +193,7 @@ class RequestSheetTest {
         inSheet("contato@sidroberto.dev").performClick()
         waitForIdle()
         inSheet("Enviado").assertExists()
-        assertEquals(mapOf("https://accounts.google.com" to "g4"), f.app.repo.vault.value.siteChoices)
+        assertEquals(mapOf(DomainMatch.choiceKey(NOTEBOOK.channel, "https://accounts.google.com") to "g4"), f.app.repo.vault.value.siteChoices)
         f.scope.cancel()
     }
 

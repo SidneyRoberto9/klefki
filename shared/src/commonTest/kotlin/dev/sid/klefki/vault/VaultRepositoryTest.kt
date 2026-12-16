@@ -84,13 +84,15 @@ class VaultRepositoryTest {
         r.addComputer(c)
         r.addComputer(c.copy(name = "Chrome 2"))
         r.touchComputer("ch", 9L)
-        r.setSiteChoice("google.com", "a1")
+        r.setSiteChoice("ch https://google.com", "a1")
+        r.setSiteChoice("other https://google.com", "a2")
         val reloaded = repo(store)
         reloaded.load()
         assertEquals(listOf(c.copy(name = "Chrome 2", lastRequestAt = 9L)), reloaded.vault.value.computers)
-        assertEquals(mapOf("google.com" to "a1"), reloaded.vault.value.siteChoices)
+        assertEquals(mapOf("ch https://google.com" to "a1", "other https://google.com" to "a2"), reloaded.vault.value.siteChoices)
         reloaded.removeComputer("ch")
         assertTrue(reloaded.vault.value.computers.isEmpty())
+        assertEquals(mapOf("other https://google.com" to "a2"), reloaded.vault.value.siteChoices)
     }
 
     @Test

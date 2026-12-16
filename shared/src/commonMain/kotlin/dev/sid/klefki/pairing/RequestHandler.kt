@@ -88,7 +88,7 @@ class RequestHandler(
                 msg = msg,
                 site = DomainMatch.registrableDomain(msg.o) ?: DomainMatch.host(msg.o) ?: msg.o,
                 expired = expired,
-                candidates = DomainMatch.candidates(msg.o, vault.accounts, vault.siteChoices),
+                candidates = DomainMatch.candidates(c.channel, msg.o, vault.accounts, vault.siteChoices),
             )
         } catch (e: CancellationException) {
             throw e
@@ -134,8 +134,9 @@ class RequestHandler(
         }
     }
 
-    /** Grava a conta escolhida para a origem exata do pedido ([RequestMsg.o]); só ela é chave de `siteChoices`. */
-    suspend fun rememberChoice(origin: String, accountId: String) = repo.setSiteChoice(origin, accountId)
+    /** Grava a conta escolhida para a origem exata do pedido ([RequestMsg.o]) vinda do computador [channel]; só o par é chave de `siteChoices`. */
+    suspend fun rememberChoice(channel: String, origin: String, accountId: String) =
+        repo.setSiteChoice(DomainMatch.choiceKey(channel, origin), accountId)
 
     /** A regra única de validade: o pedido vale 60 s a partir de [ts] e aceita até 30 s de `ts` no futuro (relógios diferentes). */
     internal fun isValid(ts: Long, now: Long): Boolean = now - ts <= VALID_MILLIS && ts - now <= FUTURE_MILLIS
