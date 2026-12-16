@@ -4,6 +4,16 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+// CI passa -PklefkiVersion=<tag sem o v>; sem a propriedade ficam os valores de sempre.
+val klefkiVersionProp = providers.gradleProperty("klefkiVersion")
+val klefkiVersion = klefkiVersionProp.getOrElse("0.1.0")
+val klefkiVersionCode = if (klefkiVersionProp.isPresent) {
+    val (major, minor, patch) = klefkiVersion.split(".").map { it.toInt() }
+    major * 10000 + minor * 100 + patch
+} else {
+    1
+}
+
 android {
     namespace = "dev.sid.klefki.android"
     compileSdk {
@@ -14,8 +24,8 @@ android {
         applicationId = "dev.sid.klefki"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = klefkiVersionCode
+        versionName = klefkiVersion
     }
 
     // Um APK por arquitetura: o leitor de QR do ML Kit traz ~5 MB de biblioteca nativa por ABI. O celular instala
@@ -29,13 +39,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (System.getenv("KLEFKI_KEYSTORE_PATH") != null) {
+            create("release") {
+                storeFile = file(System.getenv("KLEFKI_KEYSTORE_PATH"))
+                storePassword = System.getenv("KLEFKI_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KLEFKI_KEY_ALIAS")
+                keyPassword = System.getenv("KLEFKI_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Assinatura de debug até existir uma chave de release (plano 5).
-            signingConfig = signingConfigs.getByName("debug")
+            // A chave de release tem o mesmo certificado da de debug local, então os dois APKs se atualizam.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 }
