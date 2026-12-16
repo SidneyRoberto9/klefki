@@ -1,0 +1,18 @@
+{
+  "relay": "https://relay.naofoibugfoifeature.com.br",
+  "name": "Chrome · Linux",
+  "channel": "8CG4LEYEL87doQQu9_xZyQ",
+  "ivHex": "56cd48c32c3cd1df1ac77cac",
+  "extensionPrivPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgHGZ52_n5MYcSZjZLS2BG43JX05UGQll6YHICyZfcGnuhRANCAATqwjr7CEMkvnrALZvjjc6Q-Ct7jERXXKp5FSWsyhe8louD7JMvILH1quScZA-0WQfPnev910IdZ5wtRGfq_VDR",
+  "extensionPub": "BOrCOvsIQyS-esAtm-ONzpD4K3uMRFdcqnkVJazKF7yWi4Psky8gsfWq5JxkD7RZB8-d6_3XQh1nnC1EZ-r9UNE",
+  "appPrivPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgFBd0ot0WmLmKV_Ta3su7IFaGqslrFRc_Tp8tTTBdT7OhRANCAAQQ2DAv5rg4OVzf_9mfdTo3dFI0dbm16DNfKHXoaVzLtMxIcf96uGzhrPv5NTn-3zafo2iqJ8O4vdbUZtEcI8Zw",
+  "appPub": "BBDYMC_muDg5XN__2Z91Ojd0UjR1ubXoM18odehpXMu0zEhx_3q4bOGs-_k1Of7fNp-jaKonw7i91tRm0RwjxnA",
+  "sessionKeyHex": "29b87b937130bec75d49efdb3db63aa4c4c226c16e4732e404d341b1f1feff4c",
+  "reqJson": "{\"t\":\"req\",\"id\":\"3f1c2a9e-7b4d-4c8e-9a51-0d6e8b2f4a17\",\"o\":\"https://github.com\",\"ts\":1765720000000}",
+  "resJson": "{\"t\":\"code\",\"id\":\"3f1c2a9e-7b4d-4c8e-9a51-0d6e8b2f4a17\",\"c\":\"482913\",\"ts\":1765720004000}",
+  "reqBlob": "Vs1Iwyw80d8ax3ysHL0AuOlAxUQf9sIgMOYSTJ1ZNRE5ZTKbq1F4MON4edNx_PN27r_7TjcUzuRWY3d9-TnkqamAxpRKNB3SftdOMaCL9ByMQ8EWafxH5vraeyov1vwyaWsXphK4at0xWEL7HdHWtqgfJg0W4xZ6m0Ltw0tS_Q",
+  "resBlob": "Vs1Iwyw80d8ax3ysHL0AuOlA1E4Kscwue-tUVIVIYEZrNGHD9xliZbUoMMomp64--uevSisJmrYFPi0trWux-a-VyJoHdQXKNJcCc-qA6BHHCMENPqRYsqOCbjQ9kr8kY2oQ7bvG0ci7YbL-Co_A8DyVaHg",
+  "pairM": "Vs1Iwyw80d8ax3ysRfQY_7UJ3gwetYdwe3307u2mbpgPhyNep9P6DLc",
+  "pairBlob": "eyJ2IjoxLCJrIjoiQkJEWU1DX211RGc1WE5fXzJaOTFPamQwVWpSMXViWG9NMThvZGVocFhNdTB6RWh4XzNxNGJPR3MtX2sxT2Y3Zk5wLWphS29udzdpOTF0Um0wUndqeG5BIiwibiI6IlBpeGVsIDgiLCJtIjoiVnMxSXd5dzgwZDhheDN5c1JmUVlfN1VKM2d3ZXRZZHdlMzMwN3UybWJwZ1BoeU5lcDlQNkRMYyJ9",
+  "pairUri": "klefki://pair?v=1&r=https%3A%2F%2Frelay.naofoibugfoifeature.com.br&c=8CG4LEYEL87doQQu9_xZyQ&k=BOrCOvsIQyS-esAtm-ONzpD4K3uMRFdcqnkVJazKF7yWi4Psky8gsfWq5JxkD7RZB8-d6_3XQh1nnC1EZ-r9UNE&n=Chrome%20%C2%B7%20Linux"
+}
