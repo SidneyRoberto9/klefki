@@ -80,7 +80,7 @@ class RequestHandler(
                 return null
             }
             val now = nowMillis()
-            val expired = now - msg.ts > VALID_MILLIS || msg.ts - now > FUTURE_MILLIS
+            val expired = !isValid(msg.ts, now)
             if (!expired) repo.touchComputer(c.channel, now)
             val vault = repo.vault.value
             return PendingRequest(
@@ -134,7 +134,11 @@ class RequestHandler(
         }
     }
 
-    suspend fun rememberChoice(site: String, accountId: String) = repo.setSiteChoice(site, accountId)
+    /** Grava a conta escolhida para a origem exata do pedido ([RequestMsg.o]); só ela é chave de `siteChoices`. */
+    suspend fun rememberChoice(origin: String, accountId: String) = repo.setSiteChoice(origin, accountId)
+
+    /** A regra única de validade: o pedido vale 60 s a partir de [ts] e aceita até 30 s de `ts` no futuro (relógios diferentes). */
+    internal fun isValid(ts: Long, now: Long): Boolean = now - ts <= VALID_MILLIS && ts - now <= FUTURE_MILLIS
 
     /**
      * Pareia com a extensão do QR: grava o slot `pair` e espera a extensão consumi-lo (o slot some). Passada a janela

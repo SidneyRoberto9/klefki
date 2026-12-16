@@ -159,14 +159,14 @@ class RequestSheetTest {
         inSheet("Enviado").assertExists()
         inSheet("O código está no campo de github.com.").assertExists()
         assertEquals("code", f.response()?.t)
-        assertEquals(mapOf("github.com" to "gh"), f.app.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://github.com" to "gh"), f.app.repo.vault.value.siteChoices)
         capture("request-8-2-sent")
         f.scope.cancel()
     }
 
     @Test
     fun sendingShowsTheAccountAndProgressFrame81() = runComposeUiTest {
-        val f = Fixture("https://github.com", choices = mapOf("github.com" to "gh"), gated = true)
+        val f = Fixture("https://github.com", choices = mapOf("https://github.com" to "gh"), gated = true)
         show(f)
         listOf("github.com", "GitHub", "Enviando para o Notebook…", "Cancelar").forEach { inSheet(it).assertExists() }
         assertFalse(f.state.ui.value is Sent)
@@ -180,7 +180,7 @@ class RequestSheetTest {
 
     @Test
     fun severalAccountsAreListedWithTheLastUsedMarkedFrame83() = runComposeUiTest {
-        val f = Fixture("https://accounts.google.com", choices = mapOf("google.com" to "g1"))
+        val f = Fixture("https://accounts.google.com", choices = mapOf("https://accounts.google.com" to "g1"))
         show(f)
         listOf(
             "accounts.google.com", "5 contas do Google. Toque na que vai entrar.", "sidney@gmail.com · última usada",
@@ -191,7 +191,7 @@ class RequestSheetTest {
         inSheet("contato@sidroberto.dev").performClick()
         waitForIdle()
         inSheet("Enviado").assertExists()
-        assertEquals(mapOf("google.com" to "g4"), f.app.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://accounts.google.com" to "g4"), f.app.repo.vault.value.siteChoices)
         f.scope.cancel()
     }
 

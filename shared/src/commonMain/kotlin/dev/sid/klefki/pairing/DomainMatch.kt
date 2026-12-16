@@ -39,15 +39,20 @@ object DomainMatch {
         return host.lowercase().trimEnd('.').ifEmpty { null }
     }
 
-    /** A escolha lembrada para o domínio, se a conta ainda existe; senão todas as contas cujo emissor atende o site. */
+    /**
+     * A conta lembrada para a origem exata do pedido (esquema, host e porta; [siteChoices] é chaveada por ela, nunca pelo
+     * domínio registrável, que junta inquilinos de hospedagem compartilhada), se ela ainda existe, seguida das contas cujo
+     * emissor atende o site. Sem repetição.
+     */
     fun candidates(origin: String, accounts: List<Account>, siteChoices: Map<String, String>): List<Account> {
-        val domain = registrableDomain(origin) ?: return emptyList()
-        accounts.firstOrNull { it.id == siteChoices[domain] }?.let { return listOf(it) }
+        val remembered = accounts.firstOrNull { it.id == siteChoices[origin] }
+        val domain = registrableDomain(origin) ?: return listOfNotNull(remembered)
         val label = domain.substringBefore('.')
-        return accounts.filter {
+        val matches = accounts.filter {
             val issuer = normalize(it.issuer)
             issuer.isNotEmpty() && (issuer == label || label in aliases[issuer].orEmpty())
         }
+        return (listOfNotNull(remembered) + matches).distinct()
     }
 
     // Minúsculas, sem acentos, espaços e pontuação. (Sem java.text.Normalizer: isto é commonMain.)

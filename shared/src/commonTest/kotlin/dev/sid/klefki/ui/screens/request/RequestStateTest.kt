@@ -113,12 +113,12 @@ class RequestStateTest {
         assertEquals("code", res.t)
         assertEquals("i1", res.id)
         assertEquals(codeOf(GITHUB, e.clock), res.c)
-        assertEquals(mapOf("github.com" to "a1"), e.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
     fun aSiteTheUserAlreadyConfirmedIsSentAutomaticallyAndTheSheetClosesAfter1200ms() = runTest {
-        val e = env(choices = mapOf("github.com" to "a1"))
+        val e = env(choices = mapOf("https://github.com" to "a1"))
         e.request(notebook, key, "i1", "https://github.com")
 
         e.state.check()
@@ -136,7 +136,7 @@ class RequestStateTest {
 
     @Test
     fun severalAccountsAreListedWithTheLastUsedMarkedAndPickingOneSendsItAndRemembersIt() = runTest {
-        val e = env(choices = mapOf("google.com" to "g2"))
+        val e = env(choices = mapOf("https://accounts.google.com" to "g2"))
         e.request(notebook, key, "i1", "https://accounts.google.com")
 
         e.state.check()
@@ -152,7 +152,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals(codeOf(GOOGLE_1, e.clock), e.response()!!.c)
-        assertEquals(mapOf("google.com" to "g1"), e.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://accounts.google.com" to "g1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -203,7 +203,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals(codeOf(AWS, e.clock), e.response()!!.c)
-        assertEquals(mapOf("githhub-login.co" to "w1"), e.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://githhub-login.co" to "w1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -262,7 +262,7 @@ class RequestStateTest {
 
         assertIs<Sent>(e.ui)
         assertEquals("code", e.response()!!.t)
-        assertEquals(mapOf("github.com" to "a1"), e.repo.vault.value.siteChoices)
+        assertEquals(mapOf("https://github.com" to "a1"), e.repo.vault.value.siteChoices)
     }
 
     @Test
@@ -303,13 +303,79 @@ class RequestStateTest {
     @Test
     fun noPairedComputerMeansNoRelayCallAndNoSheet() = runTest {
         val e = env(computers = emptyList())
-        e.relay.failWith = IllegalStateException("o repasse não deveria ser chamado")
 
         e.state.check()
         advanceUntilIdle()
 
         assertNull(e.ui)
         assertEquals(0, e.opened[0])
+        assertEquals(0, e.relay.calls)
+    }
+
+    @Test
+    fun aConfirmedTenantOfASharedHostDoesNotAutoSendToAnotherTenant() = runTest {
+        val e = env(choices = mapOf("https://my-app.fly.dev" to "w1"), accounts = listOf(GITHUB, GOOGLE_1, GOOGLE_2, AWS, account("fly", "Fly", "sid")))
+        e.request(notebook, key, "i1", "https://evil.fly.dev")
+
+        e.state.check()
+        advanceUntilIdle()
+
+        assertIs<Confirm>(e.ui, "a confirmação de my-app.fly.dev não vale para evil.fly.dev")
+        assertEquals("fly", (e.ui as Confirm).account.id)
+        assertNull(e.response(), "nada foi enviado")
+    }
+
+    @Test
+    fun aConfirmedHttpsOriginDoesNotAutoSendOverPlainHttp() = runTest {
+        val e = env(choices = mapOf("https://github.com" to "a1"))
+        e.request(notebook, key, "i1", "http://github.com")
+
+        e.state.check()
+        advanceUntilIdle()
+
+        assertIs<Confirm>(e.ui)
+        assertNull(e.response())
+    }
+
+    @Test
+    fun aConfirmedGithubDoesNotAutoSendToTheLookalikeGithubXyz() = runTest {
+        val e = env(choices = mapOf("https://github.com" to "a1"))
+        e.request(notebook, key, "i1", "https://github.xyz")
+
+        e.state.check()
+        advanceUntilIdle()
+
+        assertIs<Confirm>(e.ui)
+        assertNull(e.response())
+    }
+
+    @Test
+    fun anOriginConfirmedOverPlainHttpAsksAgainEveryTime() = runTest {
+        val e = env(choices = mapOf("http://github.com" to "a1"))
+        e.request(notebook, key, "i1", "http://github.com")
+
+        e.state.check()
+        advanceUntilIdle()
+
+        assertIs<Confirm>(e.ui)
+        assertNull(e.response())
+    }
+
+    @Test
+    fun closingTheSheetRightAfterTheExpiredNoticeStillRejectsAsExpired() = runTest {
+        val e = env()
+        e.request(notebook, key, "i1", "https://github.com", ts = BASE - 2_000)
+        e.state.check()
+        advanceUntilIdle()
+        advanceTimeBy(60_000)
+
+        e.state.choose(GITHUB)
+        runCurrent()
+        e.state.dismiss()
+        advanceUntilIdle()
+
+        assertNull(e.ui)
+        assertEquals("expired", e.response()!!.r)
     }
 
     @Test

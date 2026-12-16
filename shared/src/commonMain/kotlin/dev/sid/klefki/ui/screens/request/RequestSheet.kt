@@ -59,7 +59,7 @@ fun RequestSheet(state: RequestState) {
         }
         when (current) {
             is Confirm -> {
-                AccountLine(current.account)
+                AccountLine(current.account, sendIcon = false)
                 Note("Confira se este endereço é o do site que você abriu.")
                 Actions {
                     Button("Enviar", { state.choose(current.account) }, width = ButtonWidth.Full, icon = IconName.Send)
@@ -144,7 +144,7 @@ internal fun RequestHeader(site: String, device: String, ago: String, modifier: 
 }
 
 @Composable
-private fun AccountLine(account: Account, onClick: (() -> Unit)? = null, lastUsed: Boolean = false) {
+private fun AccountLine(account: Account, onClick: (() -> Unit)? = null, lastUsed: Boolean = false, sendIcon: Boolean = true) {
     val (title, subtitle) = accountRowTexts(account, inSingleServiceGroup = false)
     ListItem(
         title,
@@ -152,7 +152,7 @@ private fun AccountLine(account: Account, onClick: (() -> Unit)? = null, lastUse
         onClick = onClick,
         emphasis = ListItemEmphasis.Strong,
         icon = { ServiceIcon(account.issuer) },
-        trailing = { KIcon(IconName.Send) },
+        trailing = if (sendIcon) ({ KIcon(IconName.Send) }) else null,
     )
 }
 

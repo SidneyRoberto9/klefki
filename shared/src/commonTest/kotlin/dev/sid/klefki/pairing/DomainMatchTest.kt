@@ -39,9 +39,25 @@ class DomainMatchTest {
     }
 
     @Test
-    fun rememberedChoiceWinsOnlyWhenTheAccountStillExists() {
-        assertEquals(listOf("3"), ids("https://accounts.google.com", mapOf("google.com" to "3")))
-        assertEquals(listOf("2", "3"), ids("https://accounts.google.com", mapOf("google.com" to "gone")))
+    fun rememberedChoiceComesFirstOnlyWhenTheAccountStillExists() {
+        val origin = "https://accounts.google.com"
+        assertEquals(listOf("3", "2"), ids(origin, mapOf(origin to "3")))
+        assertEquals(listOf("2", "3"), ids(origin, mapOf(origin to "gone")))
+    }
+
+    @Test
+    fun rememberedChoiceIsKeyedByTheExactOrigin() {
+        val github = mapOf("https://github.com" to "4")
+        assertEquals(listOf("4", "1"), ids("https://github.com", github))
+        assertEquals(listOf("1"), ids("https://github.com:8443", github), "outra porta")
+        assertEquals(listOf("1"), ids("http://github.com", github), "outro esquema")
+        assertEquals(listOf("1"), ids("https://gist.github.com", github), "outro subdomínio")
+        assertEquals(emptyList(), ids("https://evil.fly.dev", mapOf("https://my-app.fly.dev" to "4")))
+    }
+
+    @Test
+    fun aRememberedAccountThatIsNotAnIssuerMatchIsTheOnlyCandidate() {
+        assertEquals(listOf("4"), ids("https://intranet.example.org", mapOf("https://intranet.example.org" to "4")))
     }
 
     @Test

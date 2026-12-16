@@ -185,8 +185,8 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(computers = v.computers.map { if (it.channel == channel) it.copy(lastRequestAt = lastRequestAt) else it }) to Unit
     }
 
-    suspend fun setSiteChoice(site: String, accountId: String) = mutate { v ->
-        v.copy(siteChoices = v.siteChoices + (site to accountId)) to Unit
+    suspend fun setSiteChoice(origin: String, accountId: String) = mutate { v ->
+        v.copy(siteChoices = v.siteChoices + (origin to accountId)) to Unit
     }
 
     suspend fun importAccounts(list: List<ParsedAccount>): ImportResult = mutate { v ->

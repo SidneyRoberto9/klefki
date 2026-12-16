@@ -1,7 +1,6 @@
 package dev.sid.klefki.ui.screens.request
 
 import dev.sid.klefki.model.Account
-import dev.sid.klefki.pairing.DomainMatch
 import dev.sid.klefki.pairing.PendingRequest
 import dev.sid.klefki.pairing.RequestHandler
 import dev.sid.klefki.pairing.SendResult
@@ -41,8 +40,6 @@ data class NoMatch(override val req: PendingRequest, val canChoose: Boolean) : R
 /** Frame 8.5. */
 data class Expired(override val req: PendingRequest) : RequestUi
 
-private const val VALID_MILLIS = 60_000L
-private const val FUTURE_MILLIS = 30_000L
 private const val SENT_MILLIS = 1_200L
 private const val MINUTE = 60_000L
 
@@ -51,9 +48,10 @@ private const val MINUTE = 60_000L
  * para o mais recente: [onOpen] devolve false quando a lista não está no topo (o pedido é largado, expira sozinho);
  * [onClose] fecha a folha; [sentMillis] é quanto "Enviado" fica antes de fechar. [now] é em milissegundos, como o `ts` do protocolo.
  *
- * Envio automático só com o site já confirmado antes (a escolha lembrada é a única conta possível): a correspondência
- * usa só o primeiro rótulo do domínio, então `github.xyz` casaria com a conta do GitHub; sem a confirmação do usuário
- * para aquele domínio exato, o código nunca sai sozinho.
+ * Envio automático só com a origem já confirmada antes (a escolha lembrada é a única conta possível) e em `https://`:
+ * a correspondência usa só o primeiro rótulo do domínio, então `github.xyz` casaria com a conta do GitHub, e o domínio
+ * registrável junta inquilinos de hospedagem compartilhada (`*.fly.dev`). A escolha é chaveada pela origem exata
+ * (esquema, host e porta); sem a confirmação do usuário para aquela origem, o código nunca sai sozinho.
  */
 class RequestState(
     private val repo: VaultRepository,
@@ -87,14 +85,13 @@ class RequestState(
 
     private fun open(req: PendingRequest) {
         val vault = repo.vault.value
-        val remembered = vault.accounts.firstOrNull { it.id == vault.siteChoices[req.site] }
-        val matches = DomainMatch.candidates(req.msg.o, vault.accounts, emptyMap())
-        val list = (listOfNotNull(remembered) + matches).distinct()
+        val list = req.candidates
+        val remembered = list.firstOrNull { it.id == vault.siteChoices[req.msg.o] }
         val next: RequestUi = when {
             req.expired -> Expired(req)
             list.isEmpty() -> NoMatch(req, vault.accounts.isNotEmpty())
             list.size > 1 -> Pick(req, list, remembered?.id)
-            remembered != null -> Sending(req, remembered)
+            remembered != null && req.msg.o.startsWith("https://") -> Sending(req, remembered)
             else -> Confirm(req, list.single())
         }
         val millisAgo = now() - req.msg.ts
@@ -128,10 +125,10 @@ class RequestState(
     private fun send(req: PendingRequest, account: Account) {
         job?.cancel()
         job = scope.launch {
-            val late = now() - req.msg.ts
-            if (late > VALID_MILLIS || -late > FUTURE_MILLIS) {
+            if (!handler.isValid(req.msg.ts, now())) {
                 _ui.value = Expired(req)
-                rejectQuietly(req, "expired")
+                // Fora de [job]: fechar o aviso na hora não cancela a resposta.
+                scope.launch { rejectQuietly(req, "expired") }
                 return@launch
             }
             _ui.value = Sending(req, account)
@@ -150,9 +147,9 @@ class RequestState(
     }
 
     private suspend fun remember(req: PendingRequest, account: Account) {
-        if (repo.vault.value.siteChoices[req.site] == account.id) return
+        if (repo.vault.value.siteChoices[req.msg.o] == account.id) return
         try {
-            handler.rememberChoice(req.site, account.id)
+            handler.rememberChoice(req.msg.o, account.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
