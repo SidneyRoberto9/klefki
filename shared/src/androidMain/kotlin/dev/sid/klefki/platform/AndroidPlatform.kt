@@ -5,6 +5,8 @@ import android.provider.Settings
 import androidx.fragment.app.FragmentActivity
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import dev.sid.klefki.cloud.CloudClient
+import dev.sid.klefki.cloud.KtorCloudClient
 import dev.sid.klefki.pairing.KtorRelayClient
 import dev.sid.klefki.pairing.RelayClient
 import dev.sid.klefki.vault.AndroidSecureStore
@@ -21,7 +23,9 @@ class AndroidPlatform(activity: FragmentActivity) : Platform {
     override val clockSettings: ClockSettings = AndroidClockSettings(activity.applicationContext)
     override val files: Files = AndroidFiles(activity)
     override val screenSecurity: ScreenSecurity = AndroidScreenSecurity(activity)
-    override val relay: RelayClient = KtorRelayClient(HttpClient(OkHttp))
+    private val http = HttpClient(OkHttp)
+    override val relay: RelayClient = KtorRelayClient(http)
+    override val cloud: CloudClient = KtorCloudClient(http)
     override val deviceName: String =
         Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: Build.MODEL

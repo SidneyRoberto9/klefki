@@ -200,6 +200,7 @@ class FakePlatform(
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
     override val qrScanner: FakeQrScanner = FakeQrScanner(),
     override val relay: FakeRelayClient = FakeRelayClient(),
+    override val cloud: FakeCloudClient = FakeCloudClient(),
     override val deviceName: String = "Pixel de teste",
     override val isAndroid13OrNewer: Boolean = true,
     override val appVersion: String = "1.0.0",

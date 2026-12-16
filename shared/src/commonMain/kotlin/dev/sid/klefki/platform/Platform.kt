@@ -2,6 +2,7 @@ package dev.sid.klefki.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import dev.sid.klefki.cloud.CloudClient
 import dev.sid.klefki.pairing.RelayClient
 import dev.sid.klefki.vault.SecureStore
 
@@ -16,6 +17,7 @@ interface Platform {
     val files: Files
     val screenSecurity: ScreenSecurity
     val relay: RelayClient
+    val cloud: CloudClient
     val deviceName: String
     val isAndroid13OrNewer: Boolean
     val appVersion: String
