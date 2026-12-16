@@ -33,6 +33,7 @@ import dev.sid.klefki.ui.screens.computers.PairScreen
 import dev.sid.klefki.ui.screens.groups.CreateGroupScreen
 import dev.sid.klefki.ui.screens.groups.GroupActionsSheet
 import dev.sid.klefki.ui.screens.lock.LockScreen
+import dev.sid.klefki.ui.screens.request.RequestSheet
 import dev.sid.klefki.ui.screens.settings.ClockSyncScreen
 import dev.sid.klefki.ui.screens.settings.SettingsScreen
 import dev.sid.klefki.ui.theme.KlefkiColors
@@ -84,7 +85,7 @@ internal fun AppRoutes(app: AppState) {
         when (val route = stack.last()) {
             Route.Lock -> LockScreen(app)
             // Um só ponto de composição para a lista (a rolagem sobrevive); as folhas entram depois dela.
-            Route.Codes, Route.AddChoice, is Route.GroupActions, is Route.AccountActions -> {
+            Route.Codes, Route.AddChoice, Route.Request, is Route.GroupActions, is Route.AccountActions -> {
                 // Depois de desbloquear a lista entra em fade de 200 ms (frame 2.2); voltando de outra tela, não.
                 val fade = remember { app.consumeUnlockFade() }
                 val enter = if (fade) rememberEnter(200).value else 1f
@@ -93,6 +94,7 @@ internal fun AppRoutes(app: AppState) {
                     if (route is Route.GroupActions) GroupActionsSheet(route.id, app)
                     if (route is Route.AccountActions) AccountActionsSheet(route.id, app)
                     if (route == Route.AddChoice) AddChoiceSheet(app)
+                    if (route == Route.Request) RequestSheet(app.request)
                 }
             }
             is Route.CreateGroup -> CreateGroupScreen(app, route.editId, route.preselect)

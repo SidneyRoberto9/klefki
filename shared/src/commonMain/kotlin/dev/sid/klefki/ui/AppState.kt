@@ -10,6 +10,7 @@ import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.computers.ComputersState
 import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
+import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CoroutineScope
@@ -80,8 +81,18 @@ class AppState(
 
     val settings = SettingsState(repo, platform, clock)
 
-    /** Computadores pareados e o fluxo de parear; o [RequestHandler] conta o tempo em milissegundos (como o `ts` do protocolo). */
-    val computers = ComputersState(repo, platform, RequestHandler(repo, platform.relay, millis), millis, onPaired = { pop() })
+    // O RequestHandler conta o tempo em milissegundos (como o `ts` do protocolo).
+    private val requests = RequestHandler(repo, platform.relay, millis)
+
+    /** Computadores pareados e o fluxo de parear. */
+    val computers = ComputersState(repo, platform, requests, millis, onPaired = { pop() })
+
+    /** O pedido de código de um computador: a folha abre sobre a lista (só se ela está no topo) e fecha voltando a ela. */
+    val request = RequestState(
+        repo, requests, scope, millis,
+        onOpen = { (_stack.value.last() == Route.Codes).also { if (it) push(Route.Request) } },
+        onClose = { if (_stack.value.last() == Route.Request) pop() },
+    )
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
@@ -141,6 +152,7 @@ class AppState(
         codes.reset()
         groups.clearNotice()
         account.clear()
+        request.reset()
         pendingImport = null
     }
 
@@ -148,6 +160,7 @@ class AppState(
     internal fun openCodes() {
         fadeCodes = true
         _stack.value = listOf(Route.Codes)
+        request.check()
     }
 
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */
