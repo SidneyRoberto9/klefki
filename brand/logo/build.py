@@ -10,7 +10,7 @@ from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
 
 OUT = Path(__file__).parent / "final"
-ACCENT, SURFACE2, LINE_HOVER, GROUND, INK = "#A970FF", "#1F2125", "#41454C", "#0F1011", "#E8E9EB"
+ACCENT, SURFACE2, GROUND, INK = "#A970FF", "#1F2125", "#0F1011", "#E8E9EB"
 
 def rrect(x, y, w, h, r):
     return (f"M{x+r} {y}H{x+w-r}A{r} {r} 0 0 1 {x+w} {y+r}V{y+h-r}A{r} {r} 0 0 1 {x+w-r} {y+h}"
@@ -26,9 +26,8 @@ SMALL_BOX = (16, 34, 96, 52)
 def glyph(d, fill, tx=0, ty=0, s=1):
     return f'<path fill="{fill}" fill-rule="evenodd" transform="translate({tx} {ty}) scale({s})" d="{d}"/>'
 
-TILE = (f'<rect x="12" y="20" width="104" height="96" rx="22" fill="{GROUND}"/>'
-        f'<rect x="13" y="13" width="102" height="94" rx="21" fill="{SURFACE2}" stroke="{LINE_HOVER}" stroke-width="2"/>')
-FLAT_TILE = f'<rect x="4" y="4" width="120" height="120" rx="26" fill="{SURFACE2}"/>'
+# Bloco chapado: sem sombra nem borda (o bloco elevado da família Whismur parecia 3D no ícone).
+TILE = f'<rect x="4" y="4" width="120" height="120" rx="26" fill="{SURFACE2}"/>'
 
 def svg(vb, body, w=None, h=None):
     size = f' width="{w}" height="{h}"' if w else ""
@@ -61,21 +60,21 @@ write("svg/klefki-symbol-black.svg", svg(f"{bx} {by} {bw} {bh}", glyph(GLYPH, "#
 write("svg/klefki-symbol-white.svg", svg(f"{bx} {by} {bw} {bh}", glyph(GLYPH, "#FFFFFF")))
 small = write("svg/klefki-symbol-small.svg", svg(f"{sx} {sy} {sw} {sh}", glyph(SMALL, ACCENT)))
 
-# 2. Ícone (bloco da família Whismur) e corte pequeno em bloco plano
-icon = write("svg/klefki-icon.svg", svg("0 0 128 128", TILE + glyph(GLYPH, ACCENT, 0, 0), 128, 128))
-icon_small = write("svg/klefki-icon-small.svg", svg("0 0 128 128", FLAT_TILE + glyph(SMALL, ACCENT, 0, 4), 128, 128))
+# 2. Ícone e corte pequeno no mesmo bloco chapado (glifo 3 abaixo: centro óptico do bloco = 64,63)
+icon = write("svg/klefki-icon.svg", svg("0 0 128 128", TILE + glyph(GLYPH, ACCENT, 0, 3), 128, 128))
+icon_small = write("svg/klefki-icon-small.svg", svg("0 0 128 128", TILE + glyph(SMALL, ACCENT, 0, 4), 128, 128))
 
 # 3. Assinaturas
 d_dark, w = wordmark("klefki", 150, 300, 183, INK)
 write("svg/klefki-horizontal-dark.svg", svg(f"0 0 {int(300 + w + 8)} 256",
-      f'<g transform="scale(2)">{TILE}{glyph(GLYPH, ACCENT)}</g>' + d_dark))
+      f'<g transform="scale(2)">{TILE}{glyph(GLYPH, ACCENT, 0, 3)}</g>' + d_dark))
 d_light, w = wordmark("klefki", 150, 300, 183, GROUND)
 write("svg/klefki-horizontal-light.svg", svg(f"0 0 {int(300 + w + 8)} 256",
       glyph(GLYPH, ACCENT, 24 - bx * 2.6, 140 - (by + bh / 2) * 2.6, 2.6) + d_light))
 d_st, w = wordmark("klefki", 96, 0, 0, INK)
 SW = max(w, 256) + 96
 write("svg/klefki-stacked-dark.svg", svg(f"0 0 {int(SW)} 448",
-      f'<g transform="translate({(SW-256)/2} 24) scale(2)">{TILE}{glyph(GLYPH, ACCENT)}</g>'
+      f'<g transform="translate({(SW-256)/2} 24) scale(2)">{TILE}{glyph(GLYPH, ACCENT, 0, 3)}</g>'
       + wordmark("klefki", 96, (SW-w)/2, 400, INK)[0]))
 
 # 4. Android: ícone adaptativo (108 dp, zona segura 66 dp) + monocromático (ícones temáticos) + legado

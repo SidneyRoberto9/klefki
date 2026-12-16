@@ -30,7 +30,7 @@ O wordmark é em minúsculas ("klefki"); em texto corrido o nome é "Klefki". N�
 | Destaque | `#A970FF` | 169 112 255 | Glifo |
 | Superfície 2 | `#1F2125` | 31 33 37 | Placa do ícone |
 | Linha | `#41454C` | 65 69 76 | Borda da placa |
-| Fundo | `#0F1011` | 15 16 17 | Sombra da placa, fundos escuros |
+| Fundo | `#0F1011` | 15 16 17 | Fundos escuros, wordmark na versão clara |
 | Tinta | `#E8E9EB` | 232 233 235 | Wordmark no escuro |
 
 O destaque sobre a superfície 2 tem contraste de 4,95:1 (5,85:1 sobre o fundo). Sobre branco cai para 3,26:1, ainda acima dos 3:1 de elementos gráficos; use a versão horizontal clara (glifo no
