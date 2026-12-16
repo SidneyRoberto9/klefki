@@ -1,0 +1,148 @@
+body {
+  width: 360px;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: 48px;
+  padding: 0 var(--spacing-4);
+  border-bottom: 1px solid var(--color-line);
+}
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-2);
+}
+.name {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-strong);
+}
+.dev {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--color-ink-dim);
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  padding: var(--spacing-4);
+}
+.title {
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-strong);
+  overflow-wrap: anywhere; /* a host is always shown in full, never cut with an ellipsis */
+}
+.sub {
+  color: var(--color-ink-dim);
+  overflow-wrap: anywhere;
+}
+.sub strong {
+  color: var(--color-ink);
+  font-weight: var(--font-weight-regular);
+}
+.sub button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hint {
+  font-size: var(--text-xs);
+  color: var(--color-ink-faint);
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-3);
+}
+.row .title {
+  margin-bottom: 2px;
+}
+.row .ok {
+  color: var(--color-ok);
+}
+.row .dim {
+  color: var(--color-ink-dim);
+}
+svg.i {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.device {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  font-size: var(--text-md);
+}
+.device .when {
+  margin-left: auto;
+  font-size: var(--text-xs);
+  color: var(--color-ink-dim);
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  color: var(--color-ink-dim);
+}
+.steps div {
+  display: flex;
+  gap: var(--spacing-2);
+}
+.qr {
+  display: flex;
+  justify-content: center;
+}
+.qr svg {
+  width: 240px;
+  height: 240px;
+  border-radius: var(--radius-control);
+}
+.timer {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  height: 16px;
+  font-size: var(--text-xs);
+  color: var(--color-ink-dim);
+}
+.timer[data-warn] {
+  color: var(--color-warn);
+}
+.timer .track {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: var(--radius-track);
+  background: var(--color-surface-2);
+}
+.timer .fill {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left center;
+}
+.timer .sec {
+  width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.timer[data-warn] .sec {
+  font-weight: var(--font-weight-strong);
+}

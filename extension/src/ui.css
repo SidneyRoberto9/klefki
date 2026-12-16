@@ -1,0 +1,127 @@
+/* Tokens: same names and values as the app's design tokens (Doop canvas). */
+:root {
+  --color-ground: #0f1011;
+  --color-surface: #16171a;
+  --color-surface-2: #1f2125;
+  --color-line: #2b2e33;
+  --color-line-hover: #41454c;
+  --color-ink: #e8e9eb;
+  --color-ink-dim: #a2a6ad;
+  --color-ink-faint: #8a8f97;
+  --color-accent: #a970ff;
+  --color-accent-hover: #bc8fff;
+  --color-accent-soft: #2a2142;
+  --color-on-accent: #0f1011;
+  --color-ok: #5fc98a;
+  --color-warn: #e6d05c;
+  --color-danger: #ee6a5f;
+  --radius-track: 3px;
+  --radius-control: 6px;
+  --radius-card: 12px;
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-5: 24px;
+  --spacing-6: 32px;
+  --spacing-touch: 48px;
+  --font-body: "JetBrains Mono", ui-monospace, monospace;
+  --font-weight-regular: 400;
+  --font-weight-strong: 600;
+  --font-weight-medium: 500;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 20px;
+  --leading-tight: 1.15;
+  --leading-body: 1.4;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 400;
+  src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: 600;
+  src: url("fonts/JetBrainsMono-SemiBold.ttf") format("truetype");
+}
+
+* {
+  margin: 0;
+  box-sizing: border-box;
+}
+body {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/* Button: primary / secondary / ghost / danger, 48px high */
+.bt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--spacing-touch);
+  padding: 0 var(--spacing-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink-dim);
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-strong);
+  line-height: 1;
+  cursor: pointer;
+}
+.bt:hover,
+.bt:active {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+.bt:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.bt[data-tone="primary"] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.bt[data-tone="primary"]:hover,
+.bt[data-tone="primary"]:active {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+  color: var(--color-on-accent);
+}
+.bt[data-tone="secondary"] {
+  background: var(--color-surface-2);
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+.bt[data-tone="secondary"]:hover,
+.bt[data-tone="secondary"]:active {
+  background: var(--color-line);
+  border-color: var(--color-line-hover);
+}
+.bt[data-tone="danger"] {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-on-accent);
+}
+.bt[data-tone="danger"]:hover,
+.bt[data-tone="danger"]:active {
+  background: var(--color-danger);
+  color: var(--color-on-accent);
+  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bt {
+    transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
+  }
+}

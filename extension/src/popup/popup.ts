@@ -1,0 +1,184 @@
+// Popup: one state at a time, drawn from the snapshot the service worker keeps (src/messages.ts).
+import { renderSVG } from "uqr";
+import type { Message, RequestReply, Snapshot } from "../messages.ts";
+
+const send = <T>(m: Message): Promise<T> => chrome.runtime.sendMessage(m);
+const body = document.getElementById("body")!;
+const deviceLabel = document.getElementById("device")!;
+let shown = "";
+let tick: number | undefined;
+
+type Kid = Node | string;
+const el = (tag: string, cls: string | null, ...kids: Kid[]) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  e.append(...kids);
+  return e;
+};
+const strong = (t: string) => el("strong", null, t);
+
+const ICONS = {
+  phone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+  check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+};
+const icon = (name: keyof typeof ICONS) => {
+  const doc = new DOMParser().parseFromString(
+    `<svg xmlns="http://www.w3.org/2000/svg" class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`,
+    "image/svg+xml",
+  );
+  return document.importNode(doc.documentElement, true);
+};
+
+type Tone = "primary" | "secondary" | "ghost";
+const button = (label: string, tone: Tone, onClick: () => void) => {
+  const b = el("button", "bt", label) as HTMLButtonElement;
+  b.type = "button";
+  b.dataset.tone = tone;
+  b.addEventListener("click", onClick);
+  return b;
+};
+
+const activeTab = async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0] as
+  | { id?: number; url?: string }
+  | undefined;
+
+const askAgain = async () => {
+  const tab = await activeTab();
+  const origin = new URL(tab?.url ?? "about:blank").origin;
+  if (tab?.id !== undefined && /^https?:/.test(origin)) await send<RequestReply>({ type: "request", tabId: tab.id, origin });
+  await refresh();
+};
+const act = (m: Message) => async () => {
+  await send(m);
+  await refresh();
+};
+const month = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+const timer = (deadline: number) => {
+  const fill = el("span", "fill");
+  const sec = el("span", "sec");
+  const root = el("div", "timer", el("span", "track", fill), sec);
+  root.setAttribute("role", "timer");
+  const draw = () => {
+    const left = Math.max(0, deadline - Date.now());
+    fill.style.transform = `scaleX(${left / 60_000})`;
+    sec.textContent = `${Math.ceil(left / 1000)} s`;
+    root.toggleAttribute("data-warn", left <= 5_000);
+  };
+  draw();
+  tick = window.setInterval(draw, 250);
+  return root;
+};
+
+const qr = (uri: string) => {
+  const svg = renderSVG(uri, { ecc: "M", border: 2, whiteColor: "#e8e9eb", blackColor: "#0f1011" });
+  const box = el("div", "qr");
+  box.dataset.pairUri = uri; // read by the end-to-end test
+  box.append(document.importNode(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement, true));
+  return box;
+};
+
+const views = (s: Snapshot): Kid[] => {
+  const site = s.site ?? "";
+  switch (s.state) {
+    case "unpaired":
+      return [
+        el("p", "title", "Parear com o celular"),
+        el("p", "sub", "Leia o QR no Klefki para ligar este computador."),
+        button("Parear", "primary", act({ type: "pair:start" })),
+      ];
+    case "pairing":
+      return [
+        el("p", "title", "Parear com o celular"),
+        el(
+          "div",
+          "steps",
+          el("div", null, "1.", el("span", null, "No Klefki: Ajustes › Computadores pareados › Parear computador")),
+          el("div", null, "2.", el("span", null, "Aponte a câmera para este QR")),
+        ),
+        qr(s.pairUri ?? ""),
+        el("p", "hint", "O QR vale por 5 min. O pareamento é cifrado de ponta a ponta."),
+      ];
+    case "idle": {
+      const d = new Date(s.pairedAt ?? Date.now());
+      return [
+        el("p", "title", "Nenhum pedido aberto"),
+        el("p", "sub", "Quando uma página pedir o código, o pedido aparece aqui."),
+        el("div", "device", icon("phone"), s.device ?? "", el("span", "when", `pareado em ${d.getDate()} ${month[d.getMonth()]}`)),
+        button("Desparear", "ghost", act({ type: "unpair" })),
+      ];
+    }
+    case "waiting":
+      return [
+        el("p", "title", "Abra o Klefki no celular"),
+        el("p", "sub", "Depois do desbloqueio, o código de ", strong(site), " entra neste campo."),
+        timer(s.deadline ?? Date.now()),
+        button("Cancelar pedido", "ghost", act({ type: "request:cancel" })),
+      ];
+    case "filled":
+      return [
+        el(
+          "div",
+          "row",
+          el("span", "ok", icon("check")),
+          el("div", null, el("p", "title", `Código preenchido em ${site}`), el("p", "sub", "Confira e envie o formulário.")),
+        ),
+      ];
+    case "expired":
+      return [
+        el(
+          "div",
+          "row",
+          el("span", "dim", icon("clock")),
+          el("div", null, el("p", "title", "Pedido expirou"), el("p", "sub", "Ninguém abriu o app em 60 s.")),
+        ),
+        button("Pedir de novo", "secondary", askAgain),
+      ];
+    case "nomatch":
+      return [
+        el("p", "title", "O celular não tem conta para ", strong(site)),
+        el("p", "sub", "Se você não abriu este site de propósito, feche a aba."),
+        button("Fechar", "ghost", async () => {
+          await send({ type: "request:cancel" });
+          window.close();
+        }),
+      ];
+    case "notfilled":
+      return [
+        el("p", "title", "Código não preenchido"),
+        el("p", "sub", `A aba saiu de ${site} antes do código chegar.`),
+        button("Pedir de novo", "secondary", askAgain),
+      ];
+    case "nofield":
+      return [
+        el("p", "title", "Nenhum campo de código nesta página"),
+        el("p", "sub", "O código vai para o campo em foco."),
+        button("Pedir código mesmo assim", "primary", askAgain),
+      ];
+    case "offline": {
+      const options = el("button", null, "Opções");
+      options.addEventListener("click", () => chrome.runtime.openOptionsPage());
+      return [
+        el("p", "title", "Sem conexão com o repasse"),
+        el("p", "sub", "Confira o endereço em ", options, "."),
+        button("Tentar de novo", "ghost", act({ type: "retry" })),
+      ];
+    }
+  }
+};
+
+const refresh = async () => {
+  const tab = await activeTab();
+  const s = await send<Snapshot>({ type: "state", tabId: tab?.id });
+  const key = JSON.stringify(s);
+  if (key === shown) return;
+  shown = key;
+  window.clearInterval(tick);
+  deviceLabel.textContent = s.device ? `${s.device} · pareado` : "não pareado";
+  body.replaceChildren(...views(s));
+};
+
+// The open port tells the service worker a popup is showing (it keeps renewing the QR) and pings on every change.
+chrome.runtime.connect({ name: "popup" }).onMessage.addListener(() => void refresh());
+void refresh();

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <title>Klefki · Opções</title>
+    <link rel="stylesheet" href="../ui.css" />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="page">
+      <h1>Opções</h1>
+
+      <section>
+        <h2>Computador pareado</h2>
+        <p class="dim" id="paired">Carregando…</p>
+        <div class="actions"><button class="bt" data-tone="danger" id="forget" hidden>Esquecer pareamento</button></div>
+      </section>
+
+      <section>
+        <h2>Endereço do repasse</h2>
+        <p class="dim">O repasse só guarda mensagens cifradas por poucos segundos. Vale para o próximo pareamento.</p>
+        <form id="relay-form">
+          <label for="relay">Endereço</label>
+          <input id="relay" type="url" required autocomplete="off" spellcheck="false" />
+          <p class="error" id="relay-msg" role="status"></p>
+          <div class="actions"><button class="bt" data-tone="secondary" type="submit">Salvar</button></div>
+        </form>
+      </section>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>
