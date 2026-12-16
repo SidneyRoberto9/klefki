@@ -180,6 +180,42 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun localDeletesDropTombstonesOlderThan90Days() = runTest {
+        val day = 24L * 3600
+        var now = 1_000L
+        val store = FakeSecureStore(
+            VaultCodec.encode(Vault(deleted = mapOf("old" to 1_000L, "recent" to 1_000L + 50 * day))),
+        )
+        val r = VaultRepository(store) { now }
+        r.load()
+        val (a) = r.addAll("a")
+        now = 1_000L + 100 * day
+        r.delete(a.id)
+        assertEquals(mapOf("recent" to 1_000L + 50 * day, a.id to now), r.vault.value.deleted)
+        r.upsertGroup(Group("g", "G"), emptyList())
+        now += day
+        r.deleteGroup("g")
+        assertEquals(setOf("recent", a.id, "g"), r.vault.value.deleted.keys)
+    }
+
+    @Test
+    fun restoreKeepsThePhonesOwnCloudAndIgnoresTheIncomingOne() = runTest {
+        val own = CloudConfig("own-root", "https://own")
+        val r = repo(FakeSecureStore(VaultCodec.encode(Vault(cloud = own))))
+        r.load()
+        r.restore(Vault(cloud = CloudConfig("attacker", "https://evil")))
+        assertEquals(own, r.vault.value.cloud)
+    }
+
+    @Test
+    fun restoreOnAPhoneWithoutCloudLeavesItOff() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        r.restore(Vault(cloud = CloudConfig("attacker", "https://evil")))
+        assertNull(r.vault.value.cloud)
+    }
+
+    @Test
     fun moveReorders() = runTest {
         val r = repo(FakeSecureStore())
         r.load()

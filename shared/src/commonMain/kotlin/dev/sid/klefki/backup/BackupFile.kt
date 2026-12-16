@@ -55,10 +55,13 @@ object BackupFile {
     private val provider get() = CryptographyProvider.Default
 
     /** O backup não leva computadores pareados, escolhas por site nem a nuvem: depois de restaurar, é preciso parear de novo. */
-    suspend fun write(vault: Vault, password: String): ByteArray {
+    suspend fun write(vault: Vault, password: String): ByteArray = writeUnfiltered(VaultCodec.encode(vault.syncable()), password)
+
+    // Só para o teste fabricar um arquivo de fora; [write] é o único caminho do app.
+    internal suspend fun writeUnfiltered(plain: ByteArray, password: String): ByteArray {
         val salt = CryptographyRandom.nextBytes(SALT_BYTES)
         val iv = CryptographyRandom.nextBytes(IV_BYTES)
-        val ct = key(password, salt).cipher().encryptWithIv(iv, VaultCodec.encode(vault.syncable()))
+        val ct = key(password, salt).cipher().encryptWithIv(iv, plain)
         val envelope = Envelope(
             format = FORMAT,
             v = VERSION,
@@ -117,7 +120,7 @@ object BackupFile {
             return Result.failure(BackupError.WrongPassword(e))
         }
         val vault = VaultCodec.decode(plain).getOrElse { return Result.failure(BackupError.NotBackup(it)) }
-        return Result.success(vault)
+        return Result.success(vault.syncable())
     }
 
     fun suggestedName(epochSeconds: Long): String {

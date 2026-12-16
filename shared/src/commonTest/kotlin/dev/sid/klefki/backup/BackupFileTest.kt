@@ -4,6 +4,7 @@ import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.vault.VaultCodec
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,6 +41,21 @@ class BackupFileTest {
         val synced = vault.copy(cloud = CloudConfig("root-secret", "https://s"))
         val bytes = BackupFile.write(synced, "p")
         assertEquals(null, BackupFile.read(bytes, "p").getOrThrow().cloud)
+    }
+
+    @Test
+    fun aCloudBlockInsideAForeignBackupIsIgnoredOnRead() = runTest {
+        val crafted = vault.copy(
+            cloud = CloudConfig("attacker-root", "https://evil"),
+            computers = listOf(Computer("c", "Chrome", "http://r", "key", 1L)),
+            siteChoices = mapOf("c https://x" to "a1"),
+        )
+        val bytes = BackupFile.writeUnfiltered(VaultCodec.encode(crafted), "p")
+        val back = BackupFile.read(bytes, "p").getOrThrow()
+        assertEquals(null, back.cloud)
+        assertEquals(emptyList(), back.computers)
+        assertEquals(emptyMap(), back.siteChoices)
+        assertEquals(vault.groups, back.groups)
     }
 
     @Test

@@ -5,6 +5,10 @@ import dev.sid.klefki.model.Vault
 object VaultMerge {
     private const val TOMBSTONE_SECONDS = 90L * 24 * 3600
 
+    /** Tira as marcas de apagado com mais de 90 dias em relação a [now] (segundos). */
+    fun pruneTombstones(deleted: Map<String, Long>, now: Long): Map<String, Long> =
+        deleted.filterValues { now - it <= TOMBSTONE_SECONDS }
+
     /**
      * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate: [local]), e uma conta ou
      * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site e nuvem ficam os de [local].
@@ -29,7 +33,7 @@ object VaultMerge {
             accounts = order.mapNotNull { byId[it] },
             groups = groups,
             settings = newerSettings.settings,
-            deleted = deleted.filterValues { now - it <= TOMBSTONE_SECONDS },
+            deleted = pruneTombstones(deleted, now),
             orderUpdatedAt = maxOf(local.orderUpdatedAt, remote.orderUpdatedAt),
             settingsUpdatedAt = maxOf(local.settingsUpdatedAt, remote.settingsUpdatedAt),
         )

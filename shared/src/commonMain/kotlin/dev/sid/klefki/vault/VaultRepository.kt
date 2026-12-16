@@ -1,5 +1,6 @@
 package dev.sid.klefki.vault
 
+import dev.sid.klefki.cloud.VaultMerge
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
@@ -97,10 +98,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             deleted = v.deleted - accounts.map { it.id }.toSet() - groups.map { it.id }.toSet(),
             orderUpdatedAt = now,
             settingsUpdatedAt = now,
+            // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
+            cloud = state.value.cloud,
         )
         commit(clean)
         writable = true
     }
+
+    private fun tombstone(deleted: Map<String, Long>, id: String, now: Long) =
+        VaultMerge.pruneTombstones(deleted, now) + (id to now)
 
     // A cancellation that lands after the bytes reach the disk must not leave memory on the old vault: write and publish as one step.
     private suspend fun commit(next: Vault) = withContext(NonCancellable) {
@@ -137,7 +143,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     suspend fun delete(id: String) = mutate { v ->
         if (v.accounts.none { it.id == id }) return@mutate v to Unit
-        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = v.deleted + (id to clock())) to Unit
+        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = tombstone(v.deleted, id, clock())) to Unit
     }
 
     /**
@@ -182,7 +188,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(
             groups = v.groups.filterNot { it.id == id },
             accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null, updatedAt = now) else it },
-            deleted = if (v.groups.any { it.id == id }) v.deleted + (id to now) else v.deleted,
+            deleted = if (v.groups.any { it.id == id }) tombstone(v.deleted, id, now) else v.deleted,
         ) to Unit
     }
 
