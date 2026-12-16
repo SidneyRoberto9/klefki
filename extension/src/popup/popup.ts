@@ -98,7 +98,7 @@ const views = (s: Snapshot): Kid[] => {
           el("div", null, "2.", el("span", null, "Aponte a câmera para este QR")),
         ),
         qr(s.pairUri ?? ""),
-        el("p", "hint", "O QR vale por 5 min. O pareamento é cifrado de ponta a ponta."),
+        el("p", "hint", "O QR vale por 2 min. O pareamento é cifrado de ponta a ponta."),
       ];
     case "idle": {
       const d = new Date(s.pairedAt ?? Date.now());
@@ -180,5 +180,10 @@ const refresh = async () => {
 };
 
 // The open port tells the service worker a popup is showing (it keeps renewing the QR) and pings on every change.
-chrome.runtime.connect({ name: "popup" }).onMessage.addListener(() => void refresh());
+const connect = () => {
+  const port = chrome.runtime.connect({ name: "popup" });
+  port.onMessage.addListener(() => void refresh());
+  port.onDisconnect.addListener(() => setTimeout(() => (connect(), void refresh()), 500)); // service worker restarted
+};
+connect();
 void refresh();

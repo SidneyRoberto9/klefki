@@ -22,7 +22,7 @@ await build({
   outdir: out,
   bundle: true,
   format: "iife", // no module loading in the service worker, content script or pages
-  target: ["chrome110", "firefox115"],
+  target: ["chrome116", "firefox124"],
   logLevel: "warning",
 });
 
@@ -38,7 +38,7 @@ cpSync(join(fonts, "files", "OFL.txt"), join(out, "fonts", "OFL.txt")); // JetBr
 
 const base = JSON.parse(readFileSync(at("manifest.base.json"), "utf8"));
 const manifests = {
-  chrome: { ...base, background: { service_worker: "background.js" } },
+  chrome: { ...base, minimum_chrome_version: "116", background: { service_worker: "background.js" } }, // AbortSignal.any
   firefox: {
     ...base,
     background: { scripts: ["background.js"] },
