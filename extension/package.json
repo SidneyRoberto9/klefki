@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/*.test.ts",
+    "test": "node --max-old-space-size=1024 --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "vectors": "node scripts/make-vectors.mjs",
     "build": "node scripts/build.mjs",
