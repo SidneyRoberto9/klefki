@@ -51,6 +51,7 @@ fun ListItem(
     emphasis: ListItemEmphasis = ListItemEmphasis.Normal,
     lines: ListItemLines = if (supporting.isNullOrEmpty()) ListItemLines.One else ListItemLines.Two,
     supportingMaxLines: Int = 2,
+    titleMaxLines: Int = 1,
     supportingOverflow: TextOverflow = TextOverflow.Ellipsis,
     icon: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -95,7 +96,7 @@ fun ListItem(
                     color = titleColor,
                     fontWeight = if (emphasis == ListItemEmphasis.Strong) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                maxLines = 1,
+                maxLines = titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (lines == ListItemLines.Two && !supporting.isNullOrEmpty()) {
