@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.cloud.VersionInfo
+import dev.sid.klefki.cloud.previousVersion
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -47,6 +48,9 @@ private sealed interface Opened {
     /** [info] é null até a lista de versões responder. */
     data class Opening(val info: VersionInfo?) : Opened
     data object Failed : Opened
+
+    /** A nuvem não guarda nenhuma versão anterior à atual. */
+    data object None : Opened
     data class Found(val info: VersionInfo, val accounts: List<Account>) : Opened
 }
 
@@ -63,10 +67,14 @@ fun PreviousVersionScreen(app: AppState) {
     val opened by produceState<Opened>(Opened.Opening(null), attempt) {
         value = Opened.Opening(null)
         value = try {
-            val current = app.repo.vault.value.cloud?.lastVersion ?: Int.MAX_VALUE
-            val info = app.cloud.versions().filter { it.version < current }.maxBy { it.version }
-            value = Opened.Opening(info)
-            Opened.Found(info, app.cloud.openVersion(info.version).accounts)
+            val current = app.repo.vault.value.cloud?.lastVersion ?: 0
+            val info = previousVersion(app.cloud.versions(), current)
+            if (info == null) {
+                Opened.None
+            } else {
+                value = Opened.Opening(info)
+                Opened.Found(info, app.cloud.openVersion(info.version).accounts)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -101,7 +109,7 @@ fun PreviousVersionScreen(app: AppState) {
         val info = when (shown) {
             is Opened.Opening -> shown.info
             is Opened.Found -> shown.info
-            Opened.Failed -> null
+            Opened.Failed, Opened.None -> null
         }
         Column(Modifier.weight(1f)) {
             if (shown == Opened.Failed) {
@@ -140,6 +148,13 @@ fun PreviousVersionScreen(app: AppState) {
                             style = KlefkiType.sm.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center),
                         )
                     }
+                    Opened.None -> item {
+                        BasicText(
+                            "Ainda não há versão anterior. Ela aparece depois do próximo envio.",
+                            Modifier.fillMaxWidth().padding(top = KlefkiSpacing.s6),
+                            style = KlefkiType.sm.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center),
+                        )
+                    }
                     Opened.Failed -> Unit
                 }
             }
@@ -153,7 +168,7 @@ fun PreviousVersionScreen(app: AppState) {
                     state = if (restoring) ButtonState.Loading else ButtonState.Rest,
                     icon = IconName.History,
                 )
-                is Opened.Opening -> Button("Restaurar esta versão", {}, width = ButtonWidth.Full, state = ButtonState.Disabled, icon = IconName.History)
+                is Opened.Opening, Opened.None -> Button("Restaurar esta versão", {}, width = ButtonWidth.Full, state = ButtonState.Disabled, icon = IconName.History)
                 Opened.Failed -> Button("Tentar de novo", { attempt++ }, width = ButtonWidth.Full, icon = IconName.Refresh)
             }
         }

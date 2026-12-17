@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.cloud.CloudStatus
 import dev.sid.klefki.cloud.DELETE_FAILED
+import dev.sid.klefki.cloud.previousVersion
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -121,7 +122,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
             cloud.lastVersion < 2 -> Previous.None
             offline -> Previous.NoConnection
             else -> try {
-                app.cloud.versions().firstOrNull { it.version == cloud.lastVersion - 1 }
+                previousVersion(app.cloud.versions(), cloud.lastVersion)
                     ?.let { Previous.Found(state.previousText(it.createdAt)) } ?: Previous.None
             } catch (e: CancellationException) {
                 throw e

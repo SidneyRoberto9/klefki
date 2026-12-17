@@ -55,6 +55,9 @@ fun CloudConfig?.switchesTo(root: ByteArray): Boolean {
     return this != null && !neverSent && rootB64 != b64u.encode(root)
 }
 
+/** A versão anterior à [current]: a mais nova abaixo dela, ou null quando a nuvem não guarda nenhuma. Uma regra para todas as telas. */
+fun previousVersion(versions: List<VersionInfo>, current: Int): VersionInfo? = versions.filter { it.version < current }.maxByOrNull { it.version }
+
 /** Falha da nuvem com uma mensagem para a pessoa. */
 class CloudSyncError(message: String) : Exception(message)
 

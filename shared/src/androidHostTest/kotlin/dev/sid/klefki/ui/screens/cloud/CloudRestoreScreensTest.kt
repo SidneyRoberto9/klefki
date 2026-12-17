@@ -270,6 +270,17 @@ class CloudRestoreScreensTest {
     }
 
     @Test
+    fun withoutAPreviousVersionTheScreenSaysSoInsteadOfFailing() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        f.app.push(Route.CloudPrevious)
+        show(f)
+        waitForText("Ainda não há versão anterior. Ela aparece depois do próximo envio.")
+        assertFalse(has("Tentar de novo"))
+        onNodeWithText("Restaurar esta versão").assertIsNotEnabled()
+        f.scope.cancel()
+    }
+
+    @Test
     fun aPreviousVersionThatCannotBeOpenedKeepsTheCloudAsIs() = runComposeUiTest {
         val f = cloudWithTwoVersions()
         f.app.push(Route.CloudPrevious)

@@ -581,4 +581,14 @@ class CloudSyncTest {
             assertTrue(server.calls > calls, "HTTP $status was not retried")
         }
     }
+
+    @Test
+    fun thePreviousVersionIsTheNewestBelowTheCurrentOne() {
+        val versions = listOf(VersionInfo(5, 50), VersionInfo(3, 30), VersionInfo(2, 20))
+        assertEquals(VersionInfo(3, 30), previousVersion(versions, 5))
+        assertEquals(VersionInfo(3, 30), previousVersion(versions, 4))
+        assertEquals(VersionInfo(2, 20), previousVersion(versions, 3))
+        assertNull(previousVersion(versions, 2))
+        assertNull(previousVersion(emptyList(), 1))
+    }
 }
