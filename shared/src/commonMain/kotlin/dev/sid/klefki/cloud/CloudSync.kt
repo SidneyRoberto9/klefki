@@ -336,8 +336,11 @@ class CloudSync(
             }
             failures = 0
             offlineSince = null
-            repo.setCloud { it?.copy(lastError = null) }
-            activity.value = null
+            // Sem cofre no servidor, uma volta que não falou com ele (nada a enviar) não pode apagar a falha nem mostrar "Salvo".
+            if (!gone.value) {
+                repo.setCloud { it?.copy(lastError = null) }
+                activity.value = null
+            }
             return result
         } catch (e: CancellationException) {
             throw e

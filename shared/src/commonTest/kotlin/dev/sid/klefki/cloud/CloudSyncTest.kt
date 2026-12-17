@@ -684,6 +684,8 @@ class CloudSyncTest {
         runCurrent()
         assertEquals(calls, server.calls)
         assertTrue(a.sync.vaultGone.value)
+        assertEquals(CloudStatus.Failed("O cofre não existe mais na nuvem."), a.sync.status.value)
+        assertEquals("O cofre não existe mais na nuvem.", a.cloud.lastError)
     }
 
     @Test
