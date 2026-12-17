@@ -159,6 +159,20 @@ test('6th new vault from one IP in 24 h is 429', { skip }, async (t) => {
   assert.equal((await put(base, sixth, 0)).status, 200)
 })
 
+test('parallel creations from one IP cannot exceed the daily quota', { skip }, async (t) => {
+  const { base } = await start(t)
+  const vaults = Array.from({ length: 8 }, () => newVault(t))
+  const statuses = (await Promise.all(vaults.map((v) => put(base, v, 0)))).map((r) => r.status)
+  assert.equal(statuses.filter((s) => s === 200).length, 5)
+  assert.equal(statuses.filter((s) => s === 429).length, 3)
+})
+
+test('a creation that fails gives its quota slot back', { skip }, async (t) => {
+  const { rows } = await pool.query('SELECT count(*)::int AS n FROM vaults')
+  const { base } = await start(t, { maxVaults: rows[0].n })
+  for (let i = 0; i < 6; i++) assert.equal((await put(base, newVault(t), 0)).status, 507)
+})
+
 test('MAX_VAULTS reached is 507', { skip }, async (t) => {
   const { rows } = await pool.query('SELECT count(*)::int AS n FROM vaults')
   const { base } = await start(t, { maxVaults: rows[0].n + 1 })

@@ -42,7 +42,15 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
     const t = now()
     const recent = (created.get(ip) ?? []).filter((x) => t - x < DAY)
     created.set(ip, recent)
-    return recent.length >= NEW_VAULTS_PER_IP
+    if (recent.length >= NEW_VAULTS_PER_IP) return true
+    recent.push(t) // reserve the slot in the same step as the check, so parallel creations cannot all pass
+    return false
+  }
+
+  const release = (ip, t) => {
+    const list = created.get(ip) ?? []
+    const i = list.indexOf(t)
+    if (i >= 0) list.splice(i, 1)
   }
 
   const readBody = (req, res, send) =>
@@ -91,6 +99,8 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
     const at = new Date(t)
     const c = await db.connect()
     let finished = false
+    let reserved = false
+    let succeeded = false
     const finish = async (sql, status, out) => {
       await c.query(sql)
       finished = true
@@ -104,6 +114,7 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
       if (!v) {
         if (expected !== 0) return await finish('ROLLBACK', 404)
         if (overIpQuota(ip)) return await finish('ROLLBACK', 429)
+        reserved = true
         // ponytail: count-then-insert can overshoot MAX_VAULTS by the number of concurrent creations.
         const { rows } = await c.query('SELECT count(*)::int AS n FROM vaults')
         if (rows[0].n >= maxVaults) return await finish('ROLLBACK', 507)
@@ -127,11 +138,12 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
 
       await finish('COMMIT', 200, { version: next })
       recent.push(t)
-      if (expected === 0) created.set(ip, [...(created.get(ip) ?? []), t])
+      succeeded = true
     } catch (err) {
       if (!finished) await c.query('ROLLBACK').catch(() => {})
       throw err
     } finally {
+      if (reserved && !succeeded) release(ip, t)
       c.release()
     }
   }
