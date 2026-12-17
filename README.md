@@ -51,6 +51,10 @@ name. The whole thing is open source.
   2FAS.
 - **Encrypted backups.** Export everything to one file sealed with AES-256-GCM and a key derived from your password
   (PBKDF2-SHA256, 600,000 rounds).
+- **End-to-end encrypted cloud copy.** Optional. The phone seals the vault before it leaves, the server keeps the
+  latest and the previous version, and a 12-word recovery code brings everything back on a new phone. Edits from
+  several phones are merged, never overwritten.
+- **Accounts linked to sites.** A site you confirmed once is remembered on the account, so any computer finds it.
 - **Private by default.** Screenshots of the app are blocked, copied codes are marked sensitive and cleared from the
   clipboard, and there are no ads, accounts or analytics.
 - **Works in Chrome, Edge and Firefox.**
@@ -106,8 +110,6 @@ filling anything. The full protocol, with test vectors shared by the app and the
 ## Roadmap
 
 - **iPhone app**, from the same shared code.
-- **End-to-end encrypted cloud backup** to your own server, restorable with a 12-word recovery code.
-- **Accounts linked to sites**, so a site you confirmed once is found from any computer.
 
 ## Security
 
