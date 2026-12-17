@@ -86,18 +86,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * Works from Ok, Empty or Corrupt; call only after the user confirms, since it overwrites the stored data.
      * Throws [IllegalArgumentException] (nothing written) for a vault newer than [VaultCodec.CURRENT_VERSION], which
      * the next [load] would refuse; accounts whose secret or parameters cannot generate a code are dropped.
+     * The file keeps its own stamps (accounts, groups, order, settings), so after a later cloud merge an old file
+     * never beats a newer edit made on another phone; only [VaultMerge.restoreVersion] re-stamps with the current time.
      */
     suspend fun restore(v: Vault) = mutex.withLock {
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
-        val now = clock()
-        val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }.map { it.copy(updatedAt = now) }
-        val groups = v.groups.map { it.copy(updatedAt = now) }
+        val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
         val clean = v.copy(
             accounts = accounts,
-            groups = groups,
-            deleted = v.deleted - accounts.map { it.id }.toSet() - groups.map { it.id }.toSet(),
-            orderUpdatedAt = now,
-            settingsUpdatedAt = now,
+            deleted = v.deleted - accounts.map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,
         )

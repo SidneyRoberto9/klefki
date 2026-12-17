@@ -11,6 +11,7 @@ import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.cloud.VaultMerge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -392,17 +393,23 @@ class VaultRepositoryTest {
         )
         r.restore(restored)
         assertEquals(1, store.writes)
-        val stamped = restored.copy(
-            accounts = restored.accounts.map { it.copy(updatedAt = 1_000L) },
-            groups = restored.groups.map { it.copy(updatedAt = 1_000L) },
-            orderUpdatedAt = 1_000L,
-            settingsUpdatedAt = 1_000L,
-        )
-        assertEquals(stamped, r.vault.value)
+        assertEquals(restored, r.vault.value)
         val reloaded = repo(store)
         assertEquals(LoadResult.Ok, reloaded.load())
-        assertEquals(stamped, reloaded.vault.value)
+        assertEquals(restored, reloaded.vault.value)
         r.updateSettings { VaultSettings() }
+    }
+
+    @Test
+    fun anOldFileRestoredLosesToANewerRemoteEdit() = runTest {
+        val r = repo(FakeSecureStore()).also { it.load() }
+        val old = Account("a", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 5L, updatedAt = 5L)
+        r.restore(Vault(accounts = listOf(old), orderUpdatedAt = 5L, settingsUpdatedAt = 5L))
+
+        val remote = Vault(accounts = listOf(old.copy(secretBase32 = "GEZDGNBVGY3TQOJQ", updatedAt = 500L)))
+        val merged = VaultMerge.merge(r.vault.value, remote)
+
+        assertEquals("GEZDGNBVGY3TQOJQ", merged.accounts.single().secretBase32)
     }
 
     @Test
@@ -435,10 +442,10 @@ class VaultRepositoryTest {
                 ),
             ),
         )
-        assertEquals(listOf(good.copy(updatedAt = 1_000L)), r.vault.value.accounts)
+        assertEquals(listOf(good), r.vault.value.accounts)
         val reloaded = repo(store)
         reloaded.load()
-        assertEquals(listOf(good.copy(updatedAt = 1_000L)), reloaded.vault.value.accounts)
+        assertEquals(listOf(good), reloaded.vault.value.accounts)
     }
 
     @Test
@@ -449,11 +456,11 @@ class VaultRepositoryTest {
         val (a) = r.addAll("a")
         r.upsertGroup(Group("g", "G"), listOf(a.id))
         r.restore(Vault())
-        val stamped = Vault(orderUpdatedAt = 1_000L, settingsUpdatedAt = 1_000L)
-        assertEquals(stamped, r.vault.value)
+        val restored = Vault()
+        assertEquals(restored, r.vault.value)
         val reloaded = repo(store)
         reloaded.load()
-        assertEquals(stamped, reloaded.vault.value)
+        assertEquals(restored, reloaded.vault.value)
     }
 
     @Test
@@ -547,16 +554,11 @@ class VaultRepositoryTest {
         store.release.complete(Unit)
         job.join()
 
-        val stamped = restored.copy(
-            accounts = restored.accounts.map { it.copy(updatedAt = 1_000L) },
-            orderUpdatedAt = 1_000L,
-            settingsUpdatedAt = 1_000L,
-        )
-        assertEquals(stamped, r.vault.value)
+        assertEquals(restored, r.vault.value)
         assertTrue(r.writable)
         val reloaded = repo(store)
         assertEquals(LoadResult.Ok, reloaded.load())
-        assertEquals(stamped, reloaded.vault.value)
+        assertEquals(restored, reloaded.vault.value)
     }
 
     @Test
