@@ -29,7 +29,7 @@ enum class IconName(val id: String) {
     ChevronDown("chevron-down"), Folder("folder"), FolderPlus("folder-plus"),
     FolderInput("folder-input"), Ungroup("ungroup"), Camera("camera"), Laptop("laptop"),
     Globe("globe"), Send("send"), Unlink("unlink"), Puzzle("puzzle"), ScanFace("scan-face"),
-    Smartphone("smartphone"), Link("link"),
+    Smartphone("smartphone"), Link("link"), Cloud("cloud"), CloudOff("cloud-off"), History("history"),
 }
 
 private const val STROKE_WIDTH = 1.75f

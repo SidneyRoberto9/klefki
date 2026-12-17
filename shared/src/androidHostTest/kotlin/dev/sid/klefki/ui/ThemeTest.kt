@@ -47,7 +47,7 @@ class ThemeTest {
 
     @Test
     fun everyIconNameHasLucidePaths() {
-        assertEquals(53, IconName.entries.size)
+        assertEquals(56, IconName.entries.size)
         IconName.entries.forEach { assertTrue(lucidePaths[it.id].orEmpty().isNotEmpty(), it.id) }
     }
 
