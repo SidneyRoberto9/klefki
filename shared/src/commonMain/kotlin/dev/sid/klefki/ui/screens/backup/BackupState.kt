@@ -262,10 +262,10 @@ class ImportState(private val app: AppState) {
     }
 
     private suspend fun restore(vault: Vault, file: PickedFile) {
-        // O arquivo traz os ajustes dele e apaga o "não perguntar de novo" do cofre: o que vale é o que havia antes.
-        val asked = repo.vault.value.settings.cloudAskDismissed
+        // O arquivo traz os ajustes dele e apagaria o "não perguntar de novo" do cofre: a marca atravessa a restauração.
+        val kept = vault.copy(settings = vault.settings.copy(cloudAskDismissed = vault.settings.cloudAskDismissed || repo.vault.value.settings.cloudAskDismissed))
         try {
-            repo.restore(vault)
+            repo.restore(kept)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -276,7 +276,7 @@ class ImportState(private val app: AppState) {
         // FLAG_SECURE nasce ligado; o ajuste do backup passa a valer, como depois de desbloquear.
         app.platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
         // A lista pergunta "Guardar na nuvem também?" (frame 6.5): só com a nuvem desligada e uma vez.
-        if (repo.vault.value.cloud?.enabled != true && !asked) {
+        if (repo.vault.value.cloud?.enabled != true && !repo.vault.value.settings.cloudAskDismissed) {
             app.cloudUi.askAfterRestore.value = repo.vault.value.accounts.size
         }
         if (recovering) {

@@ -79,10 +79,10 @@ fun PreviousVersionScreen(app: AppState) {
         scope.launch {
             restoring = true
             failure = null
-            val before = app.repo.vault.value.accounts.map { it.id }.toSet()
+            val before = app.repo.vault.value.accounts
             try {
                 app.cloud.restoreVersion(info.version)
-                state.notice.value = state.previousRestoredText(app.repo.vault.value.accounts.count { it.id !in before })
+                state.notice.value = state.previousRestoredText(state.returnedCount(before, app.repo.vault.value.accounts))
                 app.popTo(Route.Cloud)
             } catch (e: CancellationException) {
                 throw e

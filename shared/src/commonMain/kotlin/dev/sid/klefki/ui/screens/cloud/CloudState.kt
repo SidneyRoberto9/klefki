@@ -8,12 +8,13 @@ import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
 import dev.sid.klefki.cloud.NO_VAULT_MESSAGE
 import dev.sid.klefki.cloud.RecoveryCode
 import dev.sid.klefki.cloud.RecoveryCodeError
+import dev.sid.klefki.cloud.switchesTo
+import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.settings.timeOfDay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.io.IOException
-import kotlin.io.encoding.Base64
 import kotlin.random.Random
 
 internal const val CODE_FILE = "klefki-codigo-de-recuperacao.txt"
@@ -23,7 +24,6 @@ private const val MINUTE = 60L
 private const val HOUR = 3_600L
 private const val DAY = 86_400L
 private val MONTHS = listOf("jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.")
-private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 private const val NO_CLOUD = "Nenhuma nuvem com este código. Confira as palavras; se gerou um código novo depois, use o novo."
 private const val NOT_MATCHING = "As palavras não conferem. Confira a ordem e se falta ou sobra alguma."
 
@@ -133,15 +133,9 @@ class CloudState(
         return WordsCheck(words.size, error)
     }
 
-    /**
-     * Restaurar [text] troca a nuvem deste celular? Só quando ele já salva em outro código; uma raiz só preparada
-     * (nunca enviada nem ligada) não conta. Espelha o que o motor devolve como `SwitchedVault`, mas antes de baixar.
-     */
-    internal fun switchesCloud(current: CloudConfig?, text: String): Boolean {
-        val neverSent = current != null && !current.enabled && current.lastVersion == 0
-        if (current == null || neverSent) return false
-        return b64u.encode(RecoveryCode.decode(RecoveryCode.parse(text))) != current.rootB64
-    }
+    /** Restaurar [text] troca a nuvem em que este celular salva? A regra é a do motor ([switchesTo]); vale antes de baixar. */
+    internal fun switchesCloud(current: CloudConfig?, text: String): Boolean =
+        current.switchesTo(RecoveryCode.decode(RecoveryCode.parse(text)))
 
     internal fun restoreFailure(e: Exception): RestoreFailure = when {
         e is IOException -> RestoreFailure.Offline
@@ -157,6 +151,12 @@ class CloudState(
             else -> "$added novas"
         }
         return "Nuvem restaurada · ${if (total == 1) "1 conta" else "$total contas"}, $news neste celular."
+    }
+
+    /** Quantas contas a restauração da versão trouxe de volta: as que não estavam e as que voltaram a ser como eram (o carimbo de hora não conta). */
+    fun returnedCount(before: List<Account>, after: List<Account>): Int {
+        val old = before.associateBy { it.id }
+        return after.count { a -> old[a.id]?.let { it.copy(updatedAt = 0) != a.copy(updatedAt = 0) } ?: true }
     }
 
     /** O recado de Ajustes › Nuvem (frame 6.18): "Versão anterior restaurada. 2 contas voltaram; nada foi apagado." */

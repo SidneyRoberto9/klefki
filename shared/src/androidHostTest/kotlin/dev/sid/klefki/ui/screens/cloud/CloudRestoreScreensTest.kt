@@ -249,6 +249,27 @@ class CloudRestoreScreensTest {
     }
 
     @Test
+    fun restoringAnEditedAccountCountsAsBack() = runComposeUiTest {
+        val shared = FakeCloudClient(now = { DEC_16_1352 })
+        val f = Fixture(Route.Cloud, platform = FakePlatform(cloud = shared), now = DEC_16)
+        runBlocking {
+            f.app.repo.add(parsed(1))
+            f.app.cloud.activate()
+            val a = f.app.repo.vault.value.accounts.single()
+            f.app.repo.update(a.copy(label = "renomeada"))
+        }
+        f.app.cloud.onUnlocked()
+        assertEquals(2, f.cloud!!.lastVersion)
+        f.app.push(Route.CloudPrevious)
+        show(f)
+        waitForText("1 conta nesta versão")
+        onNodeWithText("Restaurar esta versão").performClick()
+        waitForText("Versão anterior restaurada. 1 conta voltou; nada foi apagado.")
+        assertEquals("conta1", f.app.repo.vault.value.accounts.single().label)
+        f.scope.cancel()
+    }
+
+    @Test
     fun aPreviousVersionThatCannotBeOpenedKeepsTheCloudAsIs() = runComposeUiTest {
         val f = cloudWithTwoVersions()
         f.app.push(Route.CloudPrevious)
@@ -285,9 +306,10 @@ class CloudRestoreScreensTest {
         f.scope.cancel()
     }
 
-    private fun ComposeUiTest.restoreFile(f: Fixture) {
+    private fun ComposeUiTest.restoreFile(f: Fixture, open: Boolean = true) {
         f.platform.files.toOpen = backup(3)
-        show(f)
+        if (open) show(f) else f.app.push(Route.Import)
+        waitForIdle()
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Senha do backup")
         onNodeWithContentDescription("Senha").performTextInput(PASSWORD)
@@ -322,6 +344,22 @@ class CloudRestoreScreensTest {
         assertEquals(Route.Codes, f.app.route.value)
         assertTrue(f.app.repo.vault.value.settings.cloudAskDismissed)
 
+        f.scope.cancel()
+    }
+
+    @Test
+    fun anAnsweredQuestionSurvivesLaterFileRestores() = runComposeUiTest {
+        val f = Fixture(Route.Import)
+        restoreFile(f)
+        waitForText("Guardar na nuvem também?")
+        onNodeWithTag("scrim").performTouchInput { click(Offset(8f, 8f)) }
+        waitForIdle()
+        repeat(2) {
+            runBlocking { f.app.repo.vault.value.accounts.forEach { f.app.repo.delete(it.id) } }
+            restoreFile(f, open = false)
+            assertFalse(has("Guardar na nuvem também?"), "restauração ${it + 2}")
+            assertTrue(f.app.repo.vault.value.settings.cloudAskDismissed)
+        }
         f.scope.cancel()
     }
 

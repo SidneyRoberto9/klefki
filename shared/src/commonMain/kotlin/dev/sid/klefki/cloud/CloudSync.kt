@@ -45,6 +45,16 @@ sealed interface RestoreResult {
     data class SwitchedVault(val accounts: Int) : RestoreResult
 }
 
+/**
+ * Restaurar o código de [root] troca a nuvem em que este aparelho salva? Só quando ele já salva em outro código. Uma raiz
+ * só preparada (nunca enviada, nunca ligada) não é "outro código": este aparelho não sincronizava com ela. A tela
+ * pergunta antes de baixar e [CloudSync.restore] devolve `SwitchedVault` pela mesma regra.
+ */
+fun CloudConfig?.switchesTo(root: ByteArray): Boolean {
+    val neverSent = this != null && !enabled && lastVersion == 0
+    return this != null && !neverSent && rootB64 != b64u.encode(root)
+}
+
 /** Falha da nuvem com uma mensagem para a pessoa. */
 class CloudSyncError(message: String) : Exception(message)
 
@@ -167,9 +177,7 @@ class CloudSync(
             if (repo.vault.value.syncable() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
             seen = repo.vault.value
             val n = repo.vault.value.accounts.size
-            // Uma raiz só preparada (nunca enviada, nunca ligada) não é "outro código": este aparelho não sincronizava com ela.
-            val neverSent = before != null && !before.enabled && before.lastVersion == 0
-            if (before != null && !neverSent && before.rootB64 != cloud.rootB64) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
+            if (before.switchesTo(root)) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
         }
         schedule(Duration.ZERO)
         return result
