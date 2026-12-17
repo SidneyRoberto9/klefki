@@ -4,6 +4,7 @@ import dev.sid.klefki.backup.BackupFile
 import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.CloudStatus
 import dev.sid.klefki.cloud.CloudSyncError
+import dev.sid.klefki.cloud.DELETE_FAILED
 import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
 import dev.sid.klefki.cloud.NO_VAULT_MESSAGE
 import dev.sid.klefki.cloud.RecoveryCode
@@ -95,7 +96,7 @@ class CloudState(
     internal fun statusRow(c: CloudConfig, status: CloudStatus): StatusRow {
         val saved = "Envia sozinho depois de cada mudança"
         return when {
-            status is CloudStatus.Failed && c.pendingDeletes.isNotEmpty() && c.lastOkAt != null ->
+            status is CloudStatus.Failed && c.lastError == DELETE_FAILED && c.pendingDeletes.isNotEmpty() && c.lastOkAt != null ->
                 StatusRow("Salvo ${ago(c.lastOkAt)}", "Cofre novo · envia sozinho depois de cada mudança", ok = true)
             status is CloudStatus.Saved -> StatusRow("Salvo ${ago(status.at)}", saved, ok = true)
             status is CloudStatus.Sending -> StatusRow("Enviando…", "Cópia cifrada a caminho do servidor", ok = false)

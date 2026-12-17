@@ -25,7 +25,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.AppRoutes
 import dev.sid.klefki.cloud.CloudStatus
 import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
+import dev.sid.klefki.cloud.DELETE_FAILED
 import dev.sid.klefki.model.CloudConfig
+import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.ui.AppState
@@ -333,5 +335,19 @@ class CloudScreensTest {
         assertEquals(1, f.platform.cloud.vaults.size)
         assertEquals(words, f.words)
         f.scope.cancel()
+    }
+
+    @Test
+    fun onlyAFailedDeleteOfTheOldVaultStillShowsSaved() {
+        val state = CloudState(FakePlatform()) { NOW }
+        val pending = PendingDelete(DEFAULT_CLOUD_SERVER, "AAAAAAAAAAAAAAAAAAAAAA", "t")
+        val on = CloudConfig("AAAAAAAAAAAAAAAAAAAAAA", DEFAULT_CLOUD_SERVER, lastVersion = 2, lastOkAt = NOW - 120, pendingDeletes = listOf(pending))
+        val tooBig = CloudStatus.Failed("O cofre ficou grande demais para a nuvem.")
+        assertEquals(StatusRow("Falha ao enviar", "O cofre ficou grande demais para a nuvem.", ok = false), state.statusRow(on.copy(lastError = tooBig.message), tooBig))
+
+        val deleteFailed = CloudStatus.Failed(DELETE_FAILED)
+        val row = state.statusRow(on.copy(lastError = DELETE_FAILED), deleteFailed)
+        assertEquals("Salvo há 2 min", row.title)
+        assertTrue(row.ok)
     }
 }

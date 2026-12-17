@@ -68,7 +68,7 @@ internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código.
 /** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo; a tela Nuvem o reconhece por ele. */
 internal const val VAULT_GONE_MESSAGE = "O cofre não existe mais na nuvem."
 private const val UNEXPECTED = "Erro inesperado na nuvem."
-private const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
+internal const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
 
 /**
  * Sincroniza o cofre com a nuvem em segundo plano: envia 2 s depois de cada mudança do conteúdo sincronizável, busca e
