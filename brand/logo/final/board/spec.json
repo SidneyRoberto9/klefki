@@ -1,0 +1,50 @@
+{
+  "brand": "Klefki",
+  "tagline": "TOTP no celular, código no campo do PC",
+  "brief": "Autenticador TOTP open source para Android. A extensão (Chrome, Edge, Firefox) preenche o código no campo do PC quando você abre o app, por um repasse cifrado de ponta a ponta e auto-hospedável que nunca vê código, site ou conta.",
+  "adjectives": [
+    "preciso",
+    "terminal",
+    "discreto",
+    "confiável"
+  ],
+  "criteria": "Diz o que o app faz sem cadeado; lê a 16 px; uma cor; só modo escuro; roxo só como acento.",
+  "mockups": [
+    "app-icon",
+    "readme",
+    "terminal",
+    "favicon-tab",
+    "website",
+    "sticker"
+  ],
+  "nav": [
+    "Como funciona",
+    "Repasse",
+    "GitHub"
+  ],
+  "brand_color": "#A970FF",
+  "tile_color": "#1F2125",
+  "greyscale": false,
+  "final": true,
+  "designer": "Klefki",
+  "concepts": [
+    {
+      "name": "Tempo",
+      "symbol": "../svg/klefki-symbol-black.svg",
+      "lockup": "../svg/klefki-horizontal-black.svg",
+      "stacked": "../svg/klefki-stacked-black.svg",
+      "symbol_on_tile": "../svg/klefki-symbol.svg",
+      "stacked_on_tile": "../svg/klefki-stacked-dark.svg",
+      "symbol_on_dark": "../svg/klefki-symbol.svg",
+      "lockup_on_dark": "../svg/klefki-horizontal-dark.svg",
+      "stacked_on_dark": "../svg/klefki-stacked-dark.svg",
+      "idea": "Os 30 s do TOTP num arco que se fecha; o ponto no centro é o código.",
+      "rationale": [
+        "Fala a língua de autenticador (o tempo do código) sem cadeado nem escudo",
+        "Forma única, redonda e simétrica: preenche o ícone e lê a 16 px",
+        "Arco com pontas redondas no ritmo dos raios da interface; sem gradiente nem brilho"
+      ]
+    }
+  ],
+  "recommendation": "Tempo, em #A970FF sobre grafite, com wordmark klefki em JetBrains Mono SemiBold."
+}
