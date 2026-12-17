@@ -15,6 +15,7 @@ import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,7 +44,7 @@ class AppState(
     val repo: VaultRepository,
     val platform: Platform,
     val clock: () -> Long,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     windowFocused: StateFlow<Boolean> = MutableStateFlow(true),
     /** A Activity pelo menos STARTED; sair dela bloqueia o app e a tela de bloqueio só pede a biometria com ela visível. */
     val visible: StateFlow<Boolean> = MutableStateFlow(true),
@@ -101,6 +102,29 @@ class AppState(
 
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
+
+    /** "Gerar código novo" em andamento; as telas desligam as ações da nuvem enquanto isso. */
+    val regeneratingCode = MutableStateFlow(false)
+
+    /**
+     * Gera o código novo no escopo do app, não no da tela: a troca de raiz não pode acabar sem que as palavras novas
+     * apareçam, mesmo que a pessoa saia da tela no meio. Ao terminar abre o código; [onFailure] recebe a falha.
+     */
+    fun regenerateCloudCode(onFailure: (Exception) -> Unit) {
+        if (!regeneratingCode.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                cloud.regenerate()
+                push(Route.CloudCode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onFailure(e)
+            } finally {
+                regeneratingCode.value = false
+            }
+        }
+    }
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null

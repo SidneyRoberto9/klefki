@@ -36,6 +36,7 @@ import dev.sid.klefki.ui.capture
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -349,5 +350,27 @@ class CloudScreensTest {
         val row = state.statusRow(on.copy(lastError = DELETE_FAILED), deleteFailed)
         assertEquals("Salvo há 2 min", row.title)
         assertTrue(row.ok)
+    }
+
+    @Test
+    fun generatingANewCodeBlocksTheActionsAndStillShowsTheWordsAfterLeaving() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        val gate = CompletableDeferred<Unit>()
+        f.platform.cloud.deleteGate = gate
+
+        onNodeWithText("Gerar código novo").performClick()
+        waitForText("Gerar código novo?")
+        onNodeWithText("Gerar novo").performClick()
+        waitForIdle()
+        onNodeWithText("Gerar código novo").assertIsNotEnabled()
+        onNodeWithText("Ver código de recuperação").assertIsNotEnabled()
+
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        gate.complete(Unit)
+        waitForText("Código de recuperação")
+        f.words.forEach { assertTrue(has(it), "palavra $it") }
+        f.scope.cancel()
     }
 }

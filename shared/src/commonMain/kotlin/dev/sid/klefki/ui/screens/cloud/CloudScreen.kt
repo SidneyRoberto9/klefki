@@ -109,6 +109,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     var ask by remember { mutableStateOf<Ask?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val regenerating by app.regeneratingCode.collectAsState()
     val row = state.statusRow(cloud, status)
     val offline = status is CloudStatus.Offline
     val previous by produceState<Previous>(Previous.Loading, cloud.lastVersion, offline) {
@@ -171,13 +172,15 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                     "Ver código de recuperação",
                     supporting = "Pede a digital antes de mostrar",
                     onClick = { app.push(Route.CloudCode) },
+                    state = if (regenerating) ListItemState.Disabled else ListItemState.Rest,
                     icon = { KIcon(IconName.Key) },
                     trailing = { KIcon(IconName.ChevronRight) },
                 )
                 ListItem(
                     "Gerar código novo",
-                    supporting = "Para um código que vazou. Apaga o cofre antigo do servidor",
+                    supporting = if (regenerating) "Gerando o código novo…" else "Para um código que vazou. Apaga o cofre antigo do servidor",
                     onClick = { ask = Ask.Regenerate },
+                    state = if (regenerating) ListItemState.Disabled else ListItemState.Rest,
                     icon = { KIcon(IconName.Refresh) },
                     trailing = { KIcon(IconName.ChevronRight) },
                 )
@@ -216,19 +219,9 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                         "Gerar novo",
                         {
                             ask = null
-                            if (!busy) scope.launch {
-                                busy = true
-                                failure = null
-                                try {
-                                    app.cloud.regenerate()
-                                    app.push(Route.CloudCode)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    failure = "Não foi possível gerar o código novo. ${state.reason(e)} O código antigo continua valendo."
-                                } finally {
-                                    busy = false
-                                }
+                            failure = null
+                            app.regenerateCloudCode { e ->
+                                failure = "Não foi possível gerar o código novo. ${state.reason(e)} O código antigo continua valendo."
                             }
                         },
                         tone = ButtonTone.Danger,
