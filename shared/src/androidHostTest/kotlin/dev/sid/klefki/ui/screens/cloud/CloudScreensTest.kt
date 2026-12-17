@@ -56,8 +56,10 @@ import kotlin.test.assertTrue
 internal const val NOW = 52_367L
 
 internal class Fixture(start: Route, active: Boolean = false, val platform: FakePlatform = FakePlatform(), now: Long = NOW) {
+    /** A hora do aparelho, em segundos; os testes a avançam. */
+    var now = now
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val app = AppState(platform, { now }, scope, start = Route.Codes)
+    val app = AppState(platform, { this.now }, scope, start = Route.Codes)
 
     init {
         runBlocking {
@@ -387,6 +389,30 @@ class CloudScreensTest {
         assertTrue(f.cloud!!.enabled)
         assertEquals(1, f.platform.cloud.vaults.size)
         assertEquals(words, f.words)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theSavedAgoTextKeepsUpWithTheClockWhileTheScreenIsOpen() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        waitForText("Salvo agora")
+
+        f.now += 120
+        mainClock.advanceTimeBy(60_000)
+        waitForText("Salvo há 2 min")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theSettingsLineKeepsUpWithTheClockToo() = runComposeUiTest {
+        val f = Fixture(Route.Settings, active = true)
+        show(f)
+        waitForText("Salvo agora")
+
+        f.now += 180
+        mainClock.advanceTimeBy(60_000)
+        waitForText("Salvo há 3 min")
         f.scope.cancel()
     }
 

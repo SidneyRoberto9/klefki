@@ -31,6 +31,7 @@ import dev.sid.klefki.ui.components.Radio
 import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.Switch
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.screens.cloud.rememberMinuteTick
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
@@ -75,7 +76,8 @@ fun SettingsScreen(app: AppState) {
                     trailing = { Switch(vault.settings.blockScreenshots, onCheckedChange = null) },
                 )
                 SectionLabel("nuvem")
-                val line = app.cloudUi.settingsLine(vault.cloud, cloudStatus)
+                val tick = rememberMinuteTick()
+                val line = remember(vault.cloud, cloudStatus, tick) { app.cloudUi.settingsLine(vault.cloud, cloudStatus) }
                 ListItem(
                     "Nuvem",
                     supporting = line,

@@ -113,7 +113,8 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var confirmRecreate by remember { mutableStateOf(false) }
     val regenerating by app.regeneratingCode.collectAsState()
-    val row = state.statusRow(cloud, status)
+    val tick = rememberMinuteTick()
+    val row = remember(cloud, status, tick) { state.statusRow(cloud, status) }
     val offline = status is CloudStatus.Offline
     val previous by produceState<Previous>(Previous.Loading, cloud.lastVersion, offline) {
         value = when {

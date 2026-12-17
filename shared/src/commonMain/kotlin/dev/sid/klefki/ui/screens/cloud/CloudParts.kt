@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val SNACKBAR_MILLIS = 3_000L
+private const val MINUTE_MILLIS = 60_000L
 private const val SAVE_FAILED = "Não foi possível salvar o arquivo."
 
 // Telas com as 12 palavras: as capturas ficam bloqueadas à força e o ajuste do usuário volta ao sair (como "Mostrar segredo").
@@ -66,6 +68,19 @@ internal fun RecreateDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = Dial
         "O cofre deste código não existe mais na nuvem. Se você gerou um código novo em outro celular, use aquele: este pode ter vazado.",
         style = KlefkiType.md.copy(color = KlefkiColors.inkDim),
     )
+}
+
+// Conta um minuto por vez enquanto a tela está na composição: quem lê o valor recalcula "há N min" a cada minuto.
+@Composable
+internal fun rememberMinuteTick(): Int {
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(MINUTE_MILLIS)
+            tick++
+        }
+    }
+    return tick
 }
 
 // Recado passageiro de uma tela da nuvem: 16dp das bordas, some em 3 s.
