@@ -206,3 +206,24 @@ test('without a database the vault routes answer 503 and the channel routes stil
   const got = await fetch(`${base}/v1/c/${ch}/req`)
   assert.deepEqual(await got.json(), { blob: 'abc' })
 })
+
+test('with the database down at start the server answers, vault routes are 503 until the migration succeeds', async (t) => {
+  let down = true
+  const db = {
+    query: async () => {
+      if (down) throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+      return { rows: [] }
+    },
+  }
+  const { base } = await start(t, { db, migrateOnStart: true, retryMs: 20 })
+  const id = b64u()
+  const vault = () => fetch(`${base}/v1/vault/${id}`, { headers: auth(b64u()) })
+  assert.equal((await fetch(`${base}/healthz`)).status, 200)
+  assert.equal((await vault()).status, 503)
+  const ch = 'A'.repeat(22)
+  assert.equal((await fetch(`${base}/v1/c/${ch}/req`, { method: 'PUT', body: '{"blob":"abc"}' })).status, 204)
+
+  down = false
+  for (let i = 0; i < 50 && (await vault()).status === 503; i++) await new Promise((r) => setTimeout(r, 20))
+  assert.equal((await vault()).status, 404)
+})

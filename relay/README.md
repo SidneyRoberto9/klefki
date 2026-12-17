@@ -37,7 +37,7 @@ The image runs as the non-root `node` user and has a health check on `/healthz`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | Port the HTTP server listens on. |
-| `DATABASE_URL` | unset | Postgres connection string. Without it the vault routes answer `503`; with it the tables are created on start. |
+| `DATABASE_URL` | unset | Postgres connection string. Without it the vault routes answer `503`; with it the tables are created on start, retried every 30 s while the database is unreachable (the vault routes answer `503` until then; pairing keeps working). |
 | `MAX_VAULTS` | `500` | Most vaults the server holds in total; a new one beyond that gets `507`. |
 | `TRUST_PROXY` | unset (the Docker image sets `1`) | Set to `1` when the server sits behind a reverse proxy. The client IP is then taken from the first entry of `X-Forwarded-For`, which is used for rate limiting. |
 

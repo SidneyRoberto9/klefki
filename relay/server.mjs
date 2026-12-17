@@ -21,8 +21,22 @@ export function createRelay({
   now = Date.now,
   db,
   maxVaults,
+  migrateOnStart = false,
+  retryMs = 30_000,
 } = {}) {
-  const cloud = db && createCloud({ db, maxVaults, now })
+  // With migrateOnStart the vault routes answer 503 until the tables exist; a database that is down never stops pairing.
+  let cloud = db && !migrateOnStart ? createCloud({ db, maxVaults, now }) : null
+  let retry
+  const prepare = () =>
+    migrate(db).then(
+      () => {
+        cloud = createCloud({ db, maxVaults, now })
+      },
+      (err) => {
+        console.error('migrate error', err?.code ?? err?.name)
+        retry = setTimeout(prepare, retryMs)
+      },
+    )
   const entries = new Map() // "channel/slot" -> { blob, exp }
   const waiters = new Map() // "channel/slot" -> Set<{ res, timer }>
   const hits = new Map() // ip -> { count, start }
@@ -160,10 +174,12 @@ export function createRelay({
     for (const [ip, h] of hits) if (t - h.start >= 60_000) hits.delete(ip)
   }, 10_000)
   sweep.unref()
+  if (db && migrateOnStart) prepare()
 
   const close = server.close.bind(server)
   server.close = (cb) => {
     clearInterval(sweep)
+    clearTimeout(retry)
     for (const set of waiters.values()) {
       for (const w of set) {
         clearTimeout(w.timer)
@@ -192,9 +208,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const pg = (await import('pg')).default
     db = new pg.Pool({ connectionString: process.env.DATABASE_URL })
     db.on('error', (err) => console.error('db error', err.code ?? err.name))
-    await migrate(db)
   }
   const maxVaults = Number(process.env.MAX_VAULTS) || undefined
-  createRelay({ trustProxy: process.env.TRUST_PROXY === '1', db, maxVaults }).listen(port)
+  createRelay({ trustProxy: process.env.TRUST_PROXY === '1', db, maxVaults, migrateOnStart: true }).listen(port)
   process.on('SIGTERM', () => process.exit(0))
 }
