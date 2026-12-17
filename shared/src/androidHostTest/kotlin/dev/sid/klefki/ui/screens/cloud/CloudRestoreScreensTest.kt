@@ -274,7 +274,7 @@ class CloudRestoreScreensTest {
         val f = Fixture(Route.Cloud, active = true)
         f.app.push(Route.CloudPrevious)
         show(f)
-        waitForText("Ainda não há versão anterior. Ela aparece depois do próximo envio.")
+        waitForText("Ainda não há versão anterior: aparece depois do próximo envio.")
         assertFalse(has("Tentar de novo"))
         onNodeWithText("Restaurar esta versão").assertIsNotEnabled()
         f.scope.cancel()

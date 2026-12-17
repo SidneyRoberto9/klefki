@@ -150,7 +150,7 @@ fun PreviousVersionScreen(app: AppState) {
                     }
                     Opened.None -> item {
                         BasicText(
-                            "Ainda não há versão anterior. Ela aparece depois do próximo envio.",
+                            "Ainda não há versão anterior: aparece depois do próximo envio.",
                             Modifier.fillMaxWidth().padding(top = KlefkiSpacing.s6),
                             style = KlefkiType.sm.copy(color = KlefkiColors.inkDim, textAlign = TextAlign.Center),
                         )
