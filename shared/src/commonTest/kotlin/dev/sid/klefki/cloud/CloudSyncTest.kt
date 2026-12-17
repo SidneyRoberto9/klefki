@@ -281,6 +281,38 @@ class CloudSyncTest {
     }
 
     @Test
+    fun prepareReturnsWordsWithoutTouchingTheServer() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.prepare()
+        assertEquals(RecoveryCode.WORDS, words.size)
+        assertEquals(words, a.sync.prepare()) // chamar de novo não troca a raiz
+        assertEquals(0, server.calls)
+        assertFalse(a.cloud.enabled)
+        assertEquals(CloudStatus.Off, a.sync.status.value)
+    }
+
+    @Test
+    fun prepareThenActivateKeepsTheSameWords() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.prepare()
+        assertEquals(words, a.sync.activate())
+        assertTrue(a.cloud.enabled)
+        assertEquals(1, server.vaults.size)
+    }
+
+    @Test
+    fun restoringAfterAnAbandonedActivationIsNotASwitch() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server, "AWS")
+        b.sync.prepare() // abriu "Ativar nuvem" e voltou: nada foi enviado
+        assertEquals(RestoreResult.Restored(2), b.sync.restore(words))
+    }
+
+    @Test
     fun regenerateCreatesANewVaultAndDeletesTheOld() = runTest {
         val server = server()
         val a = phone(server, "GitHub")

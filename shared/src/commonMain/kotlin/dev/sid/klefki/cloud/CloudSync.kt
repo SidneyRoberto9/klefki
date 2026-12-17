@@ -112,6 +112,16 @@ class CloudSync(
         RecoveryCode.encode(rootOf(c))
     }
 
+    /**
+     * As 12 palavras antes do primeiro envio (a tela as mostra e confere antes de [activate]): guarda uma raiz nova, ainda
+     * desligada, se não houver uma, e devolve as palavras dela. Não fala com o servidor; [activate] reaproveita a mesma raiz.
+     */
+    suspend fun prepare(): List<String> = mutex.withLock {
+        val c = repo.vault.value.cloud
+            ?: CloudConfig(b64u.encode(crypto.newRoot()), DEFAULT_CLOUD_SERVER, enabled = false).also { n -> repo.setCloud { n } }
+        RecoveryCode.encode(rootOf(c))
+    }
+
     suspend fun enable() {
         activate()
     }
@@ -155,7 +165,9 @@ class CloudSync(
             if (repo.vault.value.syncable() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
             seen = repo.vault.value
             val n = repo.vault.value.accounts.size
-            if (before != null && before.rootB64 != cloud.rootB64) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
+            // Uma raiz só preparada (nunca enviada, nunca ligada) não é "outro código": este aparelho não sincronizava com ela.
+            val neverSent = before != null && !before.enabled && before.lastVersion == 0
+            if (before != null && !neverSent && before.rootB64 != cloud.rootB64) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
         }
         schedule(Duration.ZERO)
         return result
