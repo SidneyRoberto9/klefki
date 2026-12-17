@@ -611,4 +611,109 @@ class CloudSyncTest {
         val garbled = assertFailsWith<CloudSyncError> { b.sync.restore(words) }
         assertEquals("Não foi possível abrir a cópia da nuvem com este código.", garbled.message)
     }
+
+    private val newerMessage = "Esta cópia foi salva por uma versão mais nova do Klefki. Atualize o app para abri-la."
+
+    @Test
+    fun aNewerVaultWithAnUnknownFieldIsStillSaidToBeNewer() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val newer = a.repo.vault.value.syncable().copy(version = VaultCodec.CURRENT_VERSION + 1)
+        val json = VaultCodec.encode(newer).decodeToString()
+        val withExtra = "{\"futureField\":{\"x\":1}," + json.drop(1)
+        server.vaults.getValue(keys.vaultId).versions += Remote(2, CloudCrypto.seal(keys, 2, withExtra.encodeToByteArray()), now())
+
+        val b = phone(server)
+        assertEquals(newerMessage, assertFailsWith<CloudSyncError> { b.sync.restore(words) }.message)
+    }
+
+    @Test
+    fun aNewerEnvelopeIsSaidToBeNewerAndAnOlderOneIsNot() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val stored = server.vaults.getValue(keys.vaultId)
+        val sealed = stored.versions.last().blob
+        stored.versions += Remote(2, sealed.replace("\"v\":1", "\"v\":2"), now())
+
+        val b = phone(server)
+        assertEquals(newerMessage, assertFailsWith<CloudSyncError> { b.sync.restore(words) }.message)
+
+        stored.versions += Remote(3, sealed.replace("\"v\":1", "\"v\":0"), now())
+        assertEquals("Não foi possível abrir a cópia da nuvem com este código.", assertFailsWith<CloudSyncError> { b.sync.restore(words) }.message)
+    }
+
+    @Test
+    fun aNewerFormatIsNotRetriedOnATimer() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val newer = a.repo.vault.value.syncable().copy(version = VaultCodec.CURRENT_VERSION + 1)
+        server.vaults.getValue(keys.vaultId).versions += Remote(2, CloudCrypto.seal(keys, 2, VaultCodec.encode(newer)), now())
+
+        a.sync.onUnlocked()
+        runCurrent()
+        assertEquals(CloudStatus.Failed(newerMessage), a.sync.status.value)
+        // Um envio agendado sem o que enviar terminaria "bem" e apagaria o erro: sem tentativa por tempo, o erro fica.
+        advanceTimeBy(30 * MINUTE)
+        runCurrent()
+        assertEquals(CloudStatus.Failed(newerMessage), a.sync.status.value)
+    }
+
+    @Test
+    fun aScheduledPushWithNothingToSendDoesNotClearTheGoneSignal() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) } // já carimbado: desfazer volta ao mesmo conteúdo
+        a.sync.activate()
+        server.vaults.clear()
+        a.sync.onUnlocked()
+        runCurrent()
+        assertTrue(a.sync.vaultGone.value)
+
+        // Muda e desfaz dentro dos 2 s: o envio agendado não tem o que enviar e termina sem falar com o servidor.
+        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) }
+        runCurrent()
+        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) }
+        val calls = server.calls
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(calls, server.calls)
+        assertTrue(a.sync.vaultGone.value)
+    }
+
+    @Test
+    fun aNotFoundWhenDeletingAnOldVaultIsNotTheActiveVaultGone() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failDeleteWith = CloudException(404)
+        a.sync.regenerate()
+        runCurrent()
+        assertTrue(a.cloud.pendingDeletes.isEmpty())
+        assertFalse(a.sync.vaultGone.value)
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+    }
+
+    @Test
+    fun afterAPermanentErrorTheNextUnlockRetries() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = CloudException(413)
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertIs<CloudStatus.Failed>(a.sync.status.value)
+
+        server.failWith = null
+        a.sync.onUnlocked()
+        runCurrent()
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+    }
 }

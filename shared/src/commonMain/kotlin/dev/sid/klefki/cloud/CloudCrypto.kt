@@ -20,6 +20,10 @@ class CloudKeys(val vaultId: String, val writeToken: String, val deleteToken: St
 private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 private const val ROOT_BYTES = 16
 private const val IV_BYTES = 12
+private const val ENVELOPE_VERSION = 1
+
+/** O envelope é de um formato mais novo que este app entende (não é falha de cifra nem de código). */
+class NewerEnvelope(version: Int) : IllegalArgumentException("envelope version $version not supported")
 
 // encryptWithIv é "delicate": o IV público vem sempre de CryptographyRandom; fixo só no overload internal dos vetores.
 /** Protocolo da nuvem (docs do plano 7): HKDF-SHA256 da raiz e AES-256-GCM com `vaultId` e versão como AAD. */
@@ -55,7 +59,9 @@ object CloudCrypto {
     /** Falha (exceção) se o envelope for inválido, adulterado ou de outra versão. */
     suspend fun open(keys: CloudKeys, version: Int, envelope: String): ByteArray {
         val obj: JsonObject = Json.parseToJsonElement(envelope).jsonObject
-        require(obj.getValue("v").jsonPrimitive.int == 1) { "envelope version not supported" }
+        val v = obj.getValue("v").jsonPrimitive.int
+        if (v > ENVELOPE_VERSION) throw NewerEnvelope(v)
+        require(v == ENVELOPE_VERSION) { "envelope version not supported" }
         val iv = b64u.decode(obj.getValue("iv").jsonPrimitive.content)
         require(iv.size == IV_BYTES) { "iv must be $IV_BYTES bytes" }
         return cipher(keys).decryptWithIv(iv, b64u.decode(obj.getValue("ct").jsonPrimitive.content), aad(keys, version))

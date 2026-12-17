@@ -23,6 +23,10 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -60,7 +64,10 @@ fun CloudConfig?.switchesTo(root: ByteArray): Boolean {
 fun previousVersion(versions: List<VersionInfo>, current: Int): VersionInfo? = versions.filter { it.version < current }.maxByOrNull { it.version }
 
 /** Falha da nuvem com uma mensagem para a pessoa. */
-class CloudSyncError(message: String) : Exception(message)
+open class CloudSyncError(message: String) : Exception(message)
+
+/** A cópia da nuvem é de um formato mais novo que este app lê; só atualizar o app resolve, então não há nova tentativa por tempo. */
+class CloudFormatTooNew : CloudSyncError("Esta cópia foi salva por uma versão mais nova do Klefki. Atualize o app para abri-la.")
 
 private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 private val DEBOUNCE = 2.seconds
@@ -72,6 +79,7 @@ private val PERMANENT = setOf(401, 404, 413)
 internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
 /** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo. */
 internal const val VAULT_GONE_MESSAGE = "O cofre não existe mais na nuvem."
+private const val CANNOT_OPEN = "Não foi possível abrir a cópia da nuvem com este código."
 private const val UNEXPECTED = "Erro inesperado na nuvem."
 internal const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
 
@@ -176,6 +184,7 @@ class CloudSync(
             val keys = crypto.keys(root)
             val r = client.get(DEFAULT_CLOUD_SERVER, keys.vaultId, keys.writeToken)
                 ?: throw CloudSyncError(NO_VAULT_MESSAGE)
+            gone.value = false
             val remote = open(keys, r)
             val cloud = CloudConfig(
                 b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds(),
@@ -209,8 +218,8 @@ class CloudSync(
             val keys = keysOf(old)
             val root = crypto.newRoot()
             synced = null
-            val gone = PendingDelete(old.server, keys.vaultId, keys.deleteToken)
-            upload(CloudConfig(b64u.encode(root), old.server, pendingDeletes = old.pendingDeletes + gone))
+            val oldVault = PendingDelete(old.server, keys.vaultId, keys.deleteToken)
+            upload(CloudConfig(b64u.encode(root), old.server, pendingDeletes = old.pendingDeletes + oldVault))
             seen = repo.vault.value
             root
         }
@@ -306,8 +315,8 @@ class CloudSync(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 401, 404 e 413 não passam sozinhos: a próxima edição, [onUnlocked] ou [recreate] tenta de novo.
-            if (e is CloudException && e.status in PERMANENT) return
+            // 401, 404, 413 e formato mais novo não passam sozinhos: a próxima edição, [onUnlocked] ou [recreate] tenta de novo.
+            if ((e is CloudException && e.status in PERMANENT) || e is CloudFormatTooNew) return
             failures++
             if (repo.vault.value.cloud?.enabled == true) schedule(BACKOFF[minOf(failures, BACKOFF.size) - 1])
         }
@@ -316,10 +325,17 @@ class CloudSync(
     /** Roda [block] sob o lock; sucesso limpa o erro, falha vai para [status] e para `lastError` e é relançada. */
     private suspend fun <T> guarded(block: suspend () -> T): T {
         try {
-            val result = mutex.withLock { block() }
+            val result = mutex.withLock {
+                try {
+                    block()
+                } catch (e: CloudException) {
+                    // Dentro do lock: uma falha atrasada não acende o sinal depois de um [recreate] que deu certo.
+                    if (e.status == 404) gone.value = true
+                    throw e
+                }
+            }
             failures = 0
             offlineSince = null
-            gone.value = false
             repo.setCloud { it?.copy(lastError = null) }
             activity.value = null
             return result
@@ -334,7 +350,6 @@ class CloudSync(
     }
 
     private suspend fun failed(e: Exception) {
-        if (e is CloudException && e.status == 404) gone.value = true
         val (status, message) = when {
             e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
             e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }
@@ -378,6 +393,7 @@ class CloudSync(
         val c = repo.vault.value.cloud?.takeIf { it.enabled } ?: return
         val keys = keysOf(c)
         val r = client.get(c.server, keys.vaultId, keys.writeToken) ?: throw CloudException(404)
+        gone.value = false
         if (r.version > c.lastVersion) mergeRemote(c, keys, r)
     }
 
@@ -405,10 +421,12 @@ class CloudSync(
             } catch (e: CloudException) {
                 if (e.status != 409) throw e
                 val r = client.get(c.server, keys.vaultId, keys.writeToken) ?: throw CloudException(404)
+                gone.value = false
                 mergeRemote(c, keys, r)
                 base = r.version
                 return@repeat
             }
+            gone.value = false
             val now = clockSeconds()
             synced = content
             repo.applyMerged { v ->
@@ -453,14 +471,28 @@ class CloudSync(
         synced = remote.syncable()
     }
 
-    private suspend fun open(keys: CloudKeys, r: Remote): Vault = try {
-        VaultCodec.decode(crypto.open(keys, r.version, r.blob)).getOrThrow()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: VaultError.UnsupportedVersion) {
-        throw CloudSyncError("Esta cópia foi salva por uma versão mais nova do Klefki. Atualize o app para abri-la.")
+    private suspend fun open(keys: CloudKeys, r: Remote): Vault {
+        val plain = try {
+            crypto.open(keys, r.version, r.blob)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: NewerEnvelope) {
+            throw CloudFormatTooNew()
+        } catch (_: Exception) {
+            throw CloudSyncError(CANNOT_OPEN)
+        }
+        val decoded = VaultCodec.decode(plain)
+        decoded.getOrNull()?.let { return it }
+        if (decoded.exceptionOrNull() is VaultError.UnsupportedVersion || isNewer(plain)) throw CloudFormatTooNew()
+        throw CloudSyncError(CANNOT_OPEN)
+    }
+
+    // Um cofre de formato mais novo pode ter campos que este app não conhece, e aí o decode falha como "corrompido":
+    // só o número `version` do JSON diz se é isso.
+    private fun isNewer(plain: ByteArray): Boolean = try {
+        Json.parseToJsonElement(plain.decodeToString()).jsonObject["version"]?.jsonPrimitive?.int.let { it != null && it > VaultCodec.CURRENT_VERSION }
     } catch (_: Exception) {
-        throw CloudSyncError("Não foi possível abrir a cópia da nuvem com este código.")
+        false
     }
 
     private fun cloud(): CloudConfig = repo.vault.value.cloud ?: throw CloudSyncError("A nuvem não está ativa.")
