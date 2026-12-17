@@ -16,6 +16,9 @@ sealed interface Route {
     data object ClockSync : Route
     data object ExportBackup : Route
     data object Import : Route
+    data object Cloud : Route
+    data object CloudActivate : Route
+    data object CloudCode : Route
 
     // Usadas no plano 4 (pareamento com a extensão).
     data object PairedComputers : Route

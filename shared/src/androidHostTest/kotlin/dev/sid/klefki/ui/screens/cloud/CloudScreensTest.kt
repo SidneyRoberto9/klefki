@@ -1,0 +1,276 @@
+package dev.sid.klefki.ui.screens.cloud
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.sid.klefki.AppRoutes
+import dev.sid.klefki.cloud.CloudStatus
+import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
+import dev.sid.klefki.model.CloudConfig
+import dev.sid.klefki.platform.AuthResult
+import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.capture
+import dev.sid.klefki.ui.theme.KlefkiColors
+import dev.sid.klefki.ui.theme.KlefkiTheme
+import dev.sid.klefki.ui.theme.LocalReduceMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.io.IOException
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+// 52_367 s = 14:32:47 em UTC, a hora do aparelho nos frames.
+private const val NOW = 52_367L
+
+private class Fixture(start: Route, active: Boolean = false) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    val platform = FakePlatform()
+    val app = AppState(platform, { NOW }, scope, start = Route.Codes)
+
+    init {
+        runBlocking {
+            app.repo.load()
+            if (active) app.cloud.activate()
+        }
+        app.push(start)
+    }
+
+    val cloud get() = app.repo.vault.value.cloud
+    val words get() = runBlocking { app.cloud.recoveryWords() }
+}
+
+// Barra de status (24dp) e área de gestos (52dp) não existem no Robolectric; os espaçadores fazem a captura bater com o frame.
+@Composable
+private fun Phone(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalReduceMotion provides true) {
+        KlefkiTheme {
+            Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
+                Box(Modifier.height(24.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+                Box(Modifier.height(52.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.has(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.waitForText(text: String) = waitUntil(timeoutMillis = 30_000) { has(text) }
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
+class CloudScreensTest {
+    private fun ComposeUiTest.show(f: Fixture) {
+        setContent { Phone { AppRoutes(f.app) } }
+        waitForIdle()
+    }
+
+    @Test
+    fun settingsShowsTheCloudStatusLine() = runComposeUiTest {
+        val f = Fixture(Route.Settings)
+        show(f)
+        listOf("nuvem", "Nuvem", "Desligada").forEach { onNodeWithText(it).assertExists() }
+        runBlocking { f.app.repo.setCloud { CloudConfig("AAAAAAAAAAAAAAAAAAAAAA", DEFAULT_CLOUD_SERVER, lastVersion = 1, lastOkAt = NOW - 120) } }
+        waitForIdle()
+        onNodeWithText("Salvo há 2 min").assertExists()
+        capture("settings-6-1-nuvem")
+        onNodeWithText("Nuvem").performClick()
+        waitForIdle()
+        onNodeWithText("Ver código de recuperação").assertExists()
+        capture("cloud-6-1")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun settingsLineSaysTheSevenStatusesOfTheEngine() = runComposeUiTest {
+        val f = Fixture(Route.Settings)
+        val on = CloudConfig("AAAAAAAAAAAAAAAAAAAAAA", DEFAULT_CLOUD_SERVER, lastVersion = 1, lastOkAt = NOW - 120)
+        val line = { status: CloudStatus -> f.app.cloudUi.settingsLine(on, status) }
+        assertEquals("Desligada", f.app.cloudUi.settingsLine(on.copy(enabled = false), CloudStatus.Saved(NOW)))
+        assertEquals("Salvo há 2 min", line(CloudStatus.Saved(NOW - 120)))
+        assertEquals("Salvo agora", line(CloudStatus.Saved(NOW - 5)))
+        assertEquals("Enviando…", line(CloudStatus.Sending))
+        assertEquals("Sem conexão desde 01/01 · tenta de novo sozinho", line(CloudStatus.Offline(NOW)))
+        assertEquals("Espaço da nuvem cheio · mudanças ficam só aqui", line(CloudStatus.Full))
+        assertEquals("Erro inesperado na nuvem.", line(CloudStatus.Failed("Erro inesperado na nuvem.")))
+        assertEquals(
+            "Não foi possível apagar o cofre antigo. Tentando de novo.",
+            line(CloudStatus.Failed("Não foi possível apagar o cofre antigo. Tentando de novo.")),
+        )
+        f.scope.cancel()
+    }
+
+    @Test
+    fun activationShowsWordsThenAsksForThreeOfThem() = runComposeUiTest {
+        val f = Fixture(Route.Cloud)
+        show(f)
+        listOf("Cópia do cofre, cifrada", "Só as 12 palavras abrem", "Servidor: relay.naofoibugfoifeature.com.br").forEach { onNodeWithText(it).assertExists() }
+        capture("cloud-6-11")
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        val words = f.words
+        assertEquals(12, words.size)
+        words.forEach { assertTrue(has(it), "palavra $it") }
+        capture("cloud-6-12")
+        onNodeWithText("Já guardei").performClick()
+        waitForText("Confirmar código")
+        val asked = (1..12).filter { has("Palavra $it") }
+        assertEquals(3, asked.size)
+        capture("cloud-6-13")
+
+        // Uma palavra errada não avança: o erro fica na linha dela e nada vai ao servidor.
+        val (a, b, c) = asked
+        onNodeWithContentDescription("Palavra $a").performTextInput(words[a - 1].dropLast(1) + "x")
+        waitForIdle()
+        onNodeWithText("Não é a palavra $a. Confira no que você anotou.").assertExists()
+        onNodeWithText("Ativar nuvem").assertIsNotEnabled()
+        onNodeWithContentDescription("Palavra $a").performTextReplacement(words[a - 1])
+        onNodeWithContentDescription("Palavra $b").performTextInput(words[b - 1])
+        onNodeWithContentDescription("Palavra $c").performTextInput(" " + words[c - 1].uppercase())
+        waitForIdle()
+        onNodeWithText("Ativar nuvem").assertIsEnabled()
+        assertEquals(0, f.platform.cloud.calls)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun activeOnlyAfterTheFirstSuccessfulSend() = runComposeUiTest {
+        val f = Fixture(Route.Cloud)
+        f.app.push(Route.CloudActivate)
+        show(f)
+        waitForText("Já guardei")
+        val words = f.words
+        onNodeWithText("Já guardei").performClick()
+        waitForText("Confirmar código")
+        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        waitForIdle()
+
+        f.platform.cloud.failWith = IOException("sem rede")
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Não foi possível ativar. Sem conexão com o servidor.")
+        waitForText("Tentar de novo")
+        capture("cloud-6-13-erro")
+        assertFalse(f.cloud!!.enabled)
+        assertFalse(has("Nuvem ativa. Primeira cópia salva."))
+        val root = f.cloud!!.rootB64
+
+        f.platform.cloud.failWith = null
+        onNodeWithText("Tentar de novo").performClick()
+        waitForText("Nuvem ativa. Primeira cópia salva.")
+        assertTrue(f.cloud!!.enabled)
+        assertEquals(root, f.cloud!!.rootB64)
+        assertEquals(1, f.platform.cloud.vaults.size)
+        onNodeWithText("Versão anterior").assertExists()
+        onNodeWithText("Ainda não há: aparece depois do próximo envio").assertExists()
+        capture("cloud-6-14-ativada")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun viewingTheCodeAsksForBiometrics() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        f.platform.screenSecurity.setBlockScreenshots(false)
+        show(f)
+        listOf("Ver código de recuperação", "Pede a digital antes de mostrar", "Desativar nuvem").forEach { onNodeWithText(it).assertExists() }
+        capture("cloud-6-14")
+
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Ver código de recuperação").performClick()
+        waitForIdle()
+        assertEquals("Ver código de recuperação", f.platform.biometric.prompts.single().first)
+        assertFalse(has("Código de recuperação"))
+        onNodeWithText("Pede a digital antes de mostrar").assertExists()
+
+        f.platform.biometric.result = AuthResult.Success
+        onNodeWithText("Ver código de recuperação").performClick()
+        waitForText("Código de recuperação")
+        assertEquals(2, f.platform.biometric.prompts.size)
+        f.words.forEach { assertTrue(has(it), "palavra $it") }
+        assertFalse(has("Já guardei"))
+        assertTrue(f.platform.screenSecurity.blocked)
+        capture("cloud-6-14-codigo")
+
+        onNodeWithText("Copiar").performClick()
+        assertEquals(f.words.joinToString(" "), f.platform.clipboard.copied.single())
+        onNodeWithText("Salvar arquivo").performClick()
+        waitForText("Salvo")
+        val (name, _, bytes) = f.platform.files.saved.single()
+        assertEquals("klefki-codigo-de-recuperacao.txt", name)
+        assertTrue(bytes.decodeToString().contains(f.words.first()))
+        f.scope.cancel()
+    }
+
+    @Test
+    fun disableAndRegenerateAskForConfirmation() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        val root = f.cloud!!.rootB64
+
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        capture("cloud-6-14-desativar")
+        onNodeWithText("Cancelar").performClick()
+        waitForIdle()
+        assertTrue(f.cloud!!.enabled)
+        assertFalse(has("Desativar a nuvem?"))
+
+        onNodeWithText("Gerar código novo").performClick()
+        waitForText("Gerar código novo?")
+        capture("cloud-6-14-gerar")
+        onNodeWithText("Cancelar").performClick()
+        waitForIdle()
+        assertEquals(root, f.cloud!!.rootB64)
+        assertEquals(1, f.platform.cloud.vaults.size)
+
+        onNodeWithText("Gerar código novo").performClick()
+        waitForText("Gerar código novo?")
+        onNodeWithText("Gerar novo").performClick()
+        waitForText("Código de recuperação")
+        assertNotEquals(root, f.cloud!!.rootB64)
+        assertEquals(1, f.platform.cloud.vaults.size)
+        assertEquals(1, f.platform.cloud.deleteCalls.size)
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        onNodeWithText("Desativar").performClick()
+        waitForText("Ativar nuvem")
+        assertFalse(f.cloud!!.enabled)
+        f.scope.cancel()
+    }
+}

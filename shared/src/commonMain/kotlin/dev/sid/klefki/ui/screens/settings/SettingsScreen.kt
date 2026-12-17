@@ -40,7 +40,7 @@ private enum class Choice { LockAfter, ClipboardClear }
 
 private const val SAVE_FAILED = "Não foi possível salvar o ajuste."
 
-// Ajustes (frames 6.1 e 6.6): segurança, códigos, backup e sobre. As duas escolhas de tempo abrem uma folha com um Radio por opção.
+// Ajustes (frames 6.1 e 6.6): segurança, nuvem, extensão, códigos, backup e sobre. As duas escolhas de tempo abrem uma folha com um Radio por opção.
 // A linha do relógio só existe quando o aparelho sabe a hora de rede,
 // e só leva ao detalhe quando está fora de sincronia (o frame 6.6 só tem esse estado).
 @Composable
@@ -48,6 +48,7 @@ fun SettingsScreen(app: AppState) {
     val state = app.settings
     val vault by app.repo.vault.collectAsState()
     val clock by state.clockReading.collectAsState()
+    val cloudStatus by app.cloud.status.collectAsState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     var choice by remember { mutableStateOf<Choice?>(null) }
@@ -72,6 +73,15 @@ fun SettingsScreen(app: AppState) {
                     onClick = { save { state.setBlockScreenshots(!vault.settings.blockScreenshots) } },
                     icon = { KIcon(IconName.CameraOff) },
                     trailing = { Switch(vault.settings.blockScreenshots, onCheckedChange = null) },
+                )
+                SectionLabel("nuvem")
+                val line = app.cloudUi.settingsLine(vault.cloud, cloudStatus)
+                ListItem(
+                    "Nuvem",
+                    supporting = line,
+                    onClick = { app.push(Route.Cloud) },
+                    icon = { KIcon(if (vault.cloud?.enabled == true) IconName.Cloud else IconName.CloudOff) },
+                    trailing = { KIcon(IconName.ChevronRight) },
                 )
                 SectionLabel("extensão do navegador")
                 ListItem(

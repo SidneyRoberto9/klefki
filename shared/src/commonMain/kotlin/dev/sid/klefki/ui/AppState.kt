@@ -7,6 +7,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.pairing.RequestHandler
+import dev.sid.klefki.ui.screens.cloud.CloudState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.computers.ComputersState
 import dev.sid.klefki.ui.screens.groups.GroupsState
@@ -98,6 +99,9 @@ class AppState(
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
     val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
 
+    /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
+    val cloudUi = CloudState(repo, cloud, platform, clock)
+
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
 
@@ -161,6 +165,7 @@ class AppState(
         groups.clearNotice()
         account.clear()
         request.reset()
+        cloudUi.notice.value = null
         pendingImport = null
     }
 
