@@ -1,20 +1,16 @@
 package dev.sid.klefki.ui.screens.cloud
 
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.cloud.CloudCrypto
 import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.CloudStatus
-import dev.sid.klefki.cloud.CloudSync
 import dev.sid.klefki.cloud.CloudSyncError
 import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
 import dev.sid.klefki.cloud.RecoveryCode
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.settings.timeOfDay
-import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.io.IOException
-import kotlin.io.encoding.Base64
 import kotlin.random.Random
 
 internal const val CODE_FILE = "klefki-codigo-de-recuperacao.txt"
@@ -23,18 +19,15 @@ private const val ASKED = 3
 private const val MINUTE = 60L
 private const val HOUR = 3_600L
 private const val DAY = 86_400L
-private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
 /** A linha de status de Ajustes › Nuvem (frame 6.14): título, detalhe e o valor à direita ("ativa", em ok quando está salvo). */
 internal data class StatusRow(val title: String, val supporting: String, val ok: Boolean)
 
 /**
- * Textos e passos das telas da nuvem (frames 6.1 e 6.11 a 6.14). O motor ([CloudSync]) decide o que acontece; aqui só
+ * Textos e passos das telas da nuvem (frames 6.1 e 6.11 a 6.14). O motor (CloudSync) decide o que acontece; aqui só
  * se escolhe o que dizer. [clock] em segundos desde a época.
  */
 class CloudState(
-    private val repo: VaultRepository,
-    private val cloud: CloudSync,
     private val platform: Platform,
     private val clock: () -> Long,
 ) {
@@ -42,17 +35,6 @@ class CloudState(
     val notice = MutableStateFlow<String?>(null)
 
     val server: String get() = DEFAULT_CLOUD_SERVER.removePrefix("https://")
-
-    /**
-     * As 12 palavras antes do primeiro envio: guarda uma raiz nova, ainda desligada, se não houver uma (o mesmo estado
-     * que uma tentativa de [CloudSync.activate] que falhou deixa). A nuvem só liga quando [CloudSync.activate] envia.
-     */
-    suspend fun prepare(): List<String> {
-        if (repo.vault.value.cloud == null) {
-            repo.setCloud { CloudConfig(b64u.encode(CloudCrypto.newRoot()), DEFAULT_CLOUD_SERVER, enabled = false) }
-        }
-        return cloud.recoveryWords()
-    }
 
     /** As [ASKED] posições (1 a 12) que a confirmação pede, em ordem. */
     fun askedPositions(random: Random = Random): List<Int> = (1..RecoveryCode.WORDS).shuffled(random).take(ASKED).sorted()

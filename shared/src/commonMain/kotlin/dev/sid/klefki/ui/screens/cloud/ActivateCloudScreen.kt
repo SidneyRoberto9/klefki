@@ -56,7 +56,7 @@ fun ActivateCloudScreen(app: AppState) {
     BlockCaptures(app)
     LaunchedEffect(Unit) {
         words = try {
-            app.cloudUi.prepare()
+            app.cloud.prepare()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

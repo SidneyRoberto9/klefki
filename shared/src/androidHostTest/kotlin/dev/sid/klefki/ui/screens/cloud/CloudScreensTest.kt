@@ -273,4 +273,18 @@ class CloudScreensTest {
         assertFalse(f.cloud!!.enabled)
         f.scope.cancel()
     }
+
+    @Test
+    fun aFailedDisableShowsAMessageAndKeepsTheCloudOn() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.secureStore.failWrites = true
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        onNodeWithText("Desativar").performClick()
+        waitForText("Não foi possível desativar a nuvem. Tente de novo.")
+        assertTrue(f.cloud!!.enabled)
+        onNodeWithText("Desativar nuvem").assertExists()
+        f.scope.cancel()
+    }
 }

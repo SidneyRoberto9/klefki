@@ -219,7 +219,22 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                 onDismiss = { ask = null },
                 actions = {
                     Button("Cancelar", { ask = null }, tone = ButtonTone.Ghost)
-                    Button("Desativar", { ask = null; scope.launch { app.cloud.disable() } })
+                    Button(
+                        "Desativar",
+                        {
+                            ask = null
+                            scope.launch {
+                                failure = null
+                                try {
+                                    app.cloud.disable()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    failure = "Não foi possível desativar a nuvem. Tente de novo."
+                                }
+                            }
+                        },
+                    )
                 },
             ) {
                 BasicText(

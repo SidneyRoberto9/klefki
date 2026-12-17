@@ -100,7 +100,7 @@ class AppState(
     val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
 
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
-    val cloudUi = CloudState(repo, cloud, platform, clock)
+    val cloudUi = CloudState(platform, clock)
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: List<ParsedAccount>? = null
