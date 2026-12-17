@@ -63,6 +63,7 @@ private val DEBOUNCE = 2.seconds
 private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
 private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
+private val PERMANENT = setOf(401, 404, 413)
 /** O texto de [CloudSyncError] quando o código não tem cofre no servidor; as telas o reconhecem por ele. */
 internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
 /** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo. */
@@ -300,7 +301,9 @@ class CloudSync(
             guarded(block)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // 401, 404 e 413 não passam sozinhos: a próxima edição, [onUnlocked] ou [recreate] tenta de novo.
+            if (e is CloudException && e.status in PERMANENT) return
             failures++
             if (repo.vault.value.cloud?.enabled == true) schedule(BACKOFF[minOf(failures, BACKOFF.size) - 1])
         }

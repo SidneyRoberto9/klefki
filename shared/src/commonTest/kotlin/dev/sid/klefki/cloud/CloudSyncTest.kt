@@ -538,4 +538,47 @@ class CloudSyncTest {
         a.sync.recreate()
         assertFalse(a.sync.vaultGone.value)
     }
+
+    @Test
+    fun permanentErrorsAreNotRetriedOnATimerButTheNextEditRetries() = runTest {
+        for (status in listOf(401, 404, 413)) {
+            val server = server()
+            val a = phone(server, "GitHub")
+            a.sync.activate()
+            server.failWith = CloudException(status)
+            a.repo.add(parsed("AWS"))
+            advanceTimeBy(2_100)
+            runCurrent()
+            val calls = server.calls
+            assertTrue(a.sync.status.value is CloudStatus.Failed, "HTTP $status")
+
+            advanceTimeBy(30 * MINUTE)
+            runCurrent()
+            assertEquals(calls, server.calls, "HTTP $status retried on a timer")
+
+            server.failWith = null
+            if (status == 404) server.vaults.clear()
+            a.repo.add(parsed("Google"))
+            advanceTimeBy(2_100)
+            runCurrent()
+            assertTrue(server.calls > calls, "HTTP $status was not retried by the next edit")
+        }
+    }
+
+    @Test
+    fun aRateLimitOrServerErrorKeepsTheBackoff() = runTest {
+        for (status in listOf(429, 503)) {
+            val server = server()
+            val a = phone(server, "GitHub")
+            a.sync.activate()
+            server.failWith = CloudException(status)
+            a.repo.add(parsed("AWS"))
+            advanceTimeBy(2_100)
+            runCurrent()
+            val calls = server.calls
+            advanceTimeBy(5_100)
+            runCurrent()
+            assertTrue(server.calls > calls, "HTTP $status was not retried")
+        }
+    }
 }
