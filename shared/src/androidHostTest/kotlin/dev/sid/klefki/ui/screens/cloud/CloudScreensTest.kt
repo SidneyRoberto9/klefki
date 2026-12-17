@@ -111,11 +111,10 @@ class CloudScreensTest {
         runBlocking { f.app.repo.setCloud { CloudConfig("AAAAAAAAAAAAAAAAAAAAAA", DEFAULT_CLOUD_SERVER, lastVersion = 1, lastOkAt = NOW - 120) } }
         waitForIdle()
         onNodeWithText("Salvo há 2 min").assertExists()
-        capture("settings-6-1-nuvem")
+        capture("cloud-6-1")
         onNodeWithText("Nuvem").performClick()
         waitForIdle()
         onNodeWithText("Ver código de recuperação").assertExists()
-        capture("cloud-6-1")
         f.scope.cancel()
     }
 

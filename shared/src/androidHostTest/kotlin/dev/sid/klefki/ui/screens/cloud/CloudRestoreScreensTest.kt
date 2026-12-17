@@ -232,6 +232,8 @@ class CloudRestoreScreensTest {
     fun previousVersionShowsItsDateAndAccounts() = runComposeUiTest {
         val f = cloudWithTwoVersions()
         show(f)
+        waitForText("Hoje às 13:52 · restaurar não apaga nada")
+        capture("cloud-6-14-versao")
         onNodeWithText("Versão anterior").performClick()
         waitForText("2 contas nesta versão")
         onNodeWithText("Salva hoje às 13:52, antes do último envio. Restaurar traz de volta as contas dela que foram apagadas ou mudadas depois. Contas criadas depois continuam.").assertExists()
