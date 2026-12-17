@@ -170,6 +170,22 @@ class CloudScreensTest {
     }
 
     @Test
+    fun aFailedPreparationIsToldAndCanBeTriedAgain() = runComposeUiTest {
+        val f = Fixture(Route.Cloud)
+        f.platform.secureStore.failWrites = true
+        show(f)
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Não foi possível preparar a nuvem.")
+        assertFalse(has("Já guardei"))
+
+        f.platform.secureStore.failWrites = false
+        onNodeWithText("Tentar de novo").performClick()
+        waitForText("Já guardei")
+        assertFalse(has("Não foi possível preparar a nuvem."))
+        f.scope.cancel()
+    }
+
+    @Test
     fun activeOnlyAfterTheFirstSuccessfulSend() = runComposeUiTest {
         val f = Fixture(Route.Cloud)
         f.app.push(Route.CloudActivate)

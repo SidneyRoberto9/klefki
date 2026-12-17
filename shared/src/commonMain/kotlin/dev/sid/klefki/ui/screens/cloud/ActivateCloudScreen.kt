@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,22 +56,33 @@ fun ActivateCloudScreen(app: AppState) {
     var words by remember { mutableStateOf<List<String>?>(null) }
     var confirming by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     BlockCaptures(app)
-    LaunchedEffect(Unit) {
-        words = try {
-            app.cloud.prepare()
+    LaunchedEffect(attempt) {
+        failed = false
+        try {
+            words = app.cloud.prepare()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            app.pop()
-            null
+            failed = true
         }
     }
     // Voltar na confirmação volta às palavras; enviando, não volta (cancelar o envio no meio não ajuda ninguém).
     BackHandler(enabled = sending || confirming) { if (!sending) confirming = false }
     val list = words
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
-        if (list == null) return@Column
+        if (list == null) {
+            if (failed) {
+                TopBar("Código de recuperação", onBack = { app.pop() })
+                Box(Modifier.weight(1f).padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) {
+                    Banner("Não foi possível preparar a nuvem.", tone = BannerTone.Danger)
+                }
+                Footer { Button("Tentar de novo", { attempt++ }, width = ButtonWidth.Full, icon = IconName.Refresh) }
+            }
+            return@Column
+        }
         if (confirming) {
             Confirm(app, list, sending, onSending = { sending = it }, onBack = { confirming = false })
         } else {
