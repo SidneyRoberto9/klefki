@@ -375,6 +375,21 @@ class CloudScreensTest {
     }
 
     @Test
+    fun theRedBannerShowsOnlyWhenTheDeleteOfTheOldVaultFailed() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        val banner = "Não foi possível apagar o cofre antigo. Tentando de novo. Até lá, as palavras antigas ainda abrem a cópia antiga."
+        val pending = PendingDelete(DEFAULT_CLOUD_SERVER, "AAAAAAAAAAAAAAAAAAAAAA", "t")
+        runBlocking { f.app.repo.setCloud { it!!.copy(pendingDeletes = listOf(pending)) } }
+        waitForIdle()
+        assertFalse(has(banner))
+
+        runBlocking { f.app.repo.setCloud { it!!.copy(lastError = DELETE_FAILED) } }
+        waitForText(banner)
+        f.scope.cancel()
+    }
+
+    @Test
     fun onlyAFailedDeleteOfTheOldVaultStillShowsSaved() {
         val state = CloudState(FakePlatform()) { NOW }
         val pending = PendingDelete(DEFAULT_CLOUD_SERVER, "AAAAAAAAAAAAAAAAAAAAAA", "t")

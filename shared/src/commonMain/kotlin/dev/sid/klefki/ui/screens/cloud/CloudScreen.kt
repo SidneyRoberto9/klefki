@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.cloud.CloudStatus
+import dev.sid.klefki.cloud.DELETE_FAILED
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -133,9 +134,9 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
         Column(Modifier.fillMaxSize()) {
             TopBar("Nuvem", onBack = { app.pop() })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                // O apagamento do cofre antigo falhou (depois de "Gerar código novo"); o app tenta de novo depois de cada envio.
-                val shown = failure ?: "Não foi possível apagar o cofre antigo. Tentando de novo. Até lá, as palavras antigas ainda abrem a cópia antiga."
-                    .takeIf { cloud.pendingDeletes.isNotEmpty() }
+                // O apagamento do cofre antigo falhou (depois de "Gerar código novo"); o app tenta de novo depois de cada envio. Apagando, não há aviso.
+                val shown = failure ?: "$DELETE_FAILED Até lá, as palavras antigas ainda abrem a cópia antiga."
+                    .takeIf { cloud.lastError == DELETE_FAILED }
                 if (shown != null) Banner(shown, Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2), tone = BannerTone.Danger)
                 SectionLabel("status")
                 ListItem(
