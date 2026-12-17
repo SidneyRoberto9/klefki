@@ -180,8 +180,17 @@ class CloudScreensTest {
         waitForText("Não foi possível preparar a nuvem.")
         assertFalse(has("Já guardei"))
 
+        // Enquanto a nova tentativa espera o disco, a barra do topo continua e o aviso antigo some.
+        val gate = CompletableDeferred<Unit>()
+        f.platform.secureStore.gate = gate
         f.platform.secureStore.failWrites = false
         onNodeWithText("Tentar de novo").performClick()
+        waitForIdle()
+        assertTrue(has("Código de recuperação"))
+        assertFalse(has("Não foi possível preparar a nuvem."))
+        assertFalse(has("Já guardei"))
+
+        gate.complete(Unit)
         waitForText("Já guardei")
         assertFalse(has("Não foi possível preparar a nuvem."))
         f.scope.cancel()
@@ -356,11 +365,11 @@ class CloudScreensTest {
         waitForText("Não foi possível criar a nuvem de novo. Sem conexão com o servidor.")
         onNodeWithText("Criar de novo com este código").assertExists()
 
+        // Um envio que dá certo depois (aqui, por fora da tela) tira o aviso de falha.
         f.platform.cloud.failWith = null
-        onNodeWithText("Criar de novo com este código").performClick()
-        waitForText("Criar o cofre de novo?")
-        onNodeWithText("Criar de novo").performClick()
+        runBlocking { f.app.cloud.recreate() }
         waitForText("Salvo agora")
+        assertFalse(has("Não foi possível criar a nuvem de novo. Sem conexão com o servidor."))
         assertFalse(has("Criar de novo com este código"))
         f.scope.cancel()
     }

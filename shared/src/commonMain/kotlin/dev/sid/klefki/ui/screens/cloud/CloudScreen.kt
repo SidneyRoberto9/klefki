@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +117,8 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     val regenerating by app.regeneratingCode.collectAsState()
     val tick = rememberMinuteTick()
     val row = remember(cloud, status, tick) { state.statusRow(cloud, status) }
+    // O aviso de falha de uma ação (criar de novo, gerar código) sai quando um envio dá certo depois.
+    LaunchedEffect(row.ok) { if (row.ok) failure = null }
     val offline = status is CloudStatus.Offline
     val previous by produceState<Previous>(Previous.Loading, cloud.lastVersion, offline) {
         value = when {
