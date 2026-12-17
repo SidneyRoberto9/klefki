@@ -53,6 +53,8 @@ private val DEBOUNCE = 2.seconds
 private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
 private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
+/** O texto de [CloudSyncError] quando o código não tem cofre no servidor; as telas o reconhecem por ele. */
+internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
 private const val UNEXPECTED = "Erro inesperado na nuvem."
 private const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
 
@@ -148,7 +150,7 @@ class CloudSync(
             val before = repo.vault.value.cloud
             val keys = crypto.keys(root)
             val r = client.get(DEFAULT_CLOUD_SERVER, keys.vaultId, keys.writeToken)
-                ?: throw CloudSyncError("Não há cofre na nuvem com este código.")
+                ?: throw CloudSyncError(NO_VAULT_MESSAGE)
             val remote = open(keys, r)
             val cloud = CloudConfig(
                 b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds(),

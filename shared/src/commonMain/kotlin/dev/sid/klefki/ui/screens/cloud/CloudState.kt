@@ -5,12 +5,15 @@ import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.CloudStatus
 import dev.sid.klefki.cloud.CloudSyncError
 import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
+import dev.sid.klefki.cloud.NO_VAULT_MESSAGE
 import dev.sid.klefki.cloud.RecoveryCode
+import dev.sid.klefki.cloud.RecoveryCodeError
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.settings.timeOfDay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.io.IOException
+import kotlin.io.encoding.Base64
 import kotlin.random.Random
 
 internal const val CODE_FILE = "klefki-codigo-de-recuperacao.txt"
@@ -19,6 +22,21 @@ private const val ASKED = 3
 private const val MINUTE = 60L
 private const val HOUR = 3_600L
 private const val DAY = 86_400L
+private val MONTHS = listOf("jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.")
+private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+private const val NO_CLOUD = "Nenhuma nuvem com este código. Confira as palavras; se gerou um código novo depois, use o novo."
+private const val NOT_MATCHING = "As palavras não conferem. Confira a ordem e se falta ou sobra alguma."
+
+/** O que a tela de restaurar mostra sob o campo: quantas palavras há e, com as 12, o erro que o celular já acha sozinho. */
+internal data class WordsCheck(val count: Int, val error: String?) {
+    val ready: Boolean get() = count == RecoveryCode.WORDS && error == null
+}
+
+/** Por que restaurar falhou: sem rede (aviso neutro, as palavras ficam) ou um motivo (aviso de erro). */
+internal sealed interface RestoreFailure {
+    data object Offline : RestoreFailure
+    data class Reason(val text: String) : RestoreFailure
+}
 
 /** A linha de status de Ajustes › Nuvem (frame 6.14): título, detalhe e o valor à direita ("ativa", em ok quando está salvo). */
 internal data class StatusRow(val title: String, val supporting: String, val ok: Boolean)
@@ -33,6 +51,9 @@ class CloudState(
 ) {
     /** Recado passageiro para a tela Nuvem ("Nuvem ativa. Primeira cópia salva."); vive aqui porque a tela que o pede já saiu. */
     val notice = MutableStateFlow<String?>(null)
+
+    /** Quantas contas o arquivo restaurado trouxe, enquanto a pergunta "Guardar na nuvem também?" espera a lista (frame 6.5); null = sem pergunta. */
+    val askAfterRestore = MutableStateFlow<Int?>(null)
 
     val server: String get() = DEFAULT_CLOUD_SERVER.removePrefix("https://")
 
@@ -82,18 +103,83 @@ class CloudState(
     }
 
     /** "Hoje às 13:52 · restaurar não apaga nada" (frame 6.14): a data da versão anterior no fuso do aparelho. */
-    fun previousText(createdAt: Long): String {
-        val offset = platform.clockSettings.utcOffsetSeconds(createdAt)
+    fun previousText(createdAt: Long): String = "${dayAt(createdAt)} às ${clockAt(createdAt)} · restaurar não apaga nada"
+
+    /** "Salva hoje às 13:52, antes do último envio. …" (frame 6.15). */
+    fun previousIntro(createdAt: Long): String {
+        val day = dayAt(createdAt).let { if (it.first().isDigit()) "em $it" else it.lowercase() }
+        return "Salva $day às ${clockAt(createdAt)}, antes do último envio. Restaurar traz de volta as contas dela que foram apagadas ou mudadas depois. Contas criadas depois continuam."
+    }
+
+    /** "Mudanças não salvas na nuvem desde 13 dez." (frame 1.1): a primeira mudança sem envio, no fuso do aparelho. */
+    fun unsavedText(since: Long): String {
+        val local = since + platform.clockSettings.utcOffsetSeconds(since)
+        val (day, month) = BackupFile.civilDate(local.floorDiv(DAY)).take(5).split("/")
+        return "Mudanças não salvas na nuvem desde ${day.toInt()} ${MONTHS[month.toInt() - 1]}"
+    }
+
+    /** Confere as palavras no celular, antes de qualquer pedido (frame 6.16). */
+    internal fun checkWords(text: String): WordsCheck {
+        val words = RecoveryCode.parse(text)
+        if (words.size < RecoveryCode.WORDS) return WordsCheck(words.size, null)
+        val error = try {
+            RecoveryCode.decode(words)
+            null
+        } catch (e: RecoveryCodeError.UnknownWord) {
+            "A palavra ${e.index} (“${e.word}”) não está na lista. Confira a grafia."
+        } catch (e: RecoveryCodeError) {
+            NOT_MATCHING
+        }
+        return WordsCheck(words.size, error)
+    }
+
+    /**
+     * Restaurar [text] troca a nuvem deste celular? Só quando ele já salva em outro código; uma raiz só preparada
+     * (nunca enviada nem ligada) não conta. Espelha o que o motor devolve como `SwitchedVault`, mas antes de baixar.
+     */
+    internal fun switchesCloud(current: CloudConfig?, text: String): Boolean {
+        val neverSent = current != null && !current.enabled && current.lastVersion == 0
+        if (current == null || neverSent) return false
+        return b64u.encode(RecoveryCode.decode(RecoveryCode.parse(text))) != current.rootB64
+    }
+
+    internal fun restoreFailure(e: Exception): RestoreFailure = when {
+        e is IOException -> RestoreFailure.Offline
+        e is CloudSyncError && e.message == NO_VAULT_MESSAGE -> RestoreFailure.Reason(NO_CLOUD)
+        else -> RestoreFailure.Reason("Não foi possível restaurar. ${reason(e)}")
+    }
+
+    /** O recado ao voltar à lista (frame 6.18): "Nuvem restaurada · 14 contas, 3 novas neste celular." */
+    fun restoredText(total: Int, added: Int): String {
+        val news = when (added) {
+            0 -> "nenhuma nova"
+            1 -> "1 nova"
+            else -> "$added novas"
+        }
+        return "Nuvem restaurada · ${if (total == 1) "1 conta" else "$total contas"}, $news neste celular."
+    }
+
+    /** O recado de Ajustes › Nuvem (frame 6.18): "Versão anterior restaurada. 2 contas voltaram; nada foi apagado." */
+    fun previousRestoredText(returned: Int): String = when (returned) {
+        0 -> "Versão anterior restaurada. Nenhuma conta voltou; nada foi apagado."
+        1 -> "Versão anterior restaurada. 1 conta voltou; nada foi apagado."
+        else -> "Versão anterior restaurada. $returned contas voltaram; nada foi apagado."
+    }
+
+    // "Hoje", "Ontem" ou "13/12", no fuso do aparelho.
+    private fun dayAt(epochSeconds: Long): String {
+        val offset = platform.clockSettings.utcOffsetSeconds(epochSeconds)
         val now = clock()
         val today = (now + platform.clockSettings.utcOffsetSeconds(now)).floorDiv(DAY)
-        val day = (createdAt + offset).floorDiv(DAY)
-        val whenText = when (day) {
+        val day = (epochSeconds + offset).floorDiv(DAY)
+        return when (day) {
             today -> "Hoje"
             today - 1 -> "Ontem"
             else -> BackupFile.civilDate(day).take(5)
         }
-        return "$whenText às ${timeOfDay(createdAt, offset).take(5)} · restaurar não apaga nada"
     }
+
+    private fun clockAt(epochSeconds: Long): String = timeOfDay(epochSeconds, platform.clockSettings.utcOffsetSeconds(epochSeconds)).take(5)
 
     /** "agora" ou "há 2 min": o tempo desde [at]. */
     private fun ago(at: Long): String {

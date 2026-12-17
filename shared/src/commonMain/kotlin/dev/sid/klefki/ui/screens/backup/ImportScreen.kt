@@ -120,7 +120,7 @@ fun ImportScreen(app: AppState) {
                     },
                     onCancel = { state.back() },
                 )
-                else -> SourcesBody(state.recovering, choose)
+                else -> SourcesBody(state.recovering, choose, onCloud = { app.push(Route.CloudRestore) })
             }
         }
         when (current) {
@@ -150,7 +150,7 @@ fun ImportScreen(app: AppState) {
 }
 
 @Composable
-private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit) {
+private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit, onCloud: () -> Unit) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) {
             if (recovering) {
@@ -160,6 +160,16 @@ private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) 
             }
         }
         SectionLabel("origem")
+        // Com o cofre ilegível só o backup do Klefki entra (ele pede a confirmação de substituir antes de gravar).
+        if (!recovering) {
+            ListItem(
+                "Restaurar da nuvem",
+                supporting = "Com as 12 palavras do código",
+                onClick = onCloud,
+                icon = { KIcon(IconName.Cloud) },
+                trailing = { KIcon(IconName.ChevronRight) },
+            )
+        }
         ImportKind.entries.filter { !recovering || it == ImportKind.Klefki }.forEach { kind ->
             ListItem(
                 kind.label,

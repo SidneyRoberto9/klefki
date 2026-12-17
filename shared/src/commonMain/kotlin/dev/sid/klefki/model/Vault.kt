@@ -39,6 +39,8 @@ data class VaultSettings(
     val lastBackupAt: Long? = null,
     /** Quantas contas o último backup levou. */
     val lastBackupAccounts: Int? = null,
+    /** A pergunta "Guardar na nuvem também?" depois de restaurar um arquivo já foi respondida (ou dispensada): não volta. */
+    val cloudAskDismissed: Boolean = false,
 )
 
 /**

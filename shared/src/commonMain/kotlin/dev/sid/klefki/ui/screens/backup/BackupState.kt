@@ -262,6 +262,8 @@ class ImportState(private val app: AppState) {
     }
 
     private suspend fun restore(vault: Vault, file: PickedFile) {
+        // O arquivo traz os ajustes dele e apaga o "não perguntar de novo" do cofre: o que vale é o que havia antes.
+        val asked = repo.vault.value.settings.cloudAskDismissed
         try {
             repo.restore(vault)
         } catch (e: CancellationException) {
@@ -273,6 +275,10 @@ class ImportState(private val app: AppState) {
         restoring = null
         // FLAG_SECURE nasce ligado; o ajuste do backup passa a valer, como depois de desbloquear.
         app.platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
+        // A lista pergunta "Guardar na nuvem também?" (frame 6.5): só com a nuvem desligada e uma vez.
+        if (repo.vault.value.cloud?.enabled != true && !asked) {
+            app.cloudUi.askAfterRestore.value = repo.vault.value.accounts.size
+        }
         if (recovering) {
             // Bloquear enquanto gravava derrubou esta tela: não reabre os códigos por cima do bloqueio.
             if (app.route.value == Route.Import) app.openCodes()

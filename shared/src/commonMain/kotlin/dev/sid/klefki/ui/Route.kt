@@ -19,6 +19,8 @@ sealed interface Route {
     data object Cloud : Route
     data object CloudActivate : Route
     data object CloudCode : Route
+    data object CloudRestore : Route
+    data object CloudPrevious : Route
 
     // Usadas no plano 4 (pareamento com a extensão).
     data object PairedComputers : Route

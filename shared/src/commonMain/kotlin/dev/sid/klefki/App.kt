@@ -29,7 +29,9 @@ import dev.sid.klefki.ui.screens.backup.ExportScreen
 import dev.sid.klefki.ui.screens.backup.ImportScreen
 import dev.sid.klefki.ui.screens.cloud.ActivateCloudScreen
 import dev.sid.klefki.ui.screens.cloud.CloudScreen
+import dev.sid.klefki.ui.screens.cloud.PreviousVersionScreen
 import dev.sid.klefki.ui.screens.cloud.RecoveryCodeScreen
+import dev.sid.klefki.ui.screens.cloud.RestoreCloudScreen
 import dev.sid.klefki.ui.screens.codes.CodesScreen
 import dev.sid.klefki.ui.screens.computers.ComputersScreen
 import dev.sid.klefki.ui.screens.computers.PairScreen
@@ -110,10 +112,11 @@ internal fun AppRoutes(app: AppState) {
             Route.ClockSync -> ClockSyncScreen(app)
             Route.ExportBackup -> ExportScreen(app)
             Route.Import -> ImportScreen(app)
-            // A tela da versão anterior (e a rota dela) chegam na Task 7.
-            Route.Cloud -> CloudScreen(app, onPrevious = {})
+            Route.Cloud -> CloudScreen(app, onPrevious = { app.push(Route.CloudPrevious) })
             Route.CloudActivate -> ActivateCloudScreen(app)
             Route.CloudCode -> RecoveryCodeScreen(app)
+            Route.CloudRestore -> RestoreCloudScreen(app)
+            Route.CloudPrevious -> PreviousVersionScreen(app)
             Route.PairedComputers -> ComputersScreen(app)
             Route.PairComputer -> PairScreen(app)
             else -> Placeholder(route)

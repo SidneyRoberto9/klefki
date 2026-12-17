@@ -166,6 +166,7 @@ class AppState(
         account.clear()
         request.reset()
         cloudUi.notice.value = null
+        cloudUi.askAfterRestore.value = null
         pendingImport = null
     }
 

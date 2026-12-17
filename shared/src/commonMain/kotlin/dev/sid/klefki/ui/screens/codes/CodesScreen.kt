@@ -65,6 +65,7 @@ import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.Snackbar
 import dev.sid.klefki.ui.components.TopBar
 import dev.sid.klefki.ui.screens.account.displayName
+import dev.sid.klefki.ui.screens.cloud.CloudAskDialog
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.LocalReduceMotion
@@ -103,6 +104,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val deleted by app.account.deleted.collectAsState()
     val deleting by app.account.deleting.collectAsState()
     val route = app.route.collectAsState().value
+    val warn by app.cloud.showWarning.collectAsState()
     val actingAccount = (route as? Route.AccountActions)?.id
     val actingGroup = (route as? Route.GroupActions)?.id
     val groupScope = rememberCoroutineScope()
@@ -181,8 +183,22 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     IconButton(IconName.MoreVertical, "Configurações", { app.push(Route.Settings) })
                 })
             }
+            // Mudanças sem envio há 3 dias (frame 1.1): "Ver" abre Ajustes › Nuvem; some quando um envio dá certo.
+            if (warn && !searching) {
+                Banner(
+                    app.cloudUi.unsavedText(app.repo.vault.value.cloud?.dirtySince ?: 0L),
+                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s2),
+                    tone = BannerTone.Info,
+                    actionLabel = "Ver",
+                    onAction = { app.push(Route.Cloud) },
+                )
+            }
             when {
-                firstRun -> FirstRun(onAdd = { app.push(Route.AddChoice) }, onImport = { app.push(Route.Import) })
+                firstRun -> FirstRun(
+                    onAdd = { app.push(Route.AddChoice) },
+                    onImport = { app.push(Route.Import) },
+                    onCloud = { app.push(Route.CloudRestore) },
+                )
                 noResults -> NoResults(query.trim(), onAdd = { app.push(Route.AddChoice) })
                 else -> {
                     // Contas que já existem (inclusive as de grupos fechados) não animam ao aparecer; só as novas.
@@ -309,6 +325,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                 Fab("Adicionar conta", { app.push(Route.AddChoice) }, expanded = fabExpanded)
             }
         }
+        if (route == Route.Codes) CloudAskDialog(app)
     }
 }
 
@@ -327,7 +344,7 @@ private fun EnterFade(key: String, seen: MutableSet<String>, modifier: Modifier,
 }
 
 @Composable
-private fun FirstRun(onAdd: () -> Unit, onImport: () -> Unit) {
+private fun FirstRun(onAdd: () -> Unit, onImport: () -> Unit, onCloud: () -> Unit) {
     Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 64.dp), contentAlignment = Alignment.Center) {
         EmptyState(
             title = "Nenhuma conta ainda",
@@ -336,6 +353,7 @@ private fun FirstRun(onAdd: () -> Unit, onImport: () -> Unit) {
                 Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3)) {
                     Button("Adicionar conta", onAdd, width = ButtonWidth.Full, icon = IconName.Plus)
                     Button("Importar backup", onImport, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.FileUp)
+                    Button("Restaurar da nuvem", onCloud, tone = ButtonTone.Ghost, width = ButtonWidth.Full, icon = IconName.Cloud)
                 }
             },
         )

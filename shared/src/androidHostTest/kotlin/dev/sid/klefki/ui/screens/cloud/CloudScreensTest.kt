@@ -50,12 +50,11 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 // 52_367 s = 14:32:47 em UTC, a hora do aparelho nos frames.
-private const val NOW = 52_367L
+internal const val NOW = 52_367L
 
-private class Fixture(start: Route, active: Boolean = false) {
+internal class Fixture(start: Route, active: Boolean = false, val platform: FakePlatform = FakePlatform(), now: Long = NOW) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val platform = FakePlatform()
-    val app = AppState(platform, { NOW }, scope, start = Route.Codes)
+    val app = AppState(platform, { now }, scope, start = Route.Codes)
 
     init {
         runBlocking {
@@ -71,7 +70,7 @@ private class Fixture(start: Route, active: Boolean = false) {
 
 // Barra de status (24dp) e área de gestos (52dp) não existem no Robolectric; os espaçadores fazem a captura bater com o frame.
 @Composable
-private fun Phone(content: @Composable () -> Unit) {
+internal fun Phone(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalReduceMotion provides true) {
         KlefkiTheme {
             Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
@@ -84,10 +83,10 @@ private fun Phone(content: @Composable () -> Unit) {
 }
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.has(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+internal fun ComposeUiTest.has(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
 @OptIn(ExperimentalTestApi::class)
-private fun ComposeUiTest.waitForText(text: String) = waitUntil(timeoutMillis = 30_000) { has(text) }
+internal fun ComposeUiTest.waitForText(text: String) = waitUntil(timeoutMillis = 30_000) { has(text) }
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
