@@ -490,4 +490,24 @@ class CloudSyncTest {
             }
         }
     }
+
+    @Test
+    fun recreateUploadsTheVaultAgainUnderTheSameCodeAfterA404() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        server.vaults.clear()
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertEquals(CloudStatus.Failed("O cofre não existe mais na nuvem."), a.sync.status.value)
+
+        a.sync.recreate()
+
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+        assertEquals(1, a.cloud.lastVersion)
+        assertEquals(1, server.versionCount())
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertEquals(words, a.sync.recoveryWords())
+    }
 }

@@ -65,6 +65,8 @@ private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
 /** O texto de [CloudSyncError] quando o código não tem cofre no servidor; as telas o reconhecem por ele. */
 internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
+/** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo; a tela Nuvem o reconhece por ele. */
+internal const val VAULT_GONE_MESSAGE = "O cofre não existe mais na nuvem."
 private const val UNEXPECTED = "Erro inesperado na nuvem."
 private const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
 
@@ -203,6 +205,18 @@ class CloudSync(
         return RecoveryCode.encode(root)
     }
 
+    /**
+     * Para o código ativo cujo cofre sumiu do servidor (404): volta à versão 0 e envia o conteúdo atual com `If-Match: 0`,
+     * e o relay cria o cofre de novo na mesma raiz. Só a pessoa pede; o app nunca recria sozinho (outro aparelho pode
+     * tê-lo apagado de propósito).
+     */
+    suspend fun recreate() = guarded {
+        val c = cloud()
+        synced = null
+        upload(c.copy(enabled = true, lastVersion = 0))
+        seen = repo.vault.value
+    }
+
     suspend fun recoveryWords(): List<String> = RecoveryCode.encode(rootOf(cloud()))
 
     suspend fun versions(): List<VersionInfo> {
@@ -324,7 +338,7 @@ class CloudSync(
 
     private fun statusMessage(status: Int) = when (status) {
         401 -> "A nuvem recusou o código deste aparelho."
-        404 -> "O cofre não existe mais na nuvem."
+        404 -> VAULT_GONE_MESSAGE
         413 -> "O cofre ficou grande demais para a nuvem."
         429 -> "Muitos envios seguidos. O app tenta de novo daqui a pouco."
         else -> "A nuvem respondeu com erro (HTTP $status)."

@@ -30,6 +30,7 @@ import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.Banner
 import dev.sid.klefki.ui.components.BannerTone
 import dev.sid.klefki.ui.components.Button
+import dev.sid.klefki.ui.components.ButtonState
 import dev.sid.klefki.ui.components.ButtonTone
 import dev.sid.klefki.ui.components.ButtonWidth
 import dev.sid.klefki.ui.components.Dialog
@@ -140,6 +141,31 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                     icon = { KIcon(IconName.Cloud) },
                     trailing = { ListItemValue("ativa", if (row.ok) KlefkiColors.ok else KlefkiColors.inkDim) },
                 )
+                if (state.isVaultGone(status)) {
+                    Button(
+                        "Criar de novo com este código",
+                        {
+                            if (!busy) scope.launch {
+                                busy = true
+                                failure = null
+                                try {
+                                    app.cloud.recreate()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    failure = "Não foi possível criar a nuvem de novo. ${state.reason(e)}"
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        Modifier.padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s2),
+                        tone = ButtonTone.Secondary,
+                        state = if (busy) ButtonState.Loading else ButtonState.Rest,
+                        width = ButtonWidth.Full,
+                        icon = IconName.Cloud,
+                    )
+                }
                 SectionLabel("código")
                 ListItem(
                     "Ver código de recuperação",

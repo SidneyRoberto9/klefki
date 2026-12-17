@@ -8,6 +8,7 @@ import dev.sid.klefki.cloud.DEFAULT_CLOUD_SERVER
 import dev.sid.klefki.cloud.NO_VAULT_MESSAGE
 import dev.sid.klefki.cloud.RecoveryCode
 import dev.sid.klefki.cloud.RecoveryCodeError
+import dev.sid.klefki.cloud.VAULT_GONE_MESSAGE
 import dev.sid.klefki.cloud.switchesTo
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.CloudConfig
@@ -66,6 +67,7 @@ class CloudState(
     /** O motivo, em português, de uma operação da nuvem ter falhado (frame 6.13). */
     fun reason(e: Exception): String = when {
         e is CloudException && e.status == 507 -> "O servidor está cheio."
+        e is CloudException && e.status == 404 -> VAULT_GONE_MESSAGE
         e is CloudException && e.status == 429 -> "Muitas nuvens criadas desta rede hoje. Tente amanhã."
         e is CloudException -> "A nuvem respondeu com erro (HTTP ${e.status})."
         e is CloudSyncError -> e.message.orEmpty()
@@ -85,6 +87,9 @@ class CloudState(
             is CloudStatus.Failed -> status.message
         }
     }
+
+    /** O servidor não tem mais o cofre deste código (404): a tela oferece criá-lo de novo, nunca o app sozinho. */
+    internal fun isVaultGone(status: CloudStatus): Boolean = status is CloudStatus.Failed && status.message == VAULT_GONE_MESSAGE
 
     /** A linha "status" da tela Nuvem ligada. Com um cofre antigo a apagar a falha é do apagamento, e o envio segue salvo. */
     internal fun statusRow(c: CloudConfig, status: CloudStatus): StatusRow {

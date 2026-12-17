@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.RecoveryCode
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -30,6 +31,7 @@ import dev.sid.klefki.ui.components.Banner
 import dev.sid.klefki.ui.components.BannerTone
 import dev.sid.klefki.ui.components.Button
 import dev.sid.klefki.ui.components.ButtonState
+import dev.sid.klefki.ui.components.ButtonTone
 import dev.sid.klefki.ui.components.ButtonWidth
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.TextField
@@ -92,9 +94,30 @@ private fun ColumnScope.Confirm(
     val asked = remember { app.cloudUi.askedPositions() }
     val typed = remember { mutableStateMapOf<Int, String>() }
     var error by remember { mutableStateOf<String?>(null) }
+    var gone by remember { mutableStateOf(false) }
     fun typedWord(n: Int) = RecoveryCode.parse(typed[n].orEmpty()).joinToString(" ")
     fun wrong(n: Int) = typedWord(n).let { it.isNotEmpty() && !words[n - 1].startsWith(it) }
     val allRight = asked.all { typedWord(it) == words[it - 1] }
+
+    fun send(action: suspend () -> Unit) {
+        scope.launch {
+            onSending(true)
+            error = null
+            gone = false
+            try {
+                action()
+                app.cloudUi.notice.value = "Nuvem ativa. Primeira cópia salva."
+                app.popTo(Route.Cloud)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                gone = e is CloudException && e.status == 404
+                error = "Não foi possível ativar. ${app.cloudUi.reason(e)}"
+            } finally {
+                onSending(false)
+            }
+        }
+    }
 
     TopBar("Confirmar código", onBack = { if (!sending) onBack() })
     Column(
@@ -138,26 +161,19 @@ private fun ColumnScope.Confirm(
                 error != null -> "Tentar de novo"
                 else -> "Ativar nuvem"
             },
-            {
-                scope.launch {
-                    onSending(true)
-                    error = null
-                    try {
-                        app.cloud.activate()
-                        app.cloudUi.notice.value = "Nuvem ativa. Primeira cópia salva."
-                        app.popTo(Route.Cloud)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = "Não foi possível ativar. ${app.cloudUi.reason(e)}"
-                    } finally {
-                        onSending(false)
-                    }
-                }
-            },
+            { send { app.cloud.activate() } },
             width = ButtonWidth.Full,
             state = if (sending) ButtonState.Loading else if (allRight) ButtonState.Rest else ButtonState.Disabled,
             icon = if (error != null) IconName.Refresh else IconName.Cloud,
         )
+        if (gone) {
+            Button(
+                "Criar de novo com este código",
+                { send { app.cloud.recreate() } },
+                tone = ButtonTone.Secondary,
+                state = if (sending) ButtonState.Disabled else ButtonState.Rest,
+                width = ButtonWidth.Full,
+            )
+        }
     }
 }

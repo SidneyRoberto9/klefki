@@ -286,4 +286,52 @@ class CloudScreensTest {
         onNodeWithText("Desativar nuvem").assertExists()
         f.scope.cancel()
     }
+
+    @Test
+    fun theRecreateButtonShowsOnlyWhenTheVaultIsGoneAndRecreatesIt() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.cloud.failWith = IllegalStateException("bug")
+        f.app.cloud.onUnlocked()
+        waitForText("Erro inesperado na nuvem.")
+        assertFalse(has("Criar de novo com este código"))
+
+        f.platform.cloud.failWith = null
+        f.platform.cloud.vaults.clear()
+        f.app.cloud.onUnlocked()
+        waitForText("O cofre não existe mais na nuvem.")
+        onNodeWithText("Criar de novo com este código").assertExists()
+
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Salvo agora")
+        assertFalse(has("Criar de novo com este código"))
+        assertEquals(1, f.platform.cloud.vaults.size)
+        assertEquals(1, f.cloud!!.lastVersion)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun activatingAgainOnAMissingVaultOffersToRecreateIt() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        runBlocking { f.app.cloud.disable() }
+        f.platform.cloud.vaults.clear()
+        show(f)
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        val words = f.words
+        onNodeWithText("Já guardei").performClick()
+        waitForText("Confirmar código")
+        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        waitForIdle()
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Não foi possível ativar. O cofre não existe mais na nuvem.")
+        onNodeWithText("Criar de novo com este código").assertExists()
+
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Nuvem ativa. Primeira cópia salva.")
+        assertTrue(f.cloud!!.enabled)
+        assertEquals(1, f.platform.cloud.vaults.size)
+        assertEquals(words, f.words)
+        f.scope.cancel()
+    }
 }
