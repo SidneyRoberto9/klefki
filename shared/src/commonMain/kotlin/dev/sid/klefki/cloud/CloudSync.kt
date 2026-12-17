@@ -65,7 +65,7 @@ private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
 /** O texto de [CloudSyncError] quando o código não tem cofre no servidor; as telas o reconhecem por ele. */
 internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
-/** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo; a tela Nuvem o reconhece por ele. */
+/** O texto de [CloudStatus.Failed] quando o servidor responde 404 ao cofre ativo. */
 internal const val VAULT_GONE_MESSAGE = "O cofre não existe mais na nuvem."
 private const val UNEXPECTED = "Erro inesperado na nuvem."
 internal const val DELETE_FAILED = "Não foi possível apagar o cofre antigo. Tentando de novo."
@@ -85,6 +85,7 @@ class CloudSync(
     private val mutex = Mutex()
     private val activity = MutableStateFlow<CloudStatus?>(null)
     private val warning = MutableStateFlow(false)
+    private val gone = MutableStateFlow(false)
     private var pending: Job? = null
     private var failures = 0
     private var offlineSince: Long? = null
@@ -101,6 +102,12 @@ class CloudSync(
     /** Sending/Offline/Full/Failed desta sessão; sem eles, o que está guardado em [CloudConfig]. */
     val status: StateFlow<CloudStatus> = combine(repo.vault, activity) { v, a -> a ?: settled(v.cloud) }
         .stateIn(scope + Dispatchers.Unconfined, SharingStarted.Eagerly, CloudStatus.Off)
+
+    /**
+     * O servidor respondeu 404 ao cofre ativo e nenhuma sincronização deu certo desde então: a tela oferece [recreate],
+     * nunca o app sozinho. Uma falha de rede ou de servidor depois disso não apaga o sinal.
+     */
+    val vaultGone: StateFlow<Boolean> = gone.asStateFlow()
 
     /** Nuvem ativa com mudança pendente há 3 dias ou mais. */
     val showWarning: StateFlow<Boolean> = warning.asStateFlow()
@@ -147,6 +154,7 @@ class CloudSync(
         repo.setCloud { it?.copy(enabled = false) }
         synced = null
         activity.value = null
+        gone.value = false
         failures = 0
         offlineSince = null
         refreshWarning()
@@ -304,6 +312,7 @@ class CloudSync(
             val result = mutex.withLock { block() }
             failures = 0
             offlineSince = null
+            gone.value = false
             repo.setCloud { it?.copy(lastError = null) }
             activity.value = null
             return result
@@ -318,6 +327,7 @@ class CloudSync(
     }
 
     private suspend fun failed(e: Exception) {
+        if (e is CloudException && e.status == 404) gone.value = true
         val (status, message) = when {
             e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
             e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }

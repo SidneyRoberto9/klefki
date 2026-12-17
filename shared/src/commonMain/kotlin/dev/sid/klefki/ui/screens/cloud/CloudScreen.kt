@@ -105,6 +105,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     val state = app.cloudUi
     val scope = rememberCoroutineScope()
     val status by app.cloud.status.collectAsState()
+    val vaultGone by app.cloud.vaultGone.collectAsState()
     val notice by state.notice.collectAsState()
     var ask by remember { mutableStateOf<Ask?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -142,7 +143,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                     icon = { KIcon(IconName.Cloud) },
                     trailing = { ListItemValue("ativa", if (row.ok) KlefkiColors.ok else KlefkiColors.inkDim) },
                 )
-                if (state.isVaultGone(status)) {
+                if (vaultGone) {
                     Button(
                         "Criar de novo com este código",
                         {

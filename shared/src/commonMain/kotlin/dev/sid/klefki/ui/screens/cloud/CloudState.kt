@@ -89,9 +89,6 @@ class CloudState(
         }
     }
 
-    /** O servidor não tem mais o cofre deste código (404): a tela oferece criá-lo de novo, nunca o app sozinho. */
-    internal fun isVaultGone(status: CloudStatus): Boolean = status is CloudStatus.Failed && status.message == VAULT_GONE_MESSAGE
-
     /** A linha "status" da tela Nuvem ligada. Com um cofre antigo a apagar a falha é do apagamento, e o envio segue salvo. */
     internal fun statusRow(c: CloudConfig, status: CloudStatus): StatusRow {
         val saved = "Envia sozinho depois de cada mudança"

@@ -510,4 +510,32 @@ class CloudSyncTest {
         assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
         assertEquals(words, a.sync.recoveryWords())
     }
+
+    @Test
+    fun aNotFoundOnTheActiveVaultIsTypedAsGoneUntilASyncSucceeds() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        assertFalse(a.sync.vaultGone.value)
+
+        server.failWith = IllegalStateException("bug")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertFalse(a.sync.vaultGone.value)
+
+        server.failWith = null
+        server.vaults.clear()
+        a.sync.onUnlocked()
+        runCurrent()
+        assertTrue(a.sync.vaultGone.value)
+
+        server.failWith = IOException("sem rede")
+        assertFails { a.sync.recreate() }
+        assertTrue(a.sync.vaultGone.value)
+
+        server.failWith = null
+        a.sync.recreate()
+        assertFalse(a.sync.vaultGone.value)
+    }
 }
