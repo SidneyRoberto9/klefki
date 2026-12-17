@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.cloud.RecoveryCode
@@ -115,9 +117,11 @@ fun RestoreCloudScreen(app: AppState) {
                 )
             }
             Footer {
+                // O desenho mostra a dica só sem erro; com erro ela fica invisível e sem semântica, para o botão não pular.
+                val hint = failure == null && check.error == null
                 BasicText(
                     "Cole do arquivo $CODE_FILE ou digite, separando por espaço.",
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().alpha(if (hint) 1f else 0f).then(if (hint) Modifier else Modifier.clearAndSetSemantics {}),
                     style = KlefkiType.xs.copy(color = KlefkiColors.inkFaint, textAlign = TextAlign.Center),
                 )
                 Button(

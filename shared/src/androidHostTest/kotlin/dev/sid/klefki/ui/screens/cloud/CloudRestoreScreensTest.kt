@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +94,7 @@ class CloudRestoreScreensTest {
         show(f)
         onNodeWithText("As contas deste celular continuam. As da nuvem entram junto.").assertExists()
         onNodeWithText("Restaurar").assertIsNotEnabled()
+        assertTrue(has("Cole do arquivo $CODE_FILE ou digite, separando por espaço."))
         capture("cloud-6-16")
 
         typeWords(words.take(6))
@@ -102,6 +104,7 @@ class CloudRestoreScreensTest {
         typeWords(listOf("") + words.drop(6).mapIndexed { i, w -> if (i == 0) "genal" else w })
         waitForText("A palavra 7 (“genal”) não está na lista. Confira a grafia.")
         onNodeWithText("Restaurar").assertIsNotEnabled()
+        assertFalse(has("Cole do arquivo $CODE_FILE ou digite, separando por espaço."))
         capture("cloud-6-16-palavra")
         assertEquals(calls, shared.calls)
         f.scope.cancel()
@@ -122,6 +125,7 @@ class CloudRestoreScreensTest {
         typeWords(words)
         onNodeWithText("12 de 12 palavras").assertExists()
         onNodeWithText("Restaurar").assertIsEnabled()
+        assertTrue(has("Cole do arquivo $CODE_FILE ou digite, separando por espaço."))
 
         onNodeWithText("Restaurar").performClick()
         waitForText("Trocar de nuvem?")
@@ -199,8 +203,11 @@ class CloudRestoreScreensTest {
         val words = otherPhone(FakeCloudClient(), 1)
         show(f)
         typeWords(words)
+        val buttonTop = onNodeWithText("Restaurar").getBoundsInRoot().top
         onNodeWithText("Restaurar").performClick()
         waitForText("Nenhuma nuvem com este código. Confira as palavras; se gerou um código novo depois, use o novo.")
+        assertFalse(has("Cole do arquivo $CODE_FILE ou digite, separando por espaço."))
+        assertEquals(buttonTop, onNodeWithText("Tentar de novo").getBoundsInRoot().top)
         capture("cloud-6-16-404")
         f.scope.cancel()
     }
