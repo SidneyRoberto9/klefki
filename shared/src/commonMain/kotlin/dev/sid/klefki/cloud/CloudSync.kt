@@ -5,6 +5,7 @@ import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.syncable
 import dev.sid.klefki.vault.VaultCodec
+import dev.sid.klefki.vault.VaultError
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -456,6 +457,8 @@ class CloudSync(
         VaultCodec.decode(crypto.open(keys, r.version, r.blob)).getOrThrow()
     } catch (e: CancellationException) {
         throw e
+    } catch (_: VaultError.UnsupportedVersion) {
+        throw CloudSyncError("Esta cópia foi salva por uma versão mais nova do Klefki. Atualize o app para abri-la.")
     } catch (_: Exception) {
         throw CloudSyncError("Não foi possível abrir a cópia da nuvem com este código.")
     }

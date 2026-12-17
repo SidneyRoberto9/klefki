@@ -3,6 +3,7 @@ package dev.sid.klefki.cloud
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.syncable
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.testing.FakeCloudClient
 import dev.sid.klefki.testing.FakeSecureStore
@@ -590,5 +591,24 @@ class CloudSyncTest {
         assertEquals(VersionInfo(2, 20), previousVersion(versions, 3))
         assertNull(previousVersion(versions, 2))
         assertNull(previousVersion(emptyList(), 1))
+    }
+
+    @Test
+    fun aCopyFromANewerKlefkiSaysToUpdateAndAWrongCodeSaysItCannotOpen() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val stored = server.vaults.getValue(keys.vaultId)
+        val newer = a.repo.vault.value.syncable().copy(version = VaultCodec.CURRENT_VERSION + 1)
+        stored.versions += Remote(2, CloudCrypto.seal(keys, 2, VaultCodec.encode(newer)), now())
+
+        val b = phone(server)
+        val newerError = assertFailsWith<CloudSyncError> { b.sync.restore(words) }
+        assertEquals("Esta cópia foi salva por uma versão mais nova do Klefki. Atualize o app para abri-la.", newerError.message)
+
+        stored.versions += Remote(3, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", now())
+        val garbled = assertFailsWith<CloudSyncError> { b.sync.restore(words) }
+        assertEquals("Não foi possível abrir a cópia da nuvem com este código.", garbled.message)
     }
 }
