@@ -2,8 +2,8 @@ package dev.sid.klefki.ui.screens.cloud
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -83,7 +83,7 @@ fun ActivateCloudScreen(app: AppState) {
 }
 
 @Composable
-private fun ColumnScope.Confirm(
+private fun Confirm(
     app: AppState,
     words: List<String>,
     sending: Boolean,
@@ -95,6 +95,7 @@ private fun ColumnScope.Confirm(
     val typed = remember { mutableStateMapOf<Int, String>() }
     var error by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
+    var confirmRecreate by remember { mutableStateOf(false) }
     fun typedWord(n: Int) = RecoveryCode.parse(typed[n].orEmpty()).joinToString(" ")
     fun wrong(n: Int) = typedWord(n).let { it.isNotEmpty() && !words[n - 1].startsWith(it) }
     val allRight = asked.all { typedWord(it) == words[it - 1] }
@@ -103,7 +104,6 @@ private fun ColumnScope.Confirm(
         scope.launch {
             onSending(true)
             error = null
-            gone = false
             try {
                 action()
                 app.cloudUi.notice.value = "Nuvem ativa. Primeira cópia salva."
@@ -111,7 +111,7 @@ private fun ColumnScope.Confirm(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                gone = e is CloudException && e.status == 404
+                gone = gone || (e is CloudException && e.status == 404)
                 error = "Não foi possível ativar. ${app.cloudUi.reason(e)}"
             } finally {
                 onSending(false)
@@ -119,60 +119,73 @@ private fun ColumnScope.Confirm(
         }
     }
 
-    TopBar("Confirmar código", onBack = { if (!sending) onBack() })
-    Column(
-        Modifier
-            .weight(1f)
-            .verticalScroll(rememberScrollState())
-            .padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
-        verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
-    ) {
-        val failure = error
-        if (failure != null) {
-            Banner(failure, tone = BannerTone.Danger)
-        } else {
-            BasicText(INTRO, style = KlefkiType.sm.copy(color = KlefkiColors.inkDim))
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+        TopBar("Confirmar código", onBack = { if (!sending) onBack() })
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
+            verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
+        ) {
+            val failure = error
+            if (failure != null) {
+                Banner(failure, tone = BannerTone.Danger)
+            } else {
+                BasicText(INTRO, style = KlefkiType.sm.copy(color = KlefkiColors.inkDim))
+            }
+            asked.forEachIndexed { i, n ->
+                val bad = wrong(n) && !sending
+                TextField(
+                    typed[n].orEmpty(),
+                    { typed[n] = it },
+                    "Palavra $n",
+                    state = if (sending) TextFieldState.Disabled else if (bad) TextFieldState.Error else TextFieldState.Rest,
+                    helper = if (bad) "Não é a palavra $n. Confira no que você anotou." else "",
+                    imeAction = if (i == asked.lastIndex) ImeAction.Done else ImeAction.Next,
+                )
+            }
         }
-        asked.forEachIndexed { i, n ->
-            val bad = wrong(n) && !sending
-            TextField(
-                typed[n].orEmpty(),
-                { typed[n] = it },
-                "Palavra $n",
-                state = if (sending) TextFieldState.Disabled else if (bad) TextFieldState.Error else TextFieldState.Rest,
-                helper = if (bad) "Não é a palavra $n. Confira no que você anotou." else "",
-                imeAction = if (i == asked.lastIndex) ImeAction.Done else ImeAction.Next,
+        Footer {
+            BasicText(
+                when {
+                    sending -> "Enviando a primeira cópia cifrada…"
+                    error != null -> "A nuvem continua desligada. O código é o mesmo na próxima tentativa."
+                    else -> "A nuvem só fica ativa depois do primeiro envio."
+                },
+                Modifier.fillMaxWidth(),
+                style = KlefkiType.xs.copy(color = KlefkiColors.inkFaint, textAlign = TextAlign.Center),
             )
-        }
-    }
-    Footer {
-        BasicText(
-            when {
-                sending -> "Enviando a primeira cópia cifrada…"
-                error != null -> "A nuvem continua desligada. O código é o mesmo na próxima tentativa."
-                else -> "A nuvem só fica ativa depois do primeiro envio."
-            },
-            Modifier.fillMaxWidth(),
-            style = KlefkiType.xs.copy(color = KlefkiColors.inkFaint, textAlign = TextAlign.Center),
-        )
-        Button(
-            when {
-                sending -> "Ativando"
-                error != null -> "Tentar de novo"
-                else -> "Ativar nuvem"
-            },
-            { send { app.cloud.activate() } },
-            width = ButtonWidth.Full,
-            state = if (sending) ButtonState.Loading else if (allRight) ButtonState.Rest else ButtonState.Disabled,
-            icon = if (error != null) IconName.Refresh else IconName.Cloud,
-        )
-        if (gone) {
             Button(
-                "Criar de novo com este código",
-                { send { app.cloud.recreate() } },
-                tone = ButtonTone.Secondary,
-                state = if (sending) ButtonState.Disabled else ButtonState.Rest,
+                when {
+                    sending -> "Ativando"
+                    error != null -> "Tentar de novo"
+                    else -> "Ativar nuvem"
+                },
+                { send { app.cloud.activate() } },
                 width = ButtonWidth.Full,
+                state = if (sending) ButtonState.Loading else if (allRight) ButtonState.Rest else ButtonState.Disabled,
+                icon = if (error != null) IconName.Refresh else IconName.Cloud,
+            )
+            if (gone) {
+                Button(
+                    "Criar de novo com este código",
+                    { confirmRecreate = true },
+                    tone = ButtonTone.Secondary,
+                    state = if (sending) ButtonState.Disabled else ButtonState.Rest,
+                    width = ButtonWidth.Full,
+                )
+            }
+        }
+        }
+        if (confirmRecreate) {
+            RecreateDialog(
+                onConfirm = {
+                    confirmRecreate = false
+                    send { app.cloud.recreate() }
+                },
+                onDismiss = { confirmRecreate = false },
             )
         }
     }

@@ -26,10 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.components.Button
 import dev.sid.klefki.ui.components.ButtonImpl
 import dev.sid.klefki.ui.components.ButtonState
 import dev.sid.klefki.ui.components.ButtonTone
 import dev.sid.klefki.ui.components.ButtonWidth
+import dev.sid.klefki.ui.components.Dialog
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.Snackbar
 import dev.sid.klefki.ui.theme.KlefkiColors
@@ -48,6 +50,22 @@ private const val SAVE_FAILED = "Não foi possível salvar o arquivo."
 internal fun BlockCaptures(app: AppState) = DisposableEffect(Unit) {
     app.platform.screenSecurity.setBlockScreenshots(true)
     onDispose { app.platform.screenSecurity.setBlockScreenshots(app.repo.vault.value.settings.blockScreenshots) }
+}
+
+// "Criar de novo com este código" pede confirmação: o código pode ter vazado e a pessoa pode ter gerado outro em outro celular.
+@Composable
+internal fun RecreateDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) = Dialog(
+    "Criar o cofre de novo?",
+    onDismiss = onDismiss,
+    actions = {
+        Button("Cancelar", onDismiss, tone = ButtonTone.Ghost)
+        Button("Criar de novo", onConfirm)
+    },
+) {
+    BasicText(
+        "O cofre deste código não existe mais na nuvem. Se você gerou um código novo em outro celular, use aquele: este pode ter vazado.",
+        style = KlefkiType.md.copy(color = KlefkiColors.inkDim),
+    )
 }
 
 // Recado passageiro de uma tela da nuvem: 16dp das bordas, some em 3 s.

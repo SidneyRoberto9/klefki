@@ -306,10 +306,44 @@ class CloudScreensTest {
         onNodeWithText("Criar de novo com este código").assertExists()
 
         onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        assertTrue(has("O cofre deste código não existe mais na nuvem. Se você gerou um código novo em outro celular, use aquele: este pode ter vazado."))
+        onNodeWithText("Cancelar").performClick()
+        waitForIdle()
+        assertFalse(has("Criar o cofre de novo?"))
+        assertEquals(0, f.platform.cloud.vaults.size)
+
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
         waitForText("Salvo agora")
         assertFalse(has("Criar de novo com este código"))
         assertEquals(1, f.platform.cloud.vaults.size)
         assertEquals(1, f.cloud!!.lastVersion)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aFailedRecreateIsShownAndTheButtonStaysUntilASyncSucceeds() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.cloud.vaults.clear()
+        f.app.cloud.onUnlocked()
+        waitForText("O cofre não existe mais na nuvem.")
+
+        f.platform.cloud.failWith = IOException("sem rede")
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForText("Não foi possível criar a nuvem de novo. Sem conexão com o servidor.")
+        onNodeWithText("Criar de novo com este código").assertExists()
+
+        f.platform.cloud.failWith = null
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForText("Salvo agora")
+        assertFalse(has("Criar de novo com este código"))
         f.scope.cancel()
     }
 
@@ -331,6 +365,8 @@ class CloudScreensTest {
         onNodeWithText("Criar de novo com este código").assertExists()
 
         onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
         waitForText("Nuvem ativa. Primeira cópia salva.")
         assertTrue(f.cloud!!.enabled)
         assertEquals(1, f.platform.cloud.vaults.size)

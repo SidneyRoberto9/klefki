@@ -110,6 +110,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     var ask by remember { mutableStateOf<Ask?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var confirmRecreate by remember { mutableStateOf(false) }
     val regenerating by app.regeneratingCode.collectAsState()
     val row = state.statusRow(cloud, status)
     val offline = status is CloudStatus.Offline
@@ -146,21 +147,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                 if (vaultGone) {
                     Button(
                         "Criar de novo com este código",
-                        {
-                            if (!busy) scope.launch {
-                                busy = true
-                                failure = null
-                                try {
-                                    app.cloud.recreate()
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    failure = "Não foi possível criar a nuvem de novo. ${state.reason(e)}"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
+                        { if (!busy) confirmRecreate = true },
                         Modifier.padding(horizontal = KlefkiSpacing.s4, vertical = KlefkiSpacing.s2),
                         tone = ButtonTone.Secondary,
                         state = if (busy) ButtonState.Loading else ButtonState.Rest,
@@ -208,6 +195,27 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                 supporting = "Para de enviar. O cofre fica no servidor",
                 onClick = { ask = Ask.Disable },
                 icon = { KIcon(IconName.CloudOff) },
+            )
+        }
+        if (confirmRecreate) {
+            RecreateDialog(
+                onConfirm = {
+                    confirmRecreate = false
+                    scope.launch {
+                        busy = true
+                        failure = null
+                        try {
+                            app.cloud.recreate()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            failure = "Não foi possível criar a nuvem de novo. ${state.reason(e)}"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                onDismiss = { confirmRecreate = false },
             )
         }
         when (ask) {
