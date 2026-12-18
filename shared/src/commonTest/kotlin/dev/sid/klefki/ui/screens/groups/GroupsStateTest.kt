@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.groups
 
+import dev.sid.klefki.model.Group
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
@@ -7,6 +8,8 @@ import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.screens.codes.CodesItem
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -59,6 +62,28 @@ class GroupsStateTest {
         val suggestion = s.codes.suggestion.value
         assertEquals(GroupSuggestion("Google", 5), suggestion)
         assertEquals("5 contas do Google estão soltas na lista", suggestion?.text)
+    }
+
+    @Test
+    fun renamingKeepsTheMembersAMergeAddedWhileItWaitedForTheLock() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        val (a, b) = s.repo.vault.value.accounts.map { it.id }
+        s.repo.upsertGroup(Group("g1", "Trabalho"), listOf(a))
+        val gate = CompletableDeferred<Unit>()
+        s.platform.secureStore.gate = gate
+        val merge = launch { s.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { if (it.id == b) it.copy(groupId = "g1") else it }) } }
+        runCurrent()
+        val rename = async { s.groups.rename("g1", "Pessoal") }
+        runCurrent()
+
+        gate.complete(Unit)
+        merge.join()
+
+        assertTrue(rename.await())
+        assertEquals("Pessoal", s.repo.vault.value.groups.single().name)
+        assertEquals(listOf(a, b), s.repo.vault.value.accounts.filter { it.groupId == "g1" }.map { it.id })
     }
 
     @Test

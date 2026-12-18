@@ -67,14 +67,13 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     }
 
     suspend fun save(form: EditForm): Boolean = attempt {
-        val current = repo.vault.value.accounts.first { it.id == form.original.id }
-        repo.update(
-            current.copy(
+        repo.updateAccount(form.original.id) {
+            it.copy(
                 issuer = form.issuer.trim(),
                 label = form.label.trim(),
                 nickname = form.nickname.trim().ifEmpty { null },
-            ),
-        )
+            )
+        }
     }
 
     suspend fun delete(id: String): Boolean = attempt {
@@ -107,24 +106,13 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     suspend fun reorder(id: String, blockOrder: List<String>): Boolean = attempt {
         val at = blockOrder.indexOf(id)
         if (at < 0 || blockOrder.size < 2) error("A conta não está no bloco.")
-        val rest = repo.vault.value.accounts.map { it.id } - id
         // Fica colada à vizinha do bloco: antes da primeira, ou logo depois da que vem antes dela.
-        val anchor = rest.indexOf(if (at == 0) blockOrder[1] else blockOrder[at - 1])
-        check(anchor >= 0) { "A vizinha não está no cofre." }
-        repo.move(id, if (at == 0) anchor else anchor + 1)
+        if (at == 0) repo.moveNextTo(id, blockOrder[1], after = false) else repo.moveNextTo(id, blockOrder[at - 1], after = true)
     }
 
     /** [groupId] null tira a conta do grupo em que está. */
     suspend fun moveToGroup(id: String, groupId: String?): Boolean = attempt {
-        val vault = repo.vault.value
-        val account = vault.accounts.first { it.id == id }
-        val target = vault.groups.firstOrNull { it.id == groupId }
-        val old = vault.groups.firstOrNull { it.id == account.groupId }
-        if (target != null) {
-            repo.upsertGroup(target, vault.accounts.filter { it.groupId == target.id }.map { it.id } + id)
-        } else if (old != null) {
-            repo.upsertGroup(old, vault.accounts.filter { it.groupId == old.id && it.id != id }.map { it.id })
-        }
+        if (groupId != null) repo.updateGroupMembers(groupId) { it + id } else repo.updateAccount(id) { it.copy(groupId = null) }
     }
 
     /** Mostrar o segredo pede a digital de novo a cada vez, mesmo com o app já desbloqueado. */

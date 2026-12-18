@@ -15,6 +15,7 @@ import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.TestScope
@@ -58,6 +59,47 @@ class AccountStateTest {
         val after = s.first()
         assertEquals(listOf("GitHub Inc", "sid", "Pessoal"), listOf(after.issuer, after.label, after.nickname))
         assertEquals(before.copy(issuer = "GitHub Inc", label = "sid", nickname = "Pessoal"), after.copy(updatedAt = before.updatedAt))
+    }
+
+    // A merge from the cloud lands while the edit waits for the vault lock: the edit must not write back the old account.
+    @Test
+    fun anEditKeepsAFieldAMergeChangedWhileItWaitedForTheLock() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        val gate = CompletableDeferred<Unit>()
+        s.platform.secureStore.gate = gate
+        val merge = launch { s.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { it.copy(sites = listOf("https://github.com")) }) } }
+        runCurrent()
+        val edit = async { s.account.save(EditForm(s.first(), nickname = "Pessoal")) }
+        runCurrent()
+
+        gate.complete(Unit)
+        merge.join()
+
+        assertTrue(edit.await())
+        assertEquals(listOf("Pessoal", listOf("https://github.com")), listOf(s.first().nickname, s.first().sites))
+    }
+
+    @Test
+    fun movingToAGroupKeepsTheMembersAMergeAddedWhileItWaited() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        s.add("C", "c")
+        val (a, b, c) = s.accounts().map { it.id }
+        s.repo.upsertGroup(Group("g1", "Trabalho"), listOf(a))
+        val gate = CompletableDeferred<Unit>()
+        s.platform.secureStore.gate = gate
+        val merge = launch { s.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { if (it.id == b) it.copy(groupId = "g1") else it }) } }
+        runCurrent()
+        val move = async { s.account.moveToGroup(c, "g1") }
+        runCurrent()
+
+        gate.complete(Unit)
+        merge.join()
+
+        assertTrue(move.await())
+        assertEquals(listOf(a, b, c), s.accounts().filter { it.groupId == "g1" }.map { it.id })
     }
 
     @Test

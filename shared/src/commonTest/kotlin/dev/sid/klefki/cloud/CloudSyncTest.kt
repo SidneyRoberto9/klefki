@@ -832,7 +832,7 @@ class CloudSyncTest {
 
     private val Phone.nickname get() = repo.vault.value.accounts.single().nickname
 
-    private suspend fun Phone.rename(nickname: String) = repo.update(repo.vault.value.accounts.single().copy(nickname = nickname))
+    private suspend fun Phone.rename(nickname: String) = repo.updateAccount(repo.vault.value.accounts.single().id) { it.copy(nickname = nickname) }
 
     @Test
     fun anEditMadeAfterSeeingAFastClocksStampWinsOnEveryPhone() = runTest {

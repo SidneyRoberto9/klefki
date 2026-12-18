@@ -166,17 +166,22 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(accounts = v.accounts + account) to AddResult.Added(account)
     }
 
-    /** The secret is validated only when it changes, so an account whose stored secret is unusable can still be renamed. */
-    suspend fun update(a: Account) = mutate { v ->
-        val current = v.accounts.firstOrNull { it.id == a.id }
-        if (current == a) return@mutate v to Unit
-        if (current == null || a.secretBase32 != current.secretBase32) {
-            require(runCatching { Base32.decode(a.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
+    /**
+     * [transform] runs under the repository lock on the account as it is now, so a change from another writer (a merge
+     * from the cloud) is never written back over. The secret is validated only when it changes, so an account whose
+     * stored secret is unusable can still be renamed. Throws [NoSuchElementException] when the account is gone.
+     */
+    suspend fun updateAccount(id: String, transform: (Account) -> Account) = mutate { v ->
+        val current = v.accounts.firstOrNull { it.id == id } ?: throw NoSuchElementException("A conta não existe mais.")
+        val next = transform(current).copy(id = id)
+        if (next == current) return@mutate v to Unit
+        if (next.secretBase32 != current.secretBase32) {
+            require(runCatching { Base32.decode(next.secretBase32) }.getOrNull()?.isNotEmpty() == true) {
                 "Não foi possível usar esse segredo."
             }
         }
-        val stamped = a.copy(updatedAt = VaultMerge.stampFor(v, a.id, clock()))
-        v.copy(accounts = v.accounts.map { if (it.id == a.id) stamped else it }) to Unit
+        val stamped = next.copy(updatedAt = VaultMerge.stampFor(v, id, clock()))
+        v.copy(accounts = v.accounts.map { if (it.id == id) stamped else it }) to Unit
     }
 
     suspend fun delete(id: String) = mutate { v ->
@@ -205,8 +210,32 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         if (moved == v.accounts) v to Unit else v.copy(accounts = moved, orderUpdatedAt = VaultMerge.after(v.orderUpdatedAt, clock())) to Unit
     }
 
+    /** Puts [id] right before (or, with [after], right after) [anchorId], whatever the order is now; [NoSuchElementException] when either is gone. */
+    suspend fun moveNextTo(id: String, anchorId: String, after: Boolean) = mutate { v ->
+        val item = v.accounts.firstOrNull { it.id == id } ?: throw NoSuchElementException("A conta não existe mais.")
+        val rest = v.accounts - item
+        val anchor = rest.indexOfFirst { it.id == anchorId }
+        if (anchor < 0) throw NoSuchElementException("A conta vizinha não existe mais.")
+        val moved = rest.toMutableList().apply { add(if (after) anchor + 1 else anchor, item) }
+        if (moved == v.accounts) v to Unit else v.copy(accounts = moved, orderUpdatedAt = VaultMerge.after(v.orderUpdatedAt, clock())) to Unit
+    }
+
     /** [accountIds] is the group's full membership; accounts no longer listed are ungrouped. */
-    suspend fun upsertGroup(g: Group, accountIds: List<String>) = mutate { v ->
+    suspend fun upsertGroup(g: Group, accountIds: List<String>) = mutate { v -> upsert(v, g, accountIds) to Unit }
+
+    /**
+     * Edits group [id] under the repository lock: [change] gets the group and [members] the ids of its accounts as they
+     * are now, so a membership or a name another writer just merged in is never written back over. Accounts that leave
+     * the group are ungrouped. Throws [NoSuchElementException] when the group is gone.
+     */
+    suspend fun updateGroup(id: String, members: (List<String>) -> List<String> = { it }, change: (Group) -> Group = { it }) = mutate { v ->
+        val group = v.groups.firstOrNull { it.id == id } ?: throw NoSuchElementException("O grupo não existe mais.")
+        upsert(v, change(group).copy(id = id), members(v.accounts.filter { it.groupId == id }.map { it.id }).distinct()) to Unit
+    }
+
+    suspend fun updateGroupMembers(id: String, members: (List<String>) -> List<String>) = updateGroup(id, members)
+
+    private fun upsert(v: Vault, g: Group, accountIds: List<String>): Vault {
         val now = clock()
         val current = v.groups.firstOrNull { it.id == g.id }
         val stamped = if (current != null && current.copy(updatedAt = 0) == g.copy(updatedAt = 0)) current else g.copy(updatedAt = VaultMerge.stampFor(v, g.id, now))
@@ -218,7 +247,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
                 else -> it
             }
         }
-        v.copy(groups = groups, accounts = accounts, deleted = v.deleted - g.id) to Unit
+        return v.copy(groups = groups, accounts = accounts, deleted = v.deleted - g.id)
     }
 
     suspend fun deleteGroup(id: String) = mutate { v ->
@@ -233,6 +262,11 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /** Open or closed is this phone's own view: no stamp, so it is never sent and another phone's merge keeps its own. */
     suspend fun setGroupExpanded(id: String, expanded: Boolean) = mutate { v ->
         v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded) else it }) to Unit
+    }
+
+    /** Flips open/closed on the current value, under the lock; same rules as [setGroupExpanded]. */
+    suspend fun toggleGroupExpanded(id: String) = mutate { v ->
+        v.copy(groups = v.groups.map { if (it.id == id) it.copy(expanded = !it.expanded) else it }) to Unit
     }
 
     /**

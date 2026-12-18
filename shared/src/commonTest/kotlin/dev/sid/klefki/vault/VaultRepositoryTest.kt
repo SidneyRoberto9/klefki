@@ -12,6 +12,7 @@ import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.cloud.VaultMerge
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -109,7 +110,7 @@ class VaultRepositoryTest {
         assertEquals(1_000L, a.updatedAt)
 
         now = 2_000L
-        r.update(a.copy(nickname = "x"))
+        r.updateAccount(a.id) { it.copy(nickname = "x") }
         assertEquals(2_000L, r.vault.value.accounts.first { it.id == a.id }.updatedAt)
         assertEquals(1_000L, r.vault.value.accounts.first { it.id == b.id }.updatedAt)
 
@@ -152,7 +153,7 @@ class VaultRepositoryTest {
 
         now = 9_000L
         val before = r.vault.value
-        r.update(r.vault.value.accounts.single())
+        r.updateAccount(r.vault.value.accounts.single().id) { it }
         r.setGroupExpanded("missing", true)
         r.updateSettings { it }
         assertEquals(before, r.vault.value)
@@ -268,7 +269,7 @@ class VaultRepositoryTest {
         val r = repo(FakeSecureStore())
         r.load()
         val (a, b) = r.addAll("a", "b")
-        r.update(a.copy(nickname = "apelido"))
+        r.updateAccount(a.id) { it.copy(nickname = "apelido") }
         assertEquals("apelido", r.vault.value.accounts.first().nickname)
         r.delete(b.id)
         assertEquals(listOf(a.id), r.vault.value.accounts.map { it.id })
@@ -290,15 +291,69 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun twoEditsToDifferentFieldsOfOneAccountBothSurvive() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a) = r.addAll("a")
+        val first = async { r.updateAccount(a.id) { it.copy(nickname = "Pessoal") } }
+        val second = async { r.updateAccount(a.id) { it.copy(label = "outro") } }
+        first.await()
+        second.await()
+
+        val saved = r.vault.value.accounts.single()
+        assertEquals(listOf("Pessoal", "outro"), listOf(saved.nickname, saved.label))
+    }
+
+    @Test
+    fun updatingAnAccountThatIsGoneFailsInsteadOfPretendingItSaved() = runTest {
+        val store = FakeSecureStore()
+        val r = repo(store)
+        r.load()
+        val (a) = r.addAll("a")
+        r.delete(a.id)
+        val writes = store.writes
+
+        assertFailsWith<NoSuchElementException> { r.updateAccount(a.id) { it.copy(nickname = "x") } }
+        assertFailsWith<NoSuchElementException> { r.updateGroupMembers("g") { it } }
+        assertEquals(writes, store.writes)
+    }
+
+    @Test
+    fun updateGroupMembersChangesTheMembersOfTheGroupAsItIsNow() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b, c) = r.addAll("a", "b", "c")
+        r.upsertGroup(Group("g", "Trabalho"), listOf(a.id, b.id))
+
+        r.updateGroupMembers("g") { it - a.id + c.id + c.id }
+
+        assertEquals(listOf(b.id, c.id), r.vault.value.accounts.filter { it.groupId == "g" }.map { it.id })
+        assertNull(r.vault.value.accounts.first { it.id == a.id }.groupId)
+    }
+
+    @Test
+    fun moveNextToPlacesTheAccountRightBesideTheNeighbourWhateverTheIndexes() = runTest {
+        val r = repo(FakeSecureStore())
+        r.load()
+        val (a, b, c) = r.addAll("a", "b", "c")
+
+        r.moveNextTo(c.id, a.id, after = false)
+        assertEquals(listOf(c.id, a.id, b.id), r.vault.value.accounts.map { it.id })
+        r.moveNextTo(c.id, b.id, after = true)
+        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+        assertFailsWith<NoSuchElementException> { r.moveNextTo(c.id, "gone", after = true) }
+    }
+
+    @Test
     fun updateKeepsAnInvalidSecretWhenOnlyTheNamesChange() = runTest {
         val broken = Account("bad", "DigitalOcean", "sid", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)
         val store = FakeSecureStore(VaultCodec.encode(Vault(accounts = listOf(broken))))
         val r = repo(store)
         r.load()
-        r.update(broken.copy(issuer = "DO", nickname = "Pessoal"))
+        r.updateAccount("bad") { it.copy(issuer = "DO", nickname = "Pessoal") }
         assertEquals(broken.copy(issuer = "DO", nickname = "Pessoal", updatedAt = 1_000L), r.vault.value.accounts.single())
-        assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "2!?")) }
-        assertFailsWith<IllegalArgumentException> { r.update(broken.copy(secretBase32 = "")) }
+        assertFailsWith<IllegalArgumentException> { r.updateAccount("bad") { it.copy(secretBase32 = "2!?") } }
+        assertFailsWith<IllegalArgumentException> { r.updateAccount("bad") { it.copy(secretBase32 = "") } }
         assertEquals("DO", r.vault.value.accounts.single().issuer)
     }
 
@@ -473,8 +528,8 @@ class VaultRepositoryTest {
         r.load()
         val (a) = r.addAll("a")
         val writes = store.writes
-        assertFailsWith<IllegalArgumentException> { r.update(a.copy(secretBase32 = "1!?")) }
-        assertFailsWith<IllegalArgumentException> { r.update(a.copy(secretBase32 = "")) }
+        assertFailsWith<IllegalArgumentException> { r.updateAccount(a.id) { it.copy(secretBase32 = "1!?") } }
+        assertFailsWith<IllegalArgumentException> { r.updateAccount(a.id) { it.copy(secretBase32 = "") } }
         assertEquals(writes, store.writes)
         assertEquals(a, r.vault.value.accounts.single())
     }

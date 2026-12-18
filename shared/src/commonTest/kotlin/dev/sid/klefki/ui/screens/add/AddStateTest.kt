@@ -113,7 +113,7 @@ class AddStateTest {
         val s = setup()
         s.repo.add(parsed())
         val old = s.repo.vault.value.accounts.single()
-        s.repo.update(old.copy(nickname = "Pessoal", groupId = "g1"))
+        s.repo.updateAccount(old.id) { it.copy(nickname = "Pessoal", groupId = "g1") }
         val saved = s.repo.vault.value.accounts.single()
         val fresh = ParsedAccount("GitHub", "sidneyroberto9", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA256, 8, 60))
         s.add.replace(saved, fresh)

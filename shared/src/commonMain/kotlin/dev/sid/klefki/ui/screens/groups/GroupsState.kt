@@ -63,26 +63,26 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
     /** Cria (editId == null) ou edita; [accountIds] é a lista completa de membros. Editar mantém aberto/fechado. */
     suspend fun save(editId: String?, name: String, accountIds: List<String>): Boolean = attempt(SAVE_FAILED) {
         val trimmed = name.trim()
-        val existing = editId?.let { id -> repo.vault.value.groups.firstOrNull { it.id == id } }
-        val group = existing?.copy(name = trimmed) ?: Group(Uuid.random().toString(), trimmed)
+        if (editId != null && repo.vault.value.groups.any { it.id == editId }) {
+            repo.updateGroup(editId, members = { accountIds }, change = { it.copy(name = trimmed) })
+            return@attempt
+        }
+        val group = Group(Uuid.random().toString(), trimmed)
         val previous = repo.vault.value.accounts
-            .filter { it.id in accountIds && it.groupId != null && it.groupId != group.id }
+            .filter { it.id in accountIds && it.groupId != null }
             .associate { it.id to it.groupId!! }
         repo.upsertGroup(group, accountIds)
-        if (existing == null) notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
+        notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
     }
 
     suspend fun rename(id: String, name: String): Boolean = attempt(SAVE_FAILED) {
-        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return@attempt
-        val ids = repo.vault.value.accounts.filter { it.groupId == id }.map { it.id }
-        repo.upsertGroup(group.copy(name = name.trim()), ids)
+        repo.updateGroup(id, change = { it.copy(name = name.trim()) })
     }
 
     suspend fun delete(id: String): Boolean = attempt(DELETE_FAILED) { repo.deleteGroup(id) }
 
     suspend fun toggle(id: String): Boolean = attempt(UPDATE_FAILED) {
-        val group = repo.vault.value.groups.firstOrNull { it.id == id } ?: return@attempt
-        repo.setGroupExpanded(id, !group.expanded)
+        repo.toggleGroupExpanded(id)
     }
 
     suspend fun acceptSuggestion(suggestion: GroupSuggestion): Boolean {
@@ -105,10 +105,12 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
         val done = attempt(UNDO_FAILED) {
             repo.deleteGroup(notice.groupId)
             for ((oldId, moved) in notice.previous.entries.groupBy({ it.value }, { it.key })) {
-                val vault = repo.vault.value
-                val old = vault.groups.firstOrNull { it.id == oldId } ?: continue
-                val members = vault.accounts.filter { it.groupId == oldId }.map { it.id }
-                repo.upsertGroup(old, members + moved)
+                // O grupo de origem pode ter sumido: as contas ficam soltas.
+                try {
+                    repo.updateGroupMembers(oldId) { it + moved }
+                } catch (e: NoSuchElementException) {
+                    continue
+                }
             }
         }
         if (this.notice.value == notice) this.notice.value = null

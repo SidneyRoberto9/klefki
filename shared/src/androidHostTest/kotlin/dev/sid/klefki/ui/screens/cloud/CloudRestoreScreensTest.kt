@@ -291,7 +291,7 @@ class CloudRestoreScreensTest {
             f.app.repo.add(parsed(1))
             f.app.cloud.activate()
             val a = f.app.repo.vault.value.accounts.single()
-            f.app.repo.update(a.copy(label = "renomeada"))
+            f.app.repo.updateAccount(a.id) { it.copy(label = "renomeada") }
         }
         f.app.cloud.onUnlocked()
         assertEquals(2, f.cloud!!.lastVersion)

@@ -57,14 +57,14 @@ class AddState(private val repo: VaultRepository) {
     suspend fun keepBoth(p: ParsedAccount): String? = (repo.add(p, allowDuplicate = true) as? AddResult.Added)?.account?.id
 
     /** "Substituir": a conta salva fica (id, apelido, grupo) e ganha o segredo e os parâmetros novos. */
-    suspend fun replace(existing: Account, p: ParsedAccount) = repo.update(
-        existing.copy(
+    suspend fun replace(existing: Account, p: ParsedAccount) = repo.updateAccount(existing.id) {
+        it.copy(
             secretBase32 = Base32.encode(p.params.secret),
             algorithm = p.params.algorithm,
             digits = p.params.digits,
             periodSeconds = p.params.periodSeconds,
-        ),
-    )
+        )
+    }
 }
 
 internal val HashAlgorithm.label: String
