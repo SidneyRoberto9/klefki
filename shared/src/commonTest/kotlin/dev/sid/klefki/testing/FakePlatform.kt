@@ -10,6 +10,7 @@ import dev.sid.klefki.platform.CameraStatus
 import dev.sid.klefki.platform.Clipboard
 import dev.sid.klefki.platform.ClockSettings
 import dev.sid.klefki.platform.Files
+import dev.sid.klefki.platform.LocalPrefs
 import dev.sid.klefki.platform.NetworkTime
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.platform.Platform
@@ -154,6 +155,21 @@ class FakeClockSettings(var utcOffsetSeconds: Int = 0) : ClockSettings {
     }
 
     override fun utcOffsetSeconds(epochSeconds: Long) = utcOffsetSeconds
+
+    /** What Settings.Global.AUTO_TIME reads; null = unknown. */
+    var autoTime: Boolean? = null
+
+    override fun autoTimeEnabled() = autoTime
+}
+
+class FakeLocalPrefs : LocalPrefs {
+    val values = mutableMapOf<String, Long>()
+
+    override fun getLong(key: String) = values[key]
+
+    override fun putLong(key: String, value: Long) {
+        values[key] = value
+    }
 }
 
 class FakeFiles : Files {
@@ -214,6 +230,7 @@ class FakePlatform(
     override val networkTime: FakeNetworkTime = FakeNetworkTime(),
     override val clockSettings: FakeClockSettings = FakeClockSettings(),
     override val files: FakeFiles = FakeFiles(),
+    override val localPrefs: FakeLocalPrefs = FakeLocalPrefs(),
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
     override val qrScanner: FakeQrScanner = FakeQrScanner(),
     override val relay: FakeRelayClient = FakeRelayClient(),
