@@ -9,6 +9,8 @@ object KlefkiColors {
     val surface2 = Color(0xFF1F2125)
     val line = Color(0xFF2B2E33)
     val lineHover = Color(0xFF41454C)
+    // Contorno de controle (campo, chave desligada, caixa, rádio, segmentos): >= 3:1 sobre ground, surface e surface2 (WCAG 1.4.11).
+    val controlBorder = Color(0xFF6F747B)
     val ink = Color(0xFFE8E9EB)
     val inkDim = Color(0xFFA2A6AD)
     val inkFaint = Color(0xFF8A8F97)

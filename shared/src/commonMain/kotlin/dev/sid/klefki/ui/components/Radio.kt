@@ -36,7 +36,7 @@ fun Radio(selected: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifi
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(20.dp).border(1.5.dp, if (selected) KlefkiColors.accent else KlefkiColors.lineHover, CircleShape),
+            Modifier.size(20.dp).border(1.5.dp, if (selected) KlefkiColors.accent else KlefkiColors.controlBorder, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) Box(Modifier.size(11.dp).background(KlefkiColors.accent, CircleShape))
