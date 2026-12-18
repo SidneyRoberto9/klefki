@@ -22,13 +22,21 @@ class AndroidSecureStoreTest {
     fun quarantineCopiesTheFileOutsideAnyBackupAndKeepsTheThreeNewest() = runBlocking {
         val vault = File(context.filesDir, "vault.bin").apply { writeBytes(byteArrayOf(9, 8, 7)) }
         var now = 1_000L
-        val store = AndroidSecureStore(context) { now++ }
+        val store = AndroidSecureStore(context, now = { now++ })
         repeat(4) { store.quarantine() }
 
         val kept = context.noBackupFilesDir.listFiles()!!.map { it.name }.sorted()
         assertEquals(listOf("vault.bin.unreadable-1001", "vault.bin.unreadable-1002", "vault.bin.unreadable-1003"), kept)
         kept.forEach { assertContentEquals(byteArrayOf(9, 8, 7), File(context.noBackupFilesDir, it).readBytes()) }
         assertContentEquals(byteArrayOf(9, 8, 7), vault.readBytes())
+    }
+
+    // Reading never creates a Keystore key: a key that is (maybe only for now) not found leaves the real one alone.
+    @Test
+    fun aMissingKeyMakesTheVaultUnreadable() = runBlocking {
+        File(context.filesDir, "vault.bin").writeBytes(ByteArray(40))
+        assertFailsWith<UnreadableVault> { AndroidSecureStore(context, findKey = { null }).read() }
+        Unit
     }
 
     @Test

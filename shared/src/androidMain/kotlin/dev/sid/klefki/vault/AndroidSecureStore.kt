@@ -15,8 +15,21 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Vault file layout: IV(12) || AES-256-GCM(json). The AES key never leaves the Android Keystore. */
-class AndroidSecureStore(private val context: Context, private val now: () -> Long = System::currentTimeMillis) : SecureStore {
+private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+private const val ALIAS = "klefki_vault"
+
+private fun keystoreKey(): SecretKey? =
+    KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
+
+/**
+ * Vault file layout: IV(12) || AES-256-GCM(json). The AES key never leaves the Android Keystore. [findKey] looks the key
+ * up without ever creating it; only [write] creates one.
+ */
+class AndroidSecureStore(
+    private val context: Context,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val findKey: () -> SecretKey? = ::keystoreKey,
+) : SecureStore {
     private val file = File(context.filesDir, "vault.bin")
     private val atomicFile = AtomicFile(file)
 
@@ -27,12 +40,15 @@ class AndroidSecureStore(private val context: Context, private val now: () -> Lo
             return@withContext null
         }
         if (data.size < IV_SIZE + TAG_BITS / 8) throw UnreadableVault()
+        // A key that is not found is never replaced here: if the miss is only for now, the real key still opens the file
+        // on "Tentar de novo" and the quarantined copy stays readable.
+        val key = findKey() ?: throw UnreadableVault()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
         try {
             cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
         } catch (e: AEADBadTagException) {
-            // Wrong key (the Keystore entry was lost and key() made a new one) or damaged bytes: never readable again.
+            // Wrong key or damaged bytes: never readable again.
             throw UnreadableVault(e)
         }
     }
@@ -68,8 +84,7 @@ class AndroidSecureStore(private val context: Context, private val now: () -> Lo
 
     // ponytail: chave sem setUserAuthenticationRequired; trocar por chave presa à biometria se o modelo de ameaça pedir.
     private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        findKey()?.let { return it }
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
@@ -81,8 +96,6 @@ class AndroidSecureStore(private val context: Context, private val now: () -> Lo
     }
 
     private companion object {
-        const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        const val ALIAS = "klefki_vault"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
         const val TAG_BITS = 128
