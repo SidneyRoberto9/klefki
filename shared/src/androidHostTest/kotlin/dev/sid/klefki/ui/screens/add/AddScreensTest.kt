@@ -424,6 +424,33 @@ class AddScreensTest {
     }
 
     @Test
+    fun backOnAnEditedKeyFormAsksBeforeDiscardingAndOnAnUntouchedOneLeavesAtOnce() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EnterKey)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+
+        f.open(Route.EnterKey)
+        waitForIdle()
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        onNodeWithText("Descartar o que digitou?").assertExists()
+        assertEquals(Route.EnterKey, f.app.route.value)
+        onNodeWithText("Continuar editando").performClick()
+        waitForIdle()
+        onNodeWithText("Descartar o que digitou?").assertDoesNotExist()
+        onNodeWithContentDescription("Voltar").performClick()
+        onNodeWithText("Descartar").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
     fun aFilledFormSavesTheCleanedKeyAndReturnsToTheList() = runComposeUiTest {
         val f = Fixture()
         f.open(Route.EnterKey)
