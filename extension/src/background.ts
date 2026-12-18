@@ -1,5 +1,5 @@
 // Service worker: pairing with the phone and code requests through the relay (protocol v1).
-import type { FillReply, Message, PopupState, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
+import type { FillReply, Message, PopupState, ProbeReply, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
 import {
   b64uDecode,
   deriveSessionKey,
@@ -23,6 +23,7 @@ const RETRY = 3_000; // relay errors while pairing
 const WRITE_TIMEOUT = 5_000; // PUT / DELETE
 const POLL_TIMEOUT = 27_000; // Chrome ends a worker whose fetch has been waiting 30 s: stay under it
 const BURN_TRIES = 3; // DELETE of the pair slot, one second apart, before the session is saved
+const BURN_BUDGET = 8_000; // the phone gives up on a full slot after 10 s: all tries must end well before that
 
 export const ACCENT = "#A970FF";
 export const OK = "#5FC98A";
@@ -102,12 +103,20 @@ export const createBackground = (deps: Deps) => {
   // The phone gives up on a slot that is still full after 10 s, so the extension must not call itself paired before the
   // slot is really empty.
   const burnPairSlot = async (p: Pending, signal: AbortSignal) => {
+    const end = now() + BURN_BUDGET;
     for (let i = 0; i < BURN_TRIES && !signal.aborted; i++) {
       if (i) await sleep(BACKOFF, signal);
+      const left = end - now();
+      if (left <= 0) break;
+      const cut = new AbortController(); // the injected clock, so that the budget can be tested
+      const timer = deps.setTimeout(() => cut.abort(), Math.min(WRITE_TIMEOUT, left));
       try {
-        const r = await deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) });
+        const r = await deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.any([signal, cut.signal]) });
         if (r.ok) return true;
-      } catch {}
+      } catch {
+      } finally {
+        deps.clearTimeout(timer);
+      }
     }
     return false;
   };
@@ -120,7 +129,13 @@ export const createBackground = (deps: Deps) => {
       const m = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", j.m);
       if (m?.t !== "pair" || typeof m.n !== "string") return false;
       if (pairing?.pending !== p) return false;
-      if (!(await burnPairSlot(p, signal)) || pairing?.pending !== p) return false;
+      if (!(await burnPairSlot(p, signal))) {
+        // Too late: the phone has given up on this QR (and removes the blob itself), so a later DELETE must not turn it
+        // into a session. Same as an expired QR: a new one while the popup is open.
+        if (pairing?.pending === p) onPairExpired();
+        return false;
+      }
+      if (pairing?.pending !== p) return false;
       await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(m.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
@@ -344,7 +359,10 @@ export const createBackground = (deps: Deps) => {
     if (!session) return { ok: false, error: "unpaired" };
     if ((await originOf(tabId)) !== origin) return { ok: false, error: "origin" };
     if (mine !== seq) return { ok: false, error: "superseded" };
-    if (fromPage && cur?.state === "waiting" && (cur.tabId !== tabId || cur.origin !== origin)) return { ok: false, error: "busy" };
+    if (fromPage && cur?.state === "waiting" && cur.tabId !== tabId && (await originOf(cur.tabId)) === cur.origin) {
+      return { ok: false, error: "busy" }; // its tab is still on the page that asked; a gone or moved tab holds nothing
+    }
+    if (mine !== seq) return { ok: false, error: "superseded" };
     cancelCurrent();
     const nonce = crypto.randomUUID();
     const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, state: "waiting", ctl: new AbortController() };
@@ -366,6 +384,13 @@ export const createBackground = (deps: Deps) => {
   };
 
   // ---------- popup state ----------
+
+  const probe = async (tabId: number) => {
+    try {
+      const r = (await deps.tabs.sendMessage(tabId, { type: "probe" }, { frameId: 0 })) as ProbeReply | undefined;
+      if (typeof r?.found === "boolean") fields.set(tabId, r.found);
+    } catch {} // no content script there
+  };
 
   const snapshot = async (tabId?: number): Promise<Snapshot> => {
     await resumePairing();
@@ -399,9 +424,10 @@ export const createBackground = (deps: Deps) => {
         moved: cur.moved === true,
       };
     }
-    if (tabId !== undefined && fields.get(tabId) === false) {
+    if (tabId !== undefined) {
       const origin = await originOf(tabId);
-      if (origin) return { ...s, state: "nofield", site: host(origin), tabId };
+      if (origin && !fields.has(tabId)) await probe(tabId); // this worker was restarted since the page last said
+      if (origin && fields.get(tabId) === false) return { ...s, state: "nofield", site: host(origin), tabId };
     }
     return s;
   };
@@ -483,6 +509,10 @@ export const createBackground = (deps: Deps) => {
     tabGone(tabId: number) {
       if (fields.delete(tabId)) notify();
     },
+    // The tab is closed: whatever it was waiting for will never be filled.
+    tabClosed(tabId: number) {
+      if (cur?.tabId === tabId) cancelCurrent();
+    },
   };
 };
 
@@ -532,6 +562,6 @@ if (typeof chrome !== "undefined" && chrome.runtime?.id) {
     const off = bg.subscribe(() => port.postMessage("changed"));
     port.onDisconnect.addListener(off);
   });
-  chrome.tabs.onRemoved.addListener((id: number) => bg.tabGone(id));
+  chrome.tabs.onRemoved.addListener((id: number) => (bg.tabGone(id), bg.tabClosed(id)));
   chrome.tabs.onUpdated.addListener((id: number, info: { status?: string }) => info.status === "loading" && bg.tabGone(id));
 }

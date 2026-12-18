@@ -59,6 +59,7 @@ const makeRelay = () => {
     down: false,
     hangPut: false,
     failDelete: false,
+    hangDelete: false,
     slots,
     log,
     put(channel: string, slot: string, blob: string) {
@@ -84,6 +85,7 @@ const makeRelay = () => {
       }
       if (method === "DELETE") {
         if (r.failDelete) return new Response(null, { status: 500 });
+        if (r.hangDelete) return new Promise<Response>((_, fail) => init.signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
         slots.delete(key);
         return new Response(null, { status: 204 });
       }
@@ -104,7 +106,7 @@ const makeRelay = () => {
   return r;
 };
 
-const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean } }) =>
+const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null }) =>
   createBackground({
     store: env.store,
     fetch: env.relay.fetch as typeof fetch,
@@ -117,6 +119,11 @@ const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<ty
         return { url: env.urls.get(id) };
       },
       sendMessage: async (tabId, msg, opts) => {
+        if (msg.type === "probe") {
+          env.probed.push(tabId);
+          if (!env.probeReply) throw new Error("no content script");
+          return env.probeReply;
+        }
         if (msg.type === "arm") {
           env.armed.push({ tabId, nonce: msg.nonce });
           return undefined;
@@ -142,6 +149,8 @@ const setup = () => {
     armed: [] as { tabId: number; nonce: string }[],
     badges: [] as [string, string | undefined][],
     fillReply: { filled: true } as { filled: boolean },
+    probed: [] as number[],
+    probeReply: null as { found: boolean } | null,
     changes: 0,
   };
   return Object.assign(env, { bg: makeBg(env) });
@@ -611,7 +620,27 @@ test("a request from another tab is accepted once the first one has finished", a
   assert.equal(b.ok, true);
 });
 
-test("a DELETE of the pair slot that keeps failing leaves the extension unpaired; once it works the pairing completes", async () => {
+test("a pair slot that cannot be emptied within the phone's 10 s window is not accepted late: a new QR replaces it", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  const first = parsePairUri(((await e.bg.handle({ type: "pair:start" })) as Snapshot).pairUri!);
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  e.relay.hangDelete = true;
+  await phonePairs(e);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "first delete");
+  for (let i = 0; i < 12; i++) (e.clock.advance(1000), await settle());
+  assert.ok(e.relay.count("DELETE", "pair") <= 3);
+  assert.equal(await e.store.get("session"), undefined);
+  const now = await state(e);
+  assert.equal(now.state, "pairing");
+  assert.notEqual(parsePairUri(now.pairUri!).channel, first.channel, "the QR that was burned is not reused");
+  e.relay.hangDelete = false;
+  e.relay.slots.delete(`${first.channel}/pair`);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await e.store.get("session"), undefined, "the old blob is not looked at again");
+});
+
+test("a DELETE of the pair slot that fails fast is retried within the window, and then the QR is replaced", async () => {
   const e = setup();
   await e.bg.handle({ type: "pair:start" });
   await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
@@ -621,11 +650,7 @@ test("a DELETE of the pair slot that keeps failing leaves the extension unpaired
   for (let i = 0; i < 2; i++) (e.clock.advance(1000), await settle());
   assert.equal(e.relay.count("DELETE", "pair"), 3, "three tries, one second apart");
   assert.equal(await e.store.get("session"), undefined);
-  assert.equal((await state(e)).state, "pairing");
-  e.relay.failDelete = false;
-  for (let i = 0; i < 30 && (await state(e)).state !== "idle"; i++) (e.clock.advance(1000), await settle());
-  assert.equal((await state(e)).state, "idle");
-  assert.ok(await e.store.get("session"));
+  await waitState(e, "unpaired"); // no popup open: the burned QR is dropped
 });
 
 test("a request survives a service worker restart: the new worker resumes it without a second PUT", async () => {
@@ -685,4 +710,61 @@ test("a foreign blob that stays in the res slot is looked at no more than 10 tim
   const gets = e.relay.count("GET", "res");
   assert.ok(gets >= 5 && gets <= 10, `${gets} GETs`);
   assert.equal((await state(e)).state, "waiting");
+});
+
+// ---------- fix round ----------
+
+test("the same tab asking from a new origin replaces its own request instead of getting busy", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://sso.example/x");
+  await e.bg.handle({ type: "request", origin: "https://sso.example" }, content(1, "https://sso.example/x"));
+  await readReq(e, phone);
+  e.urls.set(1, "https://github.com/two-factor"); // redirected
+  const r = (await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/two-factor"))) as RequestReply;
+  assert.equal(r.ok, true);
+  assert.equal((await state(e)).site, "github.com");
+});
+
+test("a request whose tab has left its origin or been closed no longer blocks other tabs", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/x"));
+  await readReq(e, phone);
+  e.urls.set(1, "https://elsewhere.example/");
+  const moved = (await e.bg.handle({ type: "request", origin: "https://gitlab.com" }, content(2, "https://gitlab.com/x"))) as RequestReply;
+  assert.equal(moved.ok, true);
+  e.urls.set(3, "https://bitbucket.org/x");
+  const busy = await e.bg.handle({ type: "request", origin: "https://bitbucket.org" }, content(3, "https://bitbucket.org/x"));
+  assert.deepEqual(busy, { error: "busy", ok: false }, "tab 2 is alive on its origin");
+  e.urls.delete(2);
+  const closed = (await e.bg.handle({ type: "request", origin: "https://bitbucket.org" }, content(3, "https://bitbucket.org/x"))) as RequestReply;
+  assert.equal(closed.ok, true);
+});
+
+test("closing the tab that owns the open request cancels it", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  e.bg.tabClosed(2);
+  assert.equal((await state(e)).state, "waiting");
+  e.bg.tabClosed(1);
+  assert.equal((await state(e)).state, "idle");
+  assert.equal(e.badges.at(-1)?.[0], "");
+});
+
+test("a popup opened after the worker restarted asks the tab whether it has a field", async () => {
+  const { e } = await pair();
+  e.urls.set(3, "https://github.com/settings");
+  e.probeReply = { found: false };
+  assert.equal((await state(e, 3)).state, "nofield");
+  assert.deepEqual(e.probed, [3]);
+  await state(e, 3);
+  assert.deepEqual(e.probed, [3], "answered once, remembered");
+  e.urls.set(4, "https://github.com/login");
+  e.probeReply = { found: true };
+  assert.equal((await state(e, 4)).state, "idle");
+  e.urls.set(5, "https://github.com/other");
+  e.probeReply = null; // no content script in that tab
+  assert.equal((await state(e, 5)).state, "idle");
 });

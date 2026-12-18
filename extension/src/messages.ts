@@ -43,5 +43,7 @@ export type RelayReply = { ok: true; relay: string } | { ok: false; error: strin
 export type ToContent =
   | { type: "arm"; nonce: string } // sent when a request starts: the `fill` that answers it must carry this nonce
   | { type: "fill"; code: string; origin: string; nonce: string } // reply: FillReply
+  | { type: "probe" } // reply: ProbeReply (the worker forgot which tabs have a field)
   | { type: "cancelled" }; // reply ignored
 export type FillReply = { filled: boolean };
+export type ProbeReply = { found: boolean };

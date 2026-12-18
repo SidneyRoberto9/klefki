@@ -1,7 +1,7 @@
 // Content script (top frame only). Detects the OTP field, shows the chip, asks the background for a code and
 // types it into the field when it arrives. It never submits the form: nothing here calls submit, requestSubmit,
 // dispatches `submit` or presses Enter.
-import type { FillReply, Message, RequestReply, ToContent } from "../messages.ts";
+import type { FillReply, Message, ProbeReply, RequestReply, ToContent } from "../messages.ts";
 import uiCss from "../ui.css";
 import { createChip } from "./chip.ts";
 import { eligible, findOtpField, type OtpField } from "./detect.ts";
@@ -78,7 +78,11 @@ const scan = () => {
       // The chip shows only if the background accepted the request (not when unpaired, or on a non-http origin).
       void send({ type: "request", origin: location.origin }).then((r: RequestReply | undefined) => {
         if (r?.ok && field) showChip(field, "detected");
-        else if (r && !r.ok && r.error === "busy") requested = false; // another tab has the phone; ask again later, at most every 10 s
+        else if (r && !r.ok && r.error === "busy") {
+          // Another tab has the phone. Ask again in 10 s, and again, until that request ends (or its tab goes away).
+          requested = false;
+          schedule(MIN_REQUEST_GAP_MS);
+        }
       });
     }
   }
@@ -101,9 +105,10 @@ const onFill = (code: string, origin: string, nonce: string): boolean => {
   return r.filled;
 };
 
-chrome.runtime.onMessage.addListener((msg: ToContent, sender: { id?: string }, reply: (r: FillReply) => void) => {
+chrome.runtime.onMessage.addListener((msg: ToContent, sender: { id?: string }, reply: (r: FillReply | ProbeReply) => void) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (msg?.type === "arm") armed = String(msg.nonce);
+  if (msg?.type === "probe") reply({ found: !!field }); // the popup asks after the worker lost its notes
+  else if (msg?.type === "arm") armed = String(msg.nonce);
   else if (msg?.type === "fill") reply({ filled: onFill(String(msg.code), String(msg.origin), String(msg.nonce)) });
   else if (msg?.type === "cancelled") {
     // `requested` stays true: a cancel must not trigger a new request
