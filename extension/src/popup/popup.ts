@@ -6,6 +6,7 @@ import { UNPAIR_NOTE } from "../texts.ts";
 const send = <T>(m: Message): Promise<T> => chrome.runtime.sendMessage(m);
 const body = document.getElementById("body")!;
 const deviceLabel = document.getElementById("device")!;
+const status = document.getElementById("status")!; // the live region: what a state change says, without the countdown
 let shown = "";
 let tick: number | undefined;
 let confirming = false; // "Desparear" was pressed and the confirmation is on screen
@@ -207,6 +208,7 @@ const refresh = async () => {
   window.clearInterval(tick);
   deviceLabel.textContent = s.device ? `${s.device} · pareado` : "não pareado";
   body.replaceChildren(...views(s));
+  status.textContent = [...body.querySelectorAll(".title, .sub")].map((n) => n.textContent).join(". ");
   // The new state is announced by the live region (#body); a state that waits for a click also gets the focus, which the
   // replaced buttons took with them. The confirmation puts it on "Voltar", the safe answer.
   if (NEEDS_ACTION.has(s.state) || confirming) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();

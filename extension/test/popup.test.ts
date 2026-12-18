@@ -50,8 +50,17 @@ const click = async (b: HTMLButtonElement | undefined) => {
   await new Promise((r) => setTimeout(r, 20));
 };
 
-test("the popup body is a polite live region", () => {
-  assert.equal(body().getAttribute("aria-live"), "polite");
+test("a state change is announced through a status region; the 250 ms countdown is in no live region", async () => {
+  const status = document.getElementById("status")!;
+  assert.equal(status.getAttribute("role"), "status");
+  assert.equal(body().getAttribute("aria-live"), null);
+  await show({ state: "waiting", site: "github.com", deadline: Date.now() + 60_000 });
+  assert.match(status.textContent ?? "", /Abra o Klefki no celular/);
+  assert.doesNotMatch(status.textContent ?? "", /\d+ s/, "the countdown is not announced");
+  assert.ok(body().querySelector(".timer"), "the countdown is still drawn");
+  assert.ok(!document.querySelector("[aria-live]"), "nothing that holds the countdown is a live region");
+  await show({ state: "expired", site: "github.com" }); // also stops the countdown interval
+  assert.match(status.textContent ?? "", /Pedido expirou/);
 });
 
 test("after pairing the popup says who it is paired with and offers to undo it", async () => {
