@@ -10,6 +10,15 @@ const chipOn = () => {
   return { document, chip };
 };
 
+test("the status text is set after the live region is on screen, so it is announced", async () => {
+  const { chip } = chipOn();
+  const live = chip.root.querySelector("[role=status]")!;
+  assert.equal(live.textContent, "", "an announcement needs a region that was there empty first");
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(live.textContent, "Abra o Klefki no celular");
+  assert.equal(chip.root.querySelector(".chip")!.getAttribute("aria-hidden"), "true", "the visible copy is not read twice");
+});
+
 test("the chip has no fixed tag, id, class or attribute a page could query for", () => {
   const { document, chip } = chipOn();
   assert.ok(!document.querySelector("klefki-chip"));

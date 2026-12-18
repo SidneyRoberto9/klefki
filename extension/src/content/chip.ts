@@ -29,7 +29,8 @@ ${tokens}
 .chip[data-state=filled] svg{color:var(--color-ok)}
 .chip[data-state=other]{background:var(--color-surface-2);color:var(--color-ink-dim)}
 svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-svg:empty{display:none}`;
+svg:empty{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}`;
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -46,13 +47,19 @@ export function createChip(doc: Document, uiCss: string) {
   styleEl.textContent = css(tokensFrom(uiCss));
   const chip = doc.createElement("span");
   chip.className = "chip";
-  chip.setAttribute("role", "status");
+  chip.setAttribute("aria-hidden", "true"); // read through `live` below, not twice
+  // A live region only announces what is written into it after it is on screen: it is shown empty first and filled a
+  // moment later (a region created already filled is silent).
+  const live = doc.createElement("span");
+  live.setAttribute("role", "status");
+  live.className = "sr";
   const icon = doc.createElementNS(SVG, "svg");
   icon.setAttribute("viewBox", "0 0 24 24");
   icon.setAttribute("aria-hidden", "true");
   const label = doc.createElement("span");
   chip.append(icon, label);
-  root.append(styleEl, chip);
+  root.append(styleEl, chip, live);
+  let announce: ReturnType<typeof setTimeout> | undefined;
   let target: OtpField | null = null;
 
   // Inline + !important: a page rule such as `div {…}` or `* {…}` must not move or hide the chip.
@@ -97,6 +104,9 @@ export function createChip(doc: Document, uiCss: string) {
       target = to;
       chip.dataset.state = state;
       label.textContent = TEXT[state];
+      live.textContent = "";
+      clearTimeout(announce);
+      announce = setTimeout(() => (live.textContent = TEXT[state]), 100);
       icon.replaceChildren(
         ...ICON[state].map(([tag, attrs]) => {
           const n = doc.createElementNS(SVG, tag);
