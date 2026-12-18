@@ -68,6 +68,11 @@ fun LockScreen(app: AppState) {
                         Modifier.padding(top = KlefkiSpacing.s2),
                         tone = BannerTone.Danger,
                     )
+                    LockUi.UnsupportedVersion -> Banner(
+                        "Atualize o app para abrir as contas deste aparelho. Elas foram salvas por uma versão mais nova do Klefki. Nada foi apagado.",
+                        Modifier.padding(top = KlefkiSpacing.s2),
+                        tone = BannerTone.Warn,
+                    )
                     else -> {
                         LockedCode()
                         Message(if (current is LockUi.Failed) current.message else "Desbloqueie para ver os códigos")
@@ -85,7 +90,7 @@ fun LockScreen(app: AppState) {
             LockUi.Corrupt -> BottomActionBar {
                 Button("Importar backup", state::importBackup, width = ButtonWidth.Full, icon = IconName.FileUp)
             }
-            LockUi.Prompting -> Unit
+            LockUi.Prompting, LockUi.UnsupportedVersion -> Unit
         }
     }
 }

@@ -326,14 +326,16 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun futureVersionIsCorrupt() = runTest {
-        val bytes = VaultCodec.encode(Vault(version = 2))
+    fun aNewerVaultIsUnsupportedVersionAndNeverOverwritten() = runTest {
+        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(bytes)
         val r = repo(store)
-        assertEquals(LoadResult.Corrupt, r.load())
-        assertIs<VaultError.UnsupportedVersion>(VaultCodec.decode(bytes).exceptionOrNull())
-        assertIs<VaultError.Corrupt>(VaultCodec.decode("x".encodeToByteArray()).exceptionOrNull())
+        assertEquals(LoadResult.UnsupportedVersion, r.load())
+        assertFalse(r.writable)
+        assertEquals(Vault(), r.vault.value)
+        assertFailsWith<IllegalStateException> { r.add(parsed("GitHub", "sid")) }
         assertEquals(0, store.writes)
+        assertTrue(bytes.contentEquals(store.bytes))
     }
 
     @Test

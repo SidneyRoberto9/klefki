@@ -112,6 +112,18 @@ class LockStateTest {
     }
 
     @Test
+    fun aVaultFromANewerAppStaysOnLockAsUnsupportedVersionWithoutWriting() = runTest {
+        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val s = setup(FakePlatform(secureStore = dev.sid.klefki.testing.FakeSecureStore(newer)))
+        s.lock.unlock()
+        runCurrent()
+        assertEquals(LockUi.UnsupportedVersion, s.lock.ui.value)
+        assertEquals(listOf(Route.Lock), s.app.stack.value)
+        assertEquals(0, s.platform.secureStore.writes)
+        assertContentEquals(newer, s.platform.secureStore.bytes)
+    }
+
+    @Test
     fun corruptVaultStaysOnLockWithoutWritingAndImportGoesToTheImportRoute() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val s = setup(FakePlatform(secureStore = dev.sid.klefki.testing.FakeSecureStore(garbage)))

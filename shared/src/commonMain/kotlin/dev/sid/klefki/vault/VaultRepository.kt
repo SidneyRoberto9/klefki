@@ -21,7 +21,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-enum class LoadResult { Ok, Empty, Corrupt }
+/** [UnsupportedVersion]: saved by a newer app (schema `version` above [VaultCodec.CURRENT_VERSION]); locked like [Corrupt]. */
+enum class LoadResult { Ok, Empty, Corrupt, UnsupportedVersion }
 
 sealed interface AddResult {
     data class Added(val account: Account) : AddResult
@@ -35,7 +36,7 @@ data class ImportResult(val added: Int, val skippedDuplicates: Int)
  * Encrypted vault state. [clock] returns the current time in epoch SECONDS.
  *
  * Mutations throw [IllegalStateException] when the vault is not writable (before [load] or after
- * [LoadResult.Corrupt]; [restore] is the only way out of Corrupt) and [IllegalArgumentException]
+ * [LoadResult.Corrupt] / [LoadResult.UnsupportedVersion]; [restore] is the only way out of Corrupt) and [IllegalArgumentException]
  * on invalid input.
  */
 class VaultRepository(private val store: SecureStore, private val clock: () -> Long) {
@@ -54,24 +55,26 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return lock()
+            return lock(LoadResult.Corrupt)
         }
         if (bytes == null) {
             state.value = Vault()
             writable = true
             return LoadResult.Empty
         }
-        val decoded = VaultCodec.decode(bytes).getOrNull() ?: return lock()
+        val decoded = VaultCodec.decode(bytes).getOrElse {
+            return lock(if (it is VaultError.UnsupportedVersion) LoadResult.UnsupportedVersion else LoadResult.Corrupt)
+        }
         state.value = decoded
         writable = true
         LoadResult.Ok
     }
 
     // The unreadable file stays untouched: every mutation is refused until an explicit recovery action exists.
-    private fun lock(): LoadResult {
+    private fun lock(result: LoadResult): LoadResult {
         state.value = Vault()
         writable = false
-        return LoadResult.Corrupt
+        return result
     }
 
     private suspend fun <T> mutate(block: (Vault) -> Pair<Vault, T>): T = mutex.withLock {
