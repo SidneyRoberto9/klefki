@@ -82,7 +82,7 @@ class BackupStateTest {
     fun aTwelveCharacterMatchingPasswordIsStrongAndExportable() {
         val c = checkPasswords("123456789012", "123456789012")
         assertTrue(c.canExport)
-        assertEquals("Senha forte", c.hint)
+        assertEquals("Tamanho ok", c.hint)
         assertEquals(1f, c.progress)
     }
 
