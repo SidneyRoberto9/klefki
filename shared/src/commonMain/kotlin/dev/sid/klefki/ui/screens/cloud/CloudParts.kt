@@ -102,6 +102,23 @@ internal fun Footer(content: @Composable ColumnScope.() -> Unit) = Column(
     content = content,
 )
 
+internal const val WORDS_WARNING_TITLE = "Cuidado com estas palavras"
+internal const val WORDS_WARNING_BODY =
+    "Quem tiver estas 12 palavras lê os seus códigos na nuvem e pode apagá-la. Guarde fora do celular e fora da nuvem das suas senhas."
+
+// Salvar ou copiar as palavras pede um aviso antes, uma vez por tela.
+@Composable
+private fun WordsWarning(onConfirm: () -> Unit, onDismiss: () -> Unit) = Dialog(
+    WORDS_WARNING_TITLE,
+    onDismiss = onDismiss,
+    actions = {
+        Button("Cancelar", onDismiss, tone = ButtonTone.Ghost)
+        Button("Entendi", onConfirm)
+    },
+) {
+    BasicText(WORDS_WARNING_BODY, style = KlefkiType.md.copy(color = KlefkiColors.inkDim))
+}
+
 // As 12 palavras (frames 6.12 e 6.14): numeradas, 6 por coluna, "Copiar" (área de transferência sensível, limpa no prazo
 // dos ajustes) e "Salvar arquivo" pelo mesmo seletor do backup. Enche o espaço que sobra; [bottom] fica embaixo.
 @Composable
@@ -109,6 +126,9 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var warned by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun warnThen(action: () -> Unit) = if (warned) action() else { pending = action }
     Column(
         Modifier
             .weight(1f)
@@ -122,7 +142,7 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
             // compact: "Salvar arquivo" com o ícone só cabe em meia largura com 8dp de folga (o frame 6.12 tem 11dp).
             ButtonImpl(
                 "Copiar",
-                { app.codes.copySecret(words.joinToString(" ")) },
+                { warnThen { app.codes.copySecret(words.joinToString(" ")) } },
                 Modifier.weight(1f),
                 tone = ButtonTone.Secondary,
                 state = ButtonState.Rest,
@@ -133,7 +153,7 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
             )
             ButtonImpl(
                 if (saved) "Salvo" else "Salvar arquivo",
-                {
+                { warnThen {
                     scope.launch {
                         try {
                             // O seletor de arquivos tira o app de vista: sem `external`, "Imediatamente" bloquearia na volta.
@@ -148,7 +168,7 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
                             notice = SAVE_FAILED
                         }
                     }
-                },
+                } },
                 Modifier.weight(1f),
                 tone = ButtonTone.Secondary,
                 state = ButtonState.Rest,
@@ -161,6 +181,16 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
     }
     Notice(notice) { notice = null }
     bottom()
+    pending?.let { action ->
+        WordsWarning(
+            onConfirm = {
+                warned = true
+                pending = null
+                action()
+            },
+            onDismiss = { pending = null },
+        )
+    }
 }
 
 @Composable
