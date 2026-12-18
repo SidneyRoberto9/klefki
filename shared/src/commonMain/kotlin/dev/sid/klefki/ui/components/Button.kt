@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
@@ -81,7 +82,7 @@ internal fun ButtonImpl(
     Row(
         modifier
             .then(if (width == ButtonWidth.Full) Modifier.fillMaxWidth() else Modifier)
-            .height(KlefkiSpacing.touch)
+            .heightIn(min = KlefkiSpacing.touch)
             .defaultMinSize(minWidth = if (compact) 0.dp else KlefkiSpacing.touch)
             .background(colors.background, shape)
             .border(1.dp, colors.border, shape)
@@ -92,6 +93,7 @@ internal fun ButtonImpl(
                 role = Role.Button,
                 onClick = onClick,
             )
+            .padding(vertical = KlefkiSpacing.s2)
             .padding(horizontal = if (compact) KlefkiSpacing.s2 else if (tone == ButtonTone.Ghost) KlefkiSpacing.s4 else KlefkiSpacing.s5),
         horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
@@ -101,7 +103,7 @@ internal fun ButtonImpl(
         } else if (icon != null) {
             KIcon(icon, size = 20.dp, tint = colors.content)
         }
-        BasicText(label, style = KlefkiType.md.copy(color = colors.content, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        BasicText(label, style = KlefkiType.md.copy(color = colors.content, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center), maxLines = 2)
     }
 }
 
