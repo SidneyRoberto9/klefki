@@ -173,6 +173,7 @@ class AccountStateTest {
         s.repo.upsertGroup(Group("g0", "Zero"), listOf(d))
         s.repo.upsertGroup(Group("empty", "Vazio"), emptyList())
         val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
         runCurrent()
         val shown = codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id }
         val blocks = s.repo.vault.value.reorderBlocks()
@@ -185,6 +186,7 @@ class AccountStateTest {
         val s = setup()
         val (a, b, c) = s.mixed()
         val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
         assertTrue(s.account.reorder(c, listOf(c, a)))
         runCurrent()
         assertEquals(listOf(c, a, b), s.accounts().map { it.id })
@@ -238,6 +240,7 @@ class AccountStateTest {
         val s = setup()
         s.add("GitHub", "sid")
         val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
         runCurrent()
         codes.copySecret(SECRET)
         assertEquals(listOf(SECRET), s.platform.clipboard.copied)

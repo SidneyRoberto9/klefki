@@ -9,11 +9,14 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.vault.VaultRepository
 import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.test.Test
@@ -114,5 +117,65 @@ class AppStateTest {
         runCurrent()
 
         assertEquals(listOf(Route.Codes, Route.Request), app.stack.value)
+    }
+
+    private suspend fun TestScope.unlockedWithAccount(visible: MutableStateFlow<Boolean>, time: TestTimeSource): AppState {
+        val platform = FakePlatform()
+        val seed = VaultRepository(platform.secureStore) { 0L }
+        seed.load()
+        seed.add(dev.sid.klefki.otpauth.ParsedAccount("GitHub", "sid", dev.sid.klefki.totp.TotpParams(ByteArray(20))))
+        val app = AppState(platform, { 0L }, backgroundScope, visible = visible, timeSource = time)
+        app.lock.unlock()
+        runCurrent()
+        backgroundScope.launch { app.codes.items.collect {} }
+        runCurrent()
+        return app
+    }
+
+    @Test
+    fun lockingEmptiesTheDerivedCodes() = runTest {
+        val app = unlockedWithAccount(MutableStateFlow(true), TestTimeSource())
+        assertTrue(app.codes.items.value.isNotEmpty())
+        app.lockNow()
+        runCurrent()
+        assertTrue(app.codes.items.value.isEmpty())
+    }
+
+    @Test
+    fun anExternalFlowHoldsTheLockOnlyUntilItsResultArrives() = runTest {
+        val visible = MutableStateFlow(true)
+        val time = TestTimeSource()
+        val app = unlockedWithAccount(visible, time)
+        val result = CompletableDeferred<Unit>()
+        backgroundScope.launch { app.external { result.await() } }
+        runCurrent()
+
+        visible.value = false
+        time += 60.seconds
+        visible.value = true
+        runCurrent()
+        assertEquals(Route.Codes, app.route.value)
+
+        result.complete(Unit)
+        runCurrent()
+        visible.value = false
+        time += 60.seconds
+        visible.value = true
+        runCurrent()
+        assertEquals(Route.Lock, app.route.value)
+    }
+
+    @Test
+    fun anExternalFlowDoesNotHoldTheLockBeyondTheCeiling() = runTest {
+        val visible = MutableStateFlow(true)
+        val time = TestTimeSource()
+        val app = unlockedWithAccount(visible, time)
+        backgroundScope.launch { app.external { CompletableDeferred<Unit>().await() } }
+        runCurrent()
+        visible.value = false
+        time += 5.minutes
+        visible.value = true
+        runCurrent()
+        assertEquals(Route.Lock, app.route.value)
     }
 }
