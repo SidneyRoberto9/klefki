@@ -116,7 +116,7 @@ class LockScreenTest {
         val f = Fixture(AuthResult.NoDeviceCredential)
         setContent { Phone { LockScreen(f.app) } }
         waitForIdle()
-        onNodeWithText("Defina um bloqueio de tela no Android para proteger os códigos.").assertExists()
+        onNodeWithText("Defina um bloqueio de tela no Android para proteger os códigos. Sem ele, qualquer pessoa com o aparelho vê os códigos.").assertExists()
         capture("lock-2-2-no-credential")
         onNodeWithText("Abrir ajustes de segurança").performClick()
         assertEquals(1, f.platform.biometric.settingsOpened)

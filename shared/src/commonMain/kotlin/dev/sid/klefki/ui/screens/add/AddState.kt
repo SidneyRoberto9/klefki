@@ -42,7 +42,7 @@ class AddState(private val repo: VaultRepository) {
         if (qr.startsWith(MIGRATION_PREFIX, ignoreCase = true)) return migration(qr)
         return OtpAuthUri.parse(qr).fold(
             onSuccess = { p -> repo.findDuplicate(p)?.let { ScanResult.Duplicate(p, it) } ?: ScanResult.Found(p) },
-            onFailure = { ScanResult.Invalid(if (it is OtpAuthError.Hotp) it.message.orEmpty() else INVALID_QR) },
+            onFailure = { ScanResult.Invalid(if (it is OtpAuthError.Hotp || it is OtpAuthError.BadParameter) it.message.orEmpty() else INVALID_QR) },
         )
     }
 

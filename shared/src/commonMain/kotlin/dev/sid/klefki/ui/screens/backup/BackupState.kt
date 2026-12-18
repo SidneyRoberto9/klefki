@@ -35,7 +35,7 @@ internal fun checkPasswords(password: String, confirm: String): PasswordCheck {
     return PasswordCheck(
         progress = (password.length.toFloat() / MIN_PASSWORD).coerceAtMost(1f),
         strong = strong,
-        hint = if (strong) "Senha forte" else "${password.length} de $MIN_PASSWORD caracteres",
+        hint = if (strong) "Tamanho ok" else "${password.length} de $MIN_PASSWORD caracteres",
         mismatch = !password.startsWith(confirm),
         canExport = strong && confirm == password,
     )

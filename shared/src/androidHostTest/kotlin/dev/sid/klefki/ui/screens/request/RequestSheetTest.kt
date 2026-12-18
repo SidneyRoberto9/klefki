@@ -253,15 +253,15 @@ class RequestSheetTest {
 
     @Test
     fun theSheetShowsTheFullHostOfTheOriginNeverTheRegistrableDomain() = runComposeUiTest {
-        val f = Fixture("https://evil.fly.dev:8443")
+        val f = Fixture("https://evil.fly.io:8443")
         show(f)
-        listOf("evil.fly.dev:8443", "Confira se este endereço é o do site que você abriu.").forEach { inSheet(it).assertExists() }
-        inSheet("fly.dev").assertDoesNotExist()
+        listOf("evil.fly.io:8443", "Confira se este endereço é o do site que você abriu.").forEach { inSheet(it).assertExists() }
+        inSheet("fly.io").assertDoesNotExist()
         capture("request-confirm-shared-host")
 
         inSheet("Enviar").performClick()
         waitForIdle()
-        inSheet("O código está no campo de evil.fly.dev:8443.").assertExists()
+        inSheet("O código está no campo de evil.fly.io:8443.").assertExists()
         f.scope.cancel()
     }
 

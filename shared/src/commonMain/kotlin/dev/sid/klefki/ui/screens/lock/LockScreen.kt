@@ -62,7 +62,7 @@ fun LockScreen(app: AppState) {
                     style = KlefkiType.xl.copy(color = KlefkiColors.ink, textAlign = TextAlign.Center),
                 )
                 when (val current = ui) {
-                    LockUi.NoCredential -> Message("Defina um bloqueio de tela no Android para proteger os códigos.")
+                    LockUi.NoCredential -> Message("Defina um bloqueio de tela no Android para proteger os códigos. Sem ele, qualquer pessoa com o aparelho vê os códigos.")
                     LockUi.Unavailable -> Banner(
                         "Não foi possível ler as contas agora. Tente de novo em instantes. Nada foi apagado.",
                         Modifier.padding(top = KlefkiSpacing.s2),

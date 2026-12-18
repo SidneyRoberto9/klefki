@@ -23,10 +23,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.pairing.DomainMatch
 import dev.sid.klefki.ui.components.Banner
 import dev.sid.klefki.ui.components.BannerTone
 import dev.sid.klefki.ui.components.BottomSheet
@@ -58,7 +61,7 @@ fun RequestSheet(state: RequestState) {
     val site = current.req.msg.o.removePrefix("https://")
     BottomSheet("Pedido do computador", onDismiss = state::dismiss) {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2)) {
-            RequestHeader(site, current.req.computer.name, state.ago)
+            RequestHeader(site, current.req.computer.name, state.ago, DomainMatch.registrableDomain(current.req.msg.o))
         }
         when (current) {
             is Confirm -> {
@@ -121,9 +124,19 @@ fun RequestSheet(state: RequestState) {
     }
 }
 
+// O domínio registrável fica em ink e o resto do endereço em ink-dim: é a parte que o golpista não controla.
+private fun highlight(site: String, registrable: String?) = buildAnnotatedString {
+    append(site)
+    val start = registrable?.let { site.lastIndexOf(it) } ?: -1
+    if (start >= 0) {
+        addStyle(SpanStyle(color = KlefkiColors.inkDim, fontWeight = FontWeight.Normal), 0, start)
+        addStyle(SpanStyle(color = KlefkiColors.inkDim, fontWeight = FontWeight.Normal), start + registrable!!.length, site.length)
+    }
+}
+
 // Componente RequestHeader do Doop: o domínio em md 600 (quebra em vez de cortar) e "Notebook · Chrome · agora" em ink-dim.
 @Composable
-internal fun RequestHeader(site: String, device: String, ago: String, modifier: Modifier = Modifier) {
+internal fun RequestHeader(site: String, device: String, ago: String, registrable: String? = null, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(KlefkiShapes.card)
     Row(
         modifier
@@ -140,7 +153,7 @@ internal fun RequestHeader(site: String, device: String, ago: String, modifier: 
         ) { KIcon(IconName.Globe, tint = KlefkiColors.ink) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
-                site,
+                highlight(site, registrable),
                 style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold, lineHeight = KlefkiType.md.fontSize * 1.15f),
             )
             BasicText("$device · $ago", style = KlefkiType.sm.copy(color = KlefkiColors.inkDim))

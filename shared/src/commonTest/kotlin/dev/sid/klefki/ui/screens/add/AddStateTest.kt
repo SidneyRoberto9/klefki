@@ -63,6 +63,15 @@ class AddStateTest {
     }
 
     @Test
+    fun anUnsupportedParameterIsNamedInTheMessage() = runTest {
+        val add = setup().add
+        listOf("digits=7" to "digits", "period=15" to "period", "algorithm=MD5" to "algorithm").forEach { (q, name) ->
+            val r = add.onScan("otpauth://totp/Beta:bob?secret=JBSWY3DPEHPK3PXP&$q")
+            assertEquals(ScanResult.Invalid("Não foi possível usar o parâmetro $name."), r)
+        }
+    }
+
+    @Test
     fun aValidOtpauthQrIsFound() = runTest {
         val r = setup().add.onScan(GITHUB)
         val found = assertIs<ScanResult.Found>(r)
