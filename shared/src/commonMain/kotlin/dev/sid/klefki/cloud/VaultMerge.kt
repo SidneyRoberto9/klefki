@@ -40,14 +40,15 @@ object VaultMerge {
     }
 
     /**
-     * Volta a [old] sem apagar o que nasceu depois: cada conta e grupo de [old] entra com `updatedAt = now`, no lugar do
-     * atual de mesmo id e sem a marca de `deleted`; o que só existe em [current] fica.
+     * Volta a [old] sem apagar o que nasceu depois: cada conta e grupo de [old] entra carimbado [after] o que [current]
+     * tem para o mesmo id (edição ou marca de `deleted`, mesmo de um relógio adiantado), no lugar do atual de mesmo id e
+     * sem a marca; o que só existe em [current] fica.
      */
     fun restoreVersion(current: Vault, old: Vault, now: Long): Vault {
-        val groups = old.groups.map { it.copy(updatedAt = now) }
+        val groups = old.groups.map { it.copy(updatedAt = stampFor(current, it.id, now)) }
         val groupsById = groups.associateBy { it.id }
         val groupIds = groupsById.keys + current.groups.map { it.id }
-        val restored = old.accounts.map { it.copy(updatedAt = now, groupId = it.groupId?.takeIf { g -> g in groupIds }) }
+        val restored = old.accounts.map { it.copy(updatedAt = stampFor(current, it.id, now), groupId = it.groupId?.takeIf { g -> g in groupIds }) }
         val restoredById = restored.associateBy { it.id }
         val kept = current.accounts.map { restoredById[it.id] ?: it }
         val keptIds = kept.map { it.id }.toSet()
@@ -56,9 +57,26 @@ object VaultMerge {
             accounts = kept + restored.filter { it.id !in keptIds },
             groups = current.groups.map { groupsById[it.id] ?: it } + groups.filter { it.id !in currentGroupIds },
             deleted = current.deleted - restoredById.keys - groupsById.keys,
-            orderUpdatedAt = now,
+            orderUpdatedAt = after(current.orderUpdatedAt, now),
         )
     }
+
+    /**
+     * O carimbo de uma escrita local em [now] sobre o carimbo [previous] (`Long.MIN_VALUE`: nada antes): nunca abaixo de
+     * [previous] + 1. Uma edição feita depois de ver o carimbo de outro aparelho vence mesmo com este relógio atrasado, e
+     * um relógio adiantado só vence até alguém editar depois de ver o carimbo dele.
+     */
+    fun after(previous: Long, now: Long): Long = maxOf(now, minOf(previous, Long.MAX_VALUE - 1) + 1)
+
+    /** [after] o carimbo mais novo que [v] tem para a conta ou o grupo [id]: a edição ou a marca de apagado. */
+    fun stampFor(v: Vault, id: String, now: Long): Long = after(
+        maxOf(
+            v.accounts.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
+            v.groups.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
+            v.deleted[id] ?: Long.MIN_VALUE,
+        ),
+        now,
+    )
 
     private fun gone(deleted: Map<String, Long>, id: String, updatedAt: Long) = (deleted[id] ?: Long.MIN_VALUE) >= updatedAt
 

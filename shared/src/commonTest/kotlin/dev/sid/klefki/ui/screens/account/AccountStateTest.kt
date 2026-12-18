@@ -57,7 +57,7 @@ class AccountStateTest {
         assertTrue(saved)
         val after = s.first()
         assertEquals(listOf("GitHub Inc", "sid", "Pessoal"), listOf(after.issuer, after.label, after.nickname))
-        assertEquals(before.copy(issuer = "GitHub Inc", label = "sid", nickname = "Pessoal"), after)
+        assertEquals(before.copy(issuer = "GitHub Inc", label = "sid", nickname = "Pessoal"), after.copy(updatedAt = before.updatedAt))
     }
 
     @Test
@@ -115,7 +115,7 @@ class AccountStateTest {
         assertEquals(DeletedAccount(b, 1), notice)
         s.account.undoDelete(notice!!)
         assertEquals(listOf("A", "B", "C"), s.accounts().map { it.issuer })
-        assertEquals(b, s.accounts()[1])
+        assertEquals(b, s.accounts()[1].copy(updatedAt = b.updatedAt)) // o carimbo avança: volta depois da marca de apagado
         assertNull(s.account.deleted.value)
     }
 

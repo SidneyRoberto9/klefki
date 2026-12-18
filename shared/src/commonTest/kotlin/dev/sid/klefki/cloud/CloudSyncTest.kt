@@ -52,11 +52,12 @@ class CloudSyncTest {
 
     private fun TestScope.server() = FakeCloudClient { now() }
 
-    private suspend fun TestScope.phone(server: FakeCloudClient, vararg issuers: String): Phone {
-        val repo = VaultRepository(FakeSecureStore()) { now() }
+    /** [skew]: segundos que o relógio deste aparelho anda à frente (positivo) ou atrás (negativo). */
+    private suspend fun TestScope.phone(server: FakeCloudClient, vararg issuers: String, skew: Long = 0): Phone {
+        val repo = VaultRepository(FakeSecureStore()) { now() + skew }
         repo.load()
         issuers.forEach { repo.add(parsed(it)) }
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() + skew })
         runCurrent()
         return Phone(repo, sync)
     }
@@ -745,17 +746,17 @@ class CloudSyncTest {
     fun aScheduledPushWithNothingToSendDoesNotClearTheGoneSignal() = runTest {
         val server = server()
         val a = phone(server, "GitHub")
-        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) } // já carimbado: desfazer volta ao mesmo conteúdo
         a.sync.activate()
         server.vaults.clear()
         a.sync.onUnlocked()
         runCurrent()
         assertTrue(a.sync.vaultGone.value)
 
-        // Muda e desfaz dentro dos 2 s: o envio agendado não tem o que enviar e termina sem falar com o servidor.
+        // Muda e volta ao conteúdo enviado dentro dos 2 s: o envio agendado não tem o que enviar e termina sem falar com o servidor.
+        val sent = a.repo.vault.value
         a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) }
         runCurrent()
-        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) }
+        a.repo.applyMerged { it.copy(settings = sent.settings, settingsUpdatedAt = sent.settingsUpdatedAt) }
         val calls = server.calls
         advanceTimeBy(2_100)
         runCurrent()
@@ -794,5 +795,74 @@ class CloudSyncTest {
         runCurrent()
         assertIs<CloudStatus.Saved>(a.sync.status.value)
         assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+    }
+
+    /** Envia o que estiver pendente em cada aparelho e depois busca a nuvem em cada um, na ordem dada. */
+    private fun TestScope.cycle(vararg phones: Phone) {
+        advanceTimeBy(3_000)
+        runCurrent()
+        phones.forEach {
+            it.sync.onUnlocked()
+            advanceTimeBy(3_000)
+            runCurrent()
+        }
+    }
+
+    private val Phone.nickname get() = repo.vault.value.accounts.single().nickname
+
+    private suspend fun Phone.rename(nickname: String) = repo.update(repo.vault.value.accounts.single().copy(nickname = nickname))
+
+    @Test
+    fun anEditMadeAfterSeeingAFastClocksStampWinsOnEveryPhone() = runTest {
+        val server = server()
+        val fast = phone(server, "GitHub", skew = 365 * DAY / 1_000)
+        val words = fast.sync.activate()
+        val a = phone(server)
+        a.sync.restore(words)
+        runCurrent()
+
+        a.rename("trabalho")
+        cycle(fast, a)
+
+        assertEquals("trabalho", fast.nickname)
+        assertEquals("trabalho", a.nickname)
+    }
+
+    @Test
+    fun restoringAVersionBeatsAFastClocksDeletionOnEveryPhone() = runTest {
+        val server = server()
+        val fast = phone(server, "GitHub", skew = 365 * DAY / 1_000)
+        val words = fast.sync.activate()
+        val a = phone(server)
+        a.sync.restore(words)
+        runCurrent()
+        fast.repo.delete(fast.repo.vault.value.accounts.single().id)
+        cycle(a)
+        assertEquals(emptyList(), a.issuers)
+
+        a.sync.restoreVersion(1)
+        cycle(fast, a)
+
+        assertEquals(listOf("GitHub"), fast.issuers)
+        assertEquals(listOf("GitHub"), a.issuers)
+    }
+
+    @Test
+    fun aSlowClocksEditAfterSeeingANewerStampIsNotLost() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val slow = phone(server, skew = -3_600)
+        slow.sync.restore(words)
+        advanceTimeBy(MINUTE)
+        a.rename("de A")
+        cycle(slow)
+        assertEquals("de A", slow.nickname)
+
+        slow.rename("do lento")
+        cycle(a, slow)
+
+        assertEquals("do lento", a.nickname)
+        assertEquals("do lento", slow.nickname)
     }
 }

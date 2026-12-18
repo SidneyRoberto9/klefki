@@ -124,10 +124,12 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
         val now = clock()
         val stamp = state.value.cloud?.enabled == true
+        val current = state.value
+        fun restamp(id: String, own: Long) = maxOf(VaultMerge.stampFor(current, id, now), VaultMerge.after(own, now))
         val clean = v.copy(
-            accounts = if (stamp) accounts.map { it.copy(updatedAt = now) } else accounts,
-            groups = if (stamp) v.groups.map { it.copy(updatedAt = now) } else v.groups,
-            orderUpdatedAt = if (stamp) now else v.orderUpdatedAt,
+            accounts = if (stamp) accounts.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else accounts,
+            groups = if (stamp) v.groups.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else v.groups,
+            orderUpdatedAt = if (stamp) VaultMerge.after(maxOf(current.orderUpdatedAt, v.orderUpdatedAt), now) else v.orderUpdatedAt,
             settings = v.settings.normalized(),
             deleted = v.deleted - accounts.map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
@@ -139,8 +141,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         locked = null
     }
 
-    private fun tombstone(deleted: Map<String, Long>, id: String, now: Long) =
-        VaultMerge.pruneTombstones(deleted, now) + (id to now)
+    /** Marks [id] deleted, stamped past every stamp [v] holds for it (see [VaultMerge.after]); old marks go by [now]. */
+    private fun tombstone(v: Vault, id: String, now: Long) =
+        VaultMerge.pruneTombstones(v.deleted, now) + (id to VaultMerge.stampFor(v, id, now))
 
     // A cancellation that lands after the bytes reach the disk must not leave memory on the old vault: write and publish as one step.
     private suspend fun commit(next: Vault) = withContext(NonCancellable) {
@@ -171,13 +174,13 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
                 "Não foi possível usar esse segredo."
             }
         }
-        val stamped = a.copy(updatedAt = clock())
+        val stamped = a.copy(updatedAt = VaultMerge.stampFor(v, a.id, clock()))
         v.copy(accounts = v.accounts.map { if (it.id == a.id) stamped else it }) to Unit
     }
 
     suspend fun delete(id: String) = mutate { v ->
         if (v.accounts.none { it.id == id }) return@mutate v to Unit
-        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = tombstone(v.deleted, id, clock())) to Unit
+        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = tombstone(v, id, clock())) to Unit
     }
 
     /**
@@ -187,7 +190,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     suspend fun undelete(a: Account, index: Int) = mutate { v ->
         if (v.accounts.any { it.id == a.id }) return@mutate v to Unit
         val group = if (a.groupId != null && v.groups.none { it.id == a.groupId }) null else a.groupId
-        val back = a.copy(groupId = group, updatedAt = clock())
+        val back = a.copy(groupId = group, updatedAt = VaultMerge.after(maxOf(a.updatedAt, v.deleted[a.id] ?: Long.MIN_VALUE), clock()))
         v.copy(
             accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), back) },
             deleted = v.deleted - a.id,
@@ -198,19 +201,19 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         val item = v.accounts.firstOrNull { it.id == id } ?: return@mutate v to Unit
         val rest = v.accounts - item
         val moved = rest.toMutableList().apply { add(toIndex.coerceIn(0, rest.size), item) }
-        if (moved == v.accounts) v to Unit else v.copy(accounts = moved, orderUpdatedAt = clock()) to Unit
+        if (moved == v.accounts) v to Unit else v.copy(accounts = moved, orderUpdatedAt = VaultMerge.after(v.orderUpdatedAt, clock())) to Unit
     }
 
     /** [accountIds] is the group's full membership; accounts no longer listed are ungrouped. */
     suspend fun upsertGroup(g: Group, accountIds: List<String>) = mutate { v ->
         val now = clock()
         val current = v.groups.firstOrNull { it.id == g.id }
-        val stamped = if (current != null && current.copy(updatedAt = 0) == g.copy(updatedAt = 0)) current else g.copy(updatedAt = now)
+        val stamped = if (current != null && current.copy(updatedAt = 0) == g.copy(updatedAt = 0)) current else g.copy(updatedAt = VaultMerge.stampFor(v, g.id, now))
         val groups = if (current != null) v.groups.map { if (it.id == g.id) stamped else it } else v.groups + stamped
         val accounts = v.accounts.map {
             when {
-                it.id in accountIds && it.groupId != g.id -> it.copy(groupId = g.id, updatedAt = now)
-                it.id !in accountIds && it.groupId == g.id -> it.copy(groupId = null, updatedAt = now)
+                it.id in accountIds && it.groupId != g.id -> it.copy(groupId = g.id, updatedAt = VaultMerge.after(it.updatedAt, now))
+                it.id !in accountIds && it.groupId == g.id -> it.copy(groupId = null, updatedAt = VaultMerge.after(it.updatedAt, now))
                 else -> it
             }
         }
@@ -221,21 +224,21 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         val now = clock()
         v.copy(
             groups = v.groups.filterNot { it.id == id },
-            accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null, updatedAt = now) else it },
-            deleted = if (v.groups.any { it.id == id }) tombstone(v.deleted, id, now) else v.deleted,
+            accounts = v.accounts.map { if (it.groupId == id) it.copy(groupId = null, updatedAt = VaultMerge.after(it.updatedAt, now)) else it },
+            deleted = if (v.groups.any { it.id == id }) tombstone(v, id, now) else v.deleted,
         ) to Unit
     }
 
     suspend fun setGroupExpanded(id: String, expanded: Boolean) = mutate { v ->
         val now = clock()
-        v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded, updatedAt = now) else it }) to Unit
+        v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded, updatedAt = VaultMerge.after(it.updatedAt, now)) else it }) to Unit
     }
 
     /** [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields. */
     suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) =
         mutate { v ->
             val next = transform(v.settings)
-            if (next == v.settings) v to Unit else v.copy(settings = next, settingsUpdatedAt = clock()) to Unit
+            if (next == v.settings) v to Unit else v.copy(settings = next, settingsUpdatedAt = VaultMerge.after(v.settingsUpdatedAt, clock())) to Unit
         }
 
     /** Pareia (ou re-pareia, pelo canal) um computador. */
@@ -263,12 +266,12 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /** Liga [origin] à conta [accountId] (sem repetir); conta que não existe mais é ignorada. */
     suspend fun addSite(accountId: String, origin: String) = mutate { v ->
         val now = clock()
-        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin !in it.sites) it.copy(sites = it.sites + origin, updatedAt = now) else it }) to Unit
+        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin !in it.sites) it.copy(sites = it.sites + origin, updatedAt = VaultMerge.after(it.updatedAt, now)) else it }) to Unit
     }
 
     suspend fun removeSite(accountId: String, origin: String) = mutate { v ->
         val now = clock()
-        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin in it.sites) it.copy(sites = it.sites - origin, updatedAt = now) else it }) to Unit
+        v.copy(accounts = v.accounts.map { if (it.id == accountId && origin in it.sites) it.copy(sites = it.sites - origin, updatedAt = VaultMerge.after(it.updatedAt, now)) else it }) to Unit
     }
 
     /** For the sync engine: writes [transform]'s result as is, with no new stamps, under the repository lock. */
