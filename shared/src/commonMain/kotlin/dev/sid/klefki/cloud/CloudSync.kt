@@ -23,10 +23,6 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -486,16 +482,9 @@ class CloudSync(
         }
         val decoded = VaultCodec.decode(plain)
         decoded.getOrNull()?.let { return it }
-        if (decoded.exceptionOrNull() is VaultError.UnsupportedVersion || isNewer(plain)) throw CloudFormatTooNew()
+        // VaultCodec reads `version` before the strict decode, so a newer vault with unknown fields still lands here.
+        if (decoded.exceptionOrNull() is VaultError.UnsupportedVersion) throw CloudFormatTooNew()
         throw CloudSyncError(CANNOT_OPEN)
-    }
-
-    // Um cofre de formato mais novo pode ter campos que este app não conhece, e aí o decode falha como "corrompido":
-    // só o número `version` do JSON diz se é isso.
-    private fun isNewer(plain: ByteArray): Boolean = try {
-        Json.parseToJsonElement(plain.decodeToString()).jsonObject["version"]?.jsonPrimitive?.int.let { it != null && it > VaultCodec.CURRENT_VERSION }
-    } catch (_: Exception) {
-        false
     }
 
     private fun cloud(): CloudConfig = repo.vault.value.cloud ?: throw CloudSyncError("A nuvem não está ativa.")
