@@ -75,10 +75,23 @@ class AndroidSecureStore(
             return@withContext
         }
         val dir = context.noBackupFilesDir
-        File(dir, "$QUARANTINE_PREFIX${now()}").writeBytes(data)
-        dir.listFiles { f -> f.name.startsWith(QUARANTINE_PREFIX) }.orEmpty()
+        var stamp = now()
+        while (File(dir, "$QUARANTINE_PREFIX$stamp").exists()) stamp++
+        val copy = File(dir, "$QUARANTINE_PREFIX$stamp")
+        // AtomicFile syncs before the rename, so the copy is on disk before the restore overwrites vault.bin.
+        val target = AtomicFile(copy)
+        val out = target.startWrite()
+        try {
+            out.write(data)
+            target.finishWrite(out)
+        } catch (e: Throwable) {
+            target.failWrite(out)
+            throw e
+        }
+        // The copy just made is never pruned, even when a clock gone back gives it the lowest number.
+        dir.listFiles { f -> f.name.startsWith(QUARANTINE_PREFIX) && f != copy }.orEmpty()
             .sortedByDescending { it.name.removePrefix(QUARANTINE_PREFIX).toLongOrNull() ?: 0 }
-            .drop(QUARANTINE_KEEP)
+            .drop(QUARANTINE_KEEP - 1)
             .forEach { it.delete() }
     }
 

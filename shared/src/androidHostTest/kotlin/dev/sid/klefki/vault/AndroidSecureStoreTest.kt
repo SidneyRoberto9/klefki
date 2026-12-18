@@ -31,6 +31,31 @@ class AndroidSecureStoreTest {
         assertContentEquals(byteArrayOf(9, 8, 7), vault.readBytes())
     }
 
+    // A clock that went back (RTC reset, manual date) gives the new copy the lowest number: it must still be kept.
+    @Test
+    fun aCopyMadeWithTheClockGoneBackIsKept() = runBlocking {
+        File(context.filesDir, "vault.bin").writeBytes(byteArrayOf(9, 8, 7))
+        val times = ArrayDeque(listOf(5_000L, 5_001L, 5_002L, 1_000L))
+        val store = AndroidSecureStore(context, now = { times.removeFirst() })
+        repeat(4) { store.quarantine() }
+
+        val kept = context.noBackupFilesDir.listFiles()!!.map { it.name }.sorted()
+        assertEquals(listOf("vault.bin.unreadable-1000", "vault.bin.unreadable-5001", "vault.bin.unreadable-5002"), kept)
+    }
+
+    @Test
+    fun twoCopiesInTheSameMillisecondAreBothKept() = runBlocking {
+        val vault = File(context.filesDir, "vault.bin")
+        val store = AndroidSecureStore(context, now = { 7L })
+        vault.writeBytes(byteArrayOf(1))
+        store.quarantine()
+        vault.writeBytes(byteArrayOf(2))
+        store.quarantine()
+
+        val copies = context.noBackupFilesDir.listFiles()!!.sortedBy { it.name }.map { it.readBytes().toList() }
+        assertEquals(listOf(listOf<Byte>(1), listOf<Byte>(2)), copies)
+    }
+
     // Reading never creates a Keystore key: a key that is (maybe only for now) not found leaves the real one alone.
     @Test
     fun aMissingKeyMakesTheVaultUnreadable() = runBlocking {
