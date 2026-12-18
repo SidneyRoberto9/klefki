@@ -29,8 +29,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +63,7 @@ fun SearchField(
             .fillMaxWidth()
             .height(KlefkiSpacing.touch)
             .background(KlefkiColors.surface2, shape)
-            .border(1.dp, if (highlighted) KlefkiColors.accent else Color.Transparent, shape)
+            .border(1.dp, if (highlighted) KlefkiColors.accent else KlefkiColors.controlBorder, shape)
             .padding(start = KlefkiSpacing.s3),
         horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
         verticalAlignment = Alignment.CenterVertically,
@@ -69,7 +72,7 @@ fun SearchField(
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.weight(1f).semantics { contentDescription = placeholder },
+            modifier = Modifier.weight(1f).semantics { text = AnnotatedString(placeholder) },
             textStyle = KlefkiType.md.copy(color = KlefkiColors.ink),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -83,7 +86,7 @@ fun SearchField(
                         if (query.isEmpty()) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (preview) Caret()
-                                BasicText(placeholder, style = KlefkiType.md.copy(color = KlefkiColors.inkFaint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                BasicText(placeholder, Modifier.clearAndSetSemantics {}, style = KlefkiType.md.copy(color = KlefkiColors.inkFaint), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         if (preview && query.isNotEmpty()) {

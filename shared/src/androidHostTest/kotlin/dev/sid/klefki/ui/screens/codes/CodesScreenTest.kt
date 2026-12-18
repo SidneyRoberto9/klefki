@@ -195,7 +195,7 @@ class CodesScreenTest {
         waitForIdle()
 
         onNodeWithText("1 conta").assertExists()
-        onNode(hasSetTextAction()).assertTextEquals("github")
+        onNode(hasSetTextAction()).assertTextEquals("Buscar conta", "github")
         assertEquals(1, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
         f.scope.cancel()
     }

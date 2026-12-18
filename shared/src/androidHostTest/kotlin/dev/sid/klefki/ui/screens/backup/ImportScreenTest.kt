@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.backup
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -64,7 +65,7 @@ class ImportScreenTest {
     private fun ComposeUiTest.openBackup(password: String = PASSWORD) {
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Senha do backup")
-        onNodeWithContentDescription("Senha").performTextInput(password)
+        onNode(hasFieldLabel("Senha")).performTextInput(password)
         onNodeWithText("Abrir").performClick()
     }
 
@@ -99,7 +100,7 @@ class ImportScreenTest {
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Senha do backup")
         listOf("klefki-2026-12-14.totp", "A mesma usada ao exportar", "Cancelar", "Abrir").forEach { onNodeWithText(it).assertExists() }
-        onNodeWithContentDescription("Senha").performTextInput("senha-errada")
+        onNode(hasFieldLabel("Senha")).performTextInput("senha-errada")
         capture("import-6-5-password")
         f.scope.cancel()
     }
@@ -202,7 +203,7 @@ class ImportScreenTest {
         show(f)
         onNodeWithText("Lista otpauth://").performClick()
         waitForIdle()
-        onNodeWithContentDescription("Links").performTextInput("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
+        onNode(hasFieldLabel("Links")).performTextInput("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
         onNodeWithText("Ver prévia").performClick()
         waitForText("Importar 1 conta")
         onNodeWithText("1 conta na lista").assertExists()

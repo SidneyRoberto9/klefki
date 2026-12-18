@@ -1,5 +1,6 @@
 package dev.sid.klefki
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -43,9 +44,9 @@ class AppFlowTest {
         waitForText("Digitar chave")
         onNodeWithText("Digitar chave").performClick()
         waitForText("Salvar conta")
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Conta").performTextInput("sid")
-        onNodeWithContentDescription("Segredo").performTextInput("JBSWY3DPEHPK3PXP")
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Conta")).performTextInput("sid")
+        onNode(hasFieldLabel("Segredo")).performTextInput("JBSWY3DPEHPK3PXP")
         onNodeWithText("Salvar conta").performClick()
         waitForText("GitHub")
         assertEquals(1, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
@@ -60,7 +61,7 @@ class AppFlowTest {
         waitForText("Editar")
         onNodeWithText("Editar").performClick()
         waitForText("Editar conta")
-        onNodeWithContentDescription("Apelido").performTextInput("Pessoal")
+        onNode(hasFieldLabel("Apelido")).performTextInput("Pessoal")
         onNodeWithText("Salvar").performClick()
         waitForText("Pessoal · sid")
 
@@ -69,8 +70,8 @@ class AppFlowTest {
         waitForText("Exportar backup")
         onNodeWithText("Exportar backup").performClick()
         waitForText("Confirmar senha")
-        onNodeWithContentDescription("Senha").performTextInput(PASSWORD)
-        onNodeWithContentDescription("Confirmar senha").performTextInput(PASSWORD)
+        onNode(hasFieldLabel("Senha")).performTextInput(PASSWORD)
+        onNode(hasFieldLabel("Confirmar senha")).performTextInput(PASSWORD)
         onNodeWithText("Exportar 1 conta").performClick()
         waitForText("Backup salvo")
         val file = platform.files.saved.single()
@@ -93,7 +94,7 @@ class AppFlowTest {
         waitForText("Backup do Klefki")
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Senha do backup")
-        onNodeWithContentDescription("Senha").performTextInput(PASSWORD)
+        onNode(hasFieldLabel("Senha")).performTextInput(PASSWORD)
         onNodeWithText("Abrir").performClick()
         waitForText("Importação concluída")
         onNodeWithText("Ver contas").performClick()

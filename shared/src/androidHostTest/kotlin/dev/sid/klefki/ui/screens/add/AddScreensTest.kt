@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.add
 
+import dev.sid.klefki.ui.hasFieldLabel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -414,9 +415,9 @@ class AddScreensTest {
         onNodeWithText("Salvar conta").assertIsNotEnabled()
         capture("add-3-5-empty")
 
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Conta").performTextInput("sidneyroberto9")
-        onNodeWithContentDescription("Segredo").performTextInput("jbsw y3dp eh")
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Conta")).performTextInput("sidneyroberto9")
+        onNode(hasFieldLabel("Segredo")).performTextInput("jbsw y3dp eh")
         waitForIdle()
         capture("add-3-3-enter")
         f.scope.cancel()
@@ -428,9 +429,9 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Conta").performTextInput("sidneyroberto9")
-        onNodeWithContentDescription("Segredo").performTextInput("jbsw-y3dp ehpk\n3pxp")
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Conta")).performTextInput("sidneyroberto9")
+        onNode(hasFieldLabel("Segredo")).performTextInput("jbsw-y3dp ehpk\n3pxp")
         waitForIdle()
         onNodeWithText("Salvar conta").assertIsEnabled()
         capture("add-3-5-filled")
@@ -449,13 +450,13 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Serviço").performImeAction()
-        onNodeWithContentDescription("Conta").assertIsFocused()
-        onNodeWithContentDescription("Conta").performImeAction()
-        onNodeWithContentDescription("Segredo").assertIsFocused()
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
-        onNodeWithContentDescription("Segredo").performImeAction()
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Serviço")).performImeAction()
+        onNode(hasFieldLabel("Conta")).assertIsFocused()
+        onNode(hasFieldLabel("Conta")).performImeAction()
+        onNode(hasFieldLabel("Segredo")).assertIsFocused()
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
+        onNode(hasFieldLabel("Segredo")).performImeAction()
         waitForIdle()
         assertEquals("GitHub", f.accounts.single().issuer)
         assertEquals(Route.Codes, f.app.route.value)
@@ -472,8 +473,8 @@ class AddScreensTest {
             }
         }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("Zeta")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("Zeta")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         mainClock.advanceTimeBy(1500)
@@ -488,14 +489,14 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Segredo").performTextInput("JBSW Y3DP EHPK 3PX1")
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Segredo")).performTextInput("JBSW Y3DP EHPK 3PX1")
         waitForIdle()
         val reason = "O 1 no fim não existe em Base32. Use só letras A–Z e números 2–7."
         onNodeWithText(reason).assertDoesNotExist()
         onNodeWithText("Salvar conta").assertIsNotEnabled()
 
-        onNodeWithContentDescription("Conta").performClick()
+        onNode(hasFieldLabel("Conta")).performClick()
         waitForIdle()
         onNodeWithText(reason).assertExists()
         onNodeWithText("Salvar conta").assertIsNotEnabled()
@@ -509,8 +510,8 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Avançado").performClick()
         waitForIdle()
         onNodeWithText("Dígitos").assertExists()
@@ -556,8 +557,8 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         capture("add-3-5-saving")
@@ -576,9 +577,9 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Conta").performTextInput("sidneyroberto9")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Conta")).performTextInput("sidneyroberto9")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         onNodeWithText("GitHub · sidneyroberto9 já está salva").assertExists()
@@ -595,8 +596,8 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         onNodeWithText("Não foi possível salvar a conta.").assertExists()
@@ -613,7 +614,7 @@ class AddScreensTest {
         f.open(Route.EnterKey)
         setContent { Phone { Host(f) } }
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
         onNodeWithContentDescription("Colar").performClick()
         waitForIdle()
         onNodeWithText("Salvar conta").assertIsEnabled()
@@ -645,8 +646,8 @@ class AddScreensTest {
         waitForIdle()
         onNodeWithText("Digitar chave").performClick()
         waitForIdle()
-        onNodeWithContentDescription("Serviço").performTextInput("GitHub")
-        onNodeWithContentDescription("Segredo").performTextInput(SECRET)
+        onNode(hasFieldLabel("Serviço")).performTextInput("GitHub")
+        onNode(hasFieldLabel("Segredo")).performTextInput(SECRET)
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         onNodeWithText("GitHub adicionada").assertExists()
