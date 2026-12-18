@@ -167,6 +167,18 @@ class RequestSheetTest {
     }
 
     @Test
+    fun sentAndSendingStatusesAreLiveRegions() = runComposeUiTest {
+        val f = Fixture("https://github.com")
+        show(f)
+        inSheet("Enviar").performClick()
+        waitForIdle()
+        inSheet("Enviado").assertExists()
+        onNode(hasText("Enviado") and !hasTestTag("account-row")).fetchSemanticsNode().config
+            .let { assertEquals(androidx.compose.ui.semantics.LiveRegionMode.Polite, it[androidx.compose.ui.semantics.SemanticsProperties.LiveRegion]) }
+        f.scope.cancel()
+    }
+
+    @Test
     fun sendingShowsTheAccountAndProgressFrame81() = runComposeUiTest {
         val f = Fixture("https://github.com", choices = mapOf("https://github.com" to "gh"), gated = true)
         show(f)
