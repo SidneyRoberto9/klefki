@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -25,10 +26,13 @@ import java.io.IOException
 import java.io.InputStream
 
 /** Must be created in `Activity.onCreate`: it registers ActivityResult launchers. */
-class AndroidFiles(private val activity: FragmentActivity) : Files {
+class AndroidFiles(private val activity: FragmentActivity) : Files, AutoCloseable {
     private var pending: CompletableDeferred<Uri?>? = null
 
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Cancels the helper scope; called when the Activity is really finishing. */
+    override fun close() = cleanup.cancel()
 
     private val createLauncher = activity.registerForActivityResult(CreateDocumentOfType()) { deliver(it, created = true) }
     private val openLauncher = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { deliver(it, created = false) }
@@ -51,7 +55,15 @@ class AndroidFiles(private val activity: FragmentActivity) : Files {
     override suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean {
         val uri = pick(created = true) { createLauncher.launch(mime to suggestedName) } ?: return false
         saveTo(uri, bytes)
+        lastSaved = uri
         return true
+    }
+
+    private var lastSaved: Uri? = null
+
+    override suspend fun readSaved(): ByteArray {
+        val uri = lastSaved ?: throw IOException("Nothing was saved.")
+        return read(uri).bytes
     }
 
     // The picker created the document before this runs; if the write never happens (cancelled first) or fails before

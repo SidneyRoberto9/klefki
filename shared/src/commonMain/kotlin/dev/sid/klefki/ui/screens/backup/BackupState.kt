@@ -92,6 +92,9 @@ class ExportState(private val app: AppState) {
             val bytes = BackupFile.write(vault, password)
             val saved = app.external { app.platform.files.save(name, BACKUP_MIME, bytes) }
             if (saved) {
+                // Provedores de arquivo podem truncar ou corromper em silêncio: só vale o que a leitura de volta decifra.
+                val back = BackupFile.read(app.platform.files.readSaved(), password).getOrThrow()
+                check(back.accounts.size == vault.accounts.size) { "Backup read back with a different account count." }
                 remember(vault.accounts.size)
                 next = ExportUi.Saved(name, vault.accounts.size, bytes.size)
             }

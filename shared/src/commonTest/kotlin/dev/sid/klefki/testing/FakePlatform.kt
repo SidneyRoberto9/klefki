@@ -207,6 +207,11 @@ class FakeFiles : Files {
         return true
     }
 
+    /** Quando não nulo, o provedor devolve só esse tanto de bytes ao reler (arquivo truncado). */
+    var truncateTo: Int? = null
+
+    override suspend fun readSaved(): ByteArray = saved.last().third.let { b -> truncateTo?.let { b.copyOf(minOf(it, b.size)) } ?: b }
+
     override suspend fun open(mimes: List<String>): PickedFile? {
         passGate()
         openError?.let { throw it }

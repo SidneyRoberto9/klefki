@@ -113,6 +113,18 @@ class BackupStateTest {
     }
 
     @Test
+    fun aProviderThatTruncatesTheFileFailsTheExportAndRecordsNothing() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.files.truncateTo = 10
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
+        assertNull(s.app.repo.vault.value.settings.lastBackupAt)
+    }
+
+    @Test
     fun cancelingThePickerLeavesTheFormAndDoesNotRecordABackup() = runTest {
         val s = Setup(this).load("GitHub")
         s.platform.files.saveResult = false
