@@ -133,6 +133,28 @@ class CloudSyncTest {
     }
 
     @Test
+    fun returningToTheAppPullsAtMostOncePerMinute() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        runCurrent()
+        advanceTimeBy(61_000)
+        val calls = server.calls
+
+        a.sync.onReturned()
+        runCurrent()
+        assertEquals(calls + 1, server.calls)
+        advanceTimeBy(30_000)
+        a.sync.onReturned()
+        runCurrent()
+        assertEquals(calls + 1, server.calls)
+        advanceTimeBy(31_000)
+        a.sync.onReturned()
+        runCurrent()
+        assertEquals(calls + 2, server.calls)
+    }
+
+    @Test
     fun aNewerRemoteIsMergedOnUnlock() = runTest {
         val server = server()
         val a = phone(server, "GitHub")

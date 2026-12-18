@@ -71,6 +71,7 @@ private val DEBOUNCE = 2.seconds
 private val BACKOFF = listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes)
 private const val WARN_AFTER_SECONDS = 3L * 24 * 3600
 private const val CONFLICT_RETRIES = 3
+private const val RETURN_INTERVAL = 60L
 private val PERMANENT = setOf(401, 404, 413)
 /** O texto de [CloudSyncError] quando o código não tem cofre no servidor; as telas o reconhecem por ele. */
 internal const val NO_VAULT_MESSAGE = "Não há cofre na nuvem com este código."
@@ -256,6 +257,17 @@ class CloudSync(
         val old = openVersion(n)
         repo.applyMerged { VaultMerge.restoreVersion(it, old, clockSeconds()) }
     }
+
+    /** Volta ao app com a lista no topo: puxa a nuvem no máximo uma vez por [RETURN_INTERVAL] s; o desbloqueio real usa [onUnlocked]. */
+    fun onReturned() {
+        val now = clockSeconds()
+        val last = lastReturnPull
+        if (last != null && now - last in 0 until RETURN_INTERVAL) return
+        lastReturnPull = now
+        onUnlocked()
+    }
+
+    private var lastReturnPull: Long? = null
 
     /** Busca a nuvem, funde se outro aparelho escreveu e envia o que estiver pendente. */
     fun onUnlocked() {

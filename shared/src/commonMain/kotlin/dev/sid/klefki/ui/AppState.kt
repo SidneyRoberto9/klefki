@@ -169,7 +169,7 @@ class AppState(
         if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
         if (_stack.value.last() == Route.Codes) {
             request.check()
-            cloud.onUnlocked()
+            cloud.onReturned()
         }
     }
 
