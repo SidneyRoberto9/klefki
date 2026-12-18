@@ -15,8 +15,11 @@ const same = (a, b) => crypto.timingSafeEqual(a, b)
 
 // Additive and idempotent: it only creates what is missing and never rewrites rows. One multi-statement
 // query is one transaction, and the advisory lock makes two instances starting together run it one after the other.
-export const migrate = (db) =>
+// ALTER TABLE takes ACCESS EXCLUSIVE even when the column exists, so it only runs when the column is missing, and
+// lock_timeout makes it fail (the server retries) instead of queueing every vault query behind a busy transaction.
+export const migrate = (db, { lockTimeout = '5s' } = {}) =>
   db.query(`
+    SET LOCAL lock_timeout = '${lockTimeout}';
     SELECT pg_advisory_xact_lock(7210001);
     CREATE TABLE IF NOT EXISTS vaults (
       id text PRIMARY KEY,
@@ -32,7 +35,30 @@ export const migrate = (db) =>
       created_at timestamptz NOT NULL,
       PRIMARY KEY (vault_id, version)
     );
-    ALTER TABLE vaults ADD COLUMN IF NOT EXISTS last_access_at timestamptz NOT NULL DEFAULT now()`)
+    DO $$ BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'vaults' AND column_name = 'last_access_at'
+      ) THEN
+        ALTER TABLE vaults ADD COLUMN last_access_at timestamptz NOT NULL DEFAULT now();
+      END IF;
+    END $$`)
+
+// Settings from the environment: a bad value must never make the relay delete data or fail every write.
+export const expireDaysOf = (v) => {
+  if (v === undefined) return 400
+  if (Number.isInteger(v) && v >= 30) return v
+  console.warn('CLOUD_EXPIRE_DAYS must be an integer of at least 30; using 400')
+  return 400
+}
+export const keepVersionsOf = (v) => {
+  if (v === undefined) return 10
+  if (!Number.isFinite(v)) {
+    console.warn('CLOUD_KEEP_VERSIONS must be a number; using 10')
+    return 10
+  }
+  return Math.min(100, Math.max(2, Math.floor(v))) // two at least: the "previous version" must exist
+}
 
 // Keep the newest `keep` versions (versions are written as current + 1, so they are contiguous).
 const prune = (c, id, newest, keep) =>
@@ -43,15 +69,17 @@ export const expireVaults = async (db, days, t) =>
   (await db.query('DELETE FROM vaults WHERE last_access_at < $1', [new Date(t - days * DAY)])).rowCount
 
 export function createCloud({ db, maxVaults = 500, keepVersions = 10, now = Date.now }) {
-  const keep = Math.max(2, Math.floor(keepVersions) || 10) // two at least: the "previous version" must exist
+  const keep = keepVersionsOf(keepVersions)
 
   // Reads count as access, but at most one write a day per vault.
   const touch = (id) =>
-    db.query('UPDATE vaults SET last_access_at = $2 WHERE id = $1 AND last_access_at < $3', [
-      id,
-      new Date(now()),
-      new Date(now() - DAY),
-    ])
+    db
+      .query('UPDATE vaults SET last_access_at = $2 WHERE id = $1 AND last_access_at < $3', [
+        id,
+        new Date(now()),
+        new Date(now() - DAY),
+      ])
+      .catch((err) => console.error('touch error', err?.code ?? err?.name)) // best effort: the read still succeeds
 
   // ponytail: in memory, resets on restart; move to a table if restarts become a way around the quotas.
   const created = new Map() // ip -> creation times (ms)

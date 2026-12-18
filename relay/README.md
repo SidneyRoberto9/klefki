@@ -39,8 +39,8 @@ The image runs as the non-root `node` user and has a health check on `/healthz`.
 | `PORT` | `8080` | Port the HTTP server listens on. |
 | `DATABASE_URL` | unset | Postgres connection string. Without it the vault routes answer `503`; with it the tables are created or upgraded on start (additively, existing rows are kept; see Migration), retried every 30 s while the database is unreachable (the vault routes answer `503` until then; pairing keeps working). |
 | `MAX_VAULTS` | `500` | Most vaults the server holds in total; a new one beyond that gets `507`. |
-| `CLOUD_KEEP_VERSIONS` | `10` | Versions kept per vault (at least `2`). Older ones are deleted on each write. |
-| `CLOUD_EXPIRE_DAYS` | `400` | A vault not read or written for this many days is deleted, with its versions. Checked hourly. |
+| `CLOUD_KEEP_VERSIONS` | `10` | Versions kept per vault, between `2` and `100` (out-of-range values are clamped, a non-number falls back to `10` with a warning). Older ones are deleted on each write. |
+| `CLOUD_EXPIRE_DAYS` | `400` | A vault not read or written for this many days is deleted, with its versions. Checked hourly. Must be an integer of at least `30`; anything else logs a warning and uses `400`, so a typo never deletes vaults. |
 | `MAX_ENTRIES_PER_IP` | `200` | Live pairing slots one IP may hold; more is `429`. |
 | `MAX_WAITS_PER_IP` | `100` | Open long polls (`wait` > 0) one IP may hold; more is `429`. |
 | `MAX_CONNECTIONS` | `2000` | `server.maxConnections`: sockets beyond it are closed at once. |
@@ -100,7 +100,7 @@ Behaviour to know:
 On start the relay runs one idempotent transaction (guarded by a Postgres advisory lock, so two
 instances starting together do not collide): `CREATE TABLE IF NOT EXISTS` for `vaults` and `versions`, then
 `ALTER TABLE vaults ADD COLUMN IF NOT EXISTS last_access_at timestamptz NOT NULL DEFAULT now()`.
-It never rewrites or deletes rows; existing vaults get the migration time as their last access.
+The `ALTER` runs only when the column is missing (it takes an exclusive table lock), and the migration sets `lock_timeout = 5s`, so a busy table makes it fail and retry (every 30 s) instead of stalling the running relay. It never rewrites or deletes rows; existing vaults get the migration time as their last access.
 An older relay can still run against the upgraded table (the column has a default). Lowering
 `CLOUD_KEEP_VERSIONS` prunes surplus versions at the next write of each vault.
 

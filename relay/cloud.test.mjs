@@ -278,3 +278,88 @@ test('with the database down at start the server answers, vault routes are 503 u
   for (let i = 0; i < 50 && (await vault()).status === 503; i++) await new Promise((r) => setTimeout(r, 20))
   assert.equal((await vault()).status, 404)
 })
+
+const gone = async (v) => (await pool.query('SELECT 1 FROM vaults WHERE id = $1', [v.id])).rowCount === 0
+
+test('a bad CLOUD_EXPIRE_DAYS warns and falls back to 400 days instead of deleting vaults', { skip }, async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {})
+  for (const bad of [-1, 0.001, 1, 29, NaN, Infinity, '7']) {
+    const { base, clock } = await start(t, { expireDays: bad, sweepMs: 20 })
+    const v = newVault(t)
+    assert.equal((await put(base, v, 0)).status, 200)
+    clock.t += 60 * DAY
+    await new Promise((r) => setTimeout(r, 120))
+    assert.ok(!(await gone(v)), `expireDays ${bad}`)
+  }
+  assert.equal(warn.mock.callCount(), 7)
+})
+
+test('CLOUD_KEEP_VERSIONS is a finite integer between 2 and 100', { skip }, async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  const v = newVault(t)
+  const inf = await start(t, { keepVersions: Infinity })
+  for (let i = 0; i < 12; i++) assert.equal((await put(inf.base, v, i)).status, 200)
+  assert.equal((await versionsOf(inf.base, v)).length, 10)
+  const huge = await start(t, { keepVersions: 5000 })
+  for (let i = 12; i < 112; i++) {
+    if (i % 50 === 0) huge.clock.t += HOUR + 1 // 60 writes an hour per vault
+    assert.equal((await put(huge.base, v, i)).status, 200)
+  }
+  assert.equal((await versionsOf(huge.base, v)).length, 100)
+})
+
+test('migrate does not lock the table when the column already exists', { skip, timeout: 4000 }, async (t) => {
+  const holder = await pool.connect()
+  t.after(async () => {
+    await holder.query('ROLLBACK').catch(() => {})
+    holder.release()
+  })
+  await holder.query('BEGIN')
+  await holder.query('SELECT count(*) FROM vaults')
+  const started = Date.now()
+  await migrate(pool)
+  assert.ok(Date.now() - started < 1500, 'migrate waited for an open transaction')
+  await holder.query('ROLLBACK')
+})
+
+test('migrate gives up fast instead of queueing an ALTER behind a busy table', { skip }, async (t) => {
+  const pg = (await import('pg')).default
+  const opts = { connectionString: url, options: '-c search_path=klefki_lock_test' }
+  await pool.query('DROP SCHEMA IF EXISTS klefki_lock_test CASCADE')
+  await pool.query('CREATE SCHEMA klefki_lock_test')
+  const a = new pg.Client(opts)
+  const b = new pg.Client(opts)
+  await a.connect()
+  await b.connect()
+  t.after(async () => {
+    await a.end()
+    await b.end()
+    await pool.query('DROP SCHEMA klefki_lock_test CASCADE')
+  })
+  await a.query(`
+    CREATE TABLE vaults (id text PRIMARY KEY, token_hash bytea NOT NULL, delete_hash bytea NOT NULL, version int NOT NULL, created_at timestamptz NOT NULL);
+    CREATE TABLE versions (vault_id text REFERENCES vaults ON DELETE CASCADE, version int, blob text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (vault_id, version))`)
+  await a.query('BEGIN')
+  await a.query('SELECT count(*) FROM vaults')
+  const started = Date.now()
+  await assert.rejects(migrate(b, { lockTimeout: '200ms' }), { code: '55P03' })
+  assert.ok(Date.now() - started < 3000)
+  await a.query('ROLLBACK')
+  await migrate(b)
+  assert.equal((await b.query('SELECT last_access_at FROM vaults')).rowCount, 0)
+})
+
+test('a failing access update does not fail a read', { skip }, async (t) => {
+  const failing = {
+    query: (sql, params) =>
+      /SET last_access_at = \$2 WHERE id = \$1 AND/.test(sql) ? Promise.reject(new Error('boom')) : pool.query(sql, params),
+    connect: () => pool.connect(),
+  }
+  const err = t.mock.method(console, 'error', () => {})
+  const { base } = await start(t, { db: failing })
+  const v = newVault(t)
+  assert.equal((await put(base, v, 0)).status, 200)
+  assert.equal((await get(base, v)).status, 200)
+  assert.equal((await get(base, v, '/versions')).status, 200)
+  assert.ok(err.mock.callCount() >= 2)
+})

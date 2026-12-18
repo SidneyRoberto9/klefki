@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { createCloud, expireVaults, migrate } from './cloud.mjs'
+import { createCloud, expireDaysOf, expireVaults, keepVersionsOf, migrate } from './cloud.mjs'
 
 const CHANNEL = /^[A-Za-z0-9_-]{22}$/
 const SLOTS = new Set(['pair', 'req', 'res'])
@@ -24,12 +24,14 @@ export function createRelay({
   now = Date.now,
   db,
   maxVaults,
-  keepVersions,
-  expireDays = 400,
+  keepVersions: keepOpt,
+  expireDays: expireOpt,
   sweepMs = 3_600_000,
   migrateOnStart = false,
   retryMs = 30_000,
 } = {}) {
+  const keepVersions = keepVersionsOf(keepOpt)
+  const expireDays = expireDaysOf(expireOpt)
   // With migrateOnStart the vault routes answer 503 until the tables exist; a database that is down never stops pairing.
   let cloud = db && !migrateOnStart ? createCloud({ db, maxVaults, keepVersions, now }) : null
   let retry
@@ -253,12 +255,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     db.on('error', (err) => console.error('db error', err.code ?? err.name))
   }
   const num = (name) => Number(process.env[name]) || undefined
+  const strict = (name) => (process.env[name] === undefined ? undefined : Number(process.env[name])) // bad values reach the validators and warn
   createRelay({
     trustProxy: process.env.TRUST_PROXY === '1',
     db,
     maxVaults: num('MAX_VAULTS'),
-    keepVersions: num('CLOUD_KEEP_VERSIONS'),
-    expireDays: num('CLOUD_EXPIRE_DAYS'),
+    keepVersions: strict('CLOUD_KEEP_VERSIONS'),
+    expireDays: strict('CLOUD_EXPIRE_DAYS'),
     maxEntriesPerIp: num('MAX_ENTRIES_PER_IP'),
     maxWaitsPerIp: num('MAX_WAITS_PER_IP'),
     maxConnections: num('MAX_CONNECTIONS'),
