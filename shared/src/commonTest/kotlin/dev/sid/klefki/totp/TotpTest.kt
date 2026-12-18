@@ -36,12 +36,6 @@ class TotpTest {
     fun sixDigitsTruncates() = assertEquals("287082", Totp.code(params(HashAlgorithm.SHA1, 6), 59))
 
     @Test
-    fun secondsLeft() {
-        assertEquals(1, Totp.secondsLeft(params(HashAlgorithm.SHA1), 59))
-        assertEquals(30, Totp.secondsLeft(params(HashAlgorithm.SHA1), 60))
-    }
-
-    @Test
     fun paramsEqualByContent() =
         assertEquals(params(HashAlgorithm.SHA1), params(HashAlgorithm.SHA1))
 
@@ -79,17 +73,5 @@ class TotpTest {
         assertEquals(Totp.code(p, 30), Totp.code(p, 59))
         assertEquals("755224", Totp.code(p, 29))
         assertEquals("287082", Totp.code(p, 30))
-    }
-
-    @Test
-    fun secondsLeftAtPeriodEdges() {
-        val p30 = params(HashAlgorithm.SHA1)
-        assertEquals(30, Totp.secondsLeft(p30, 0))
-        assertEquals(1, Totp.secondsLeft(p30, 29))
-        assertEquals(30, Totp.secondsLeft(p30, 30))
-        val p60 = TotpParams(secrets.getValue(HashAlgorithm.SHA1).encodeToByteArray(), periodSeconds = 60)
-        assertEquals(60, Totp.secondsLeft(p60, 60))
-        assertEquals(1, Totp.secondsLeft(p60, 119))
-        assertEquals(31, Totp.secondsLeft(p60, 89))
     }
 }

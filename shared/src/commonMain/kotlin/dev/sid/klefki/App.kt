@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -47,7 +46,6 @@ import dev.sid.klefki.ui.screens.settings.ClockSyncScreen
 import dev.sid.klefki.ui.screens.settings.SettingsScreen
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
-import dev.sid.klefki.ui.theme.KlefkiType
 import dev.sid.klefki.ui.theme.LocalReduceMotion
 import dev.sid.klefki.ui.theme.rememberEnter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,16 +125,7 @@ internal fun AppRoutes(app: AppState) {
             Route.CloudPrevious -> PreviousVersionScreen(app)
             Route.PairedComputers -> ComputersScreen(app)
             Route.PairComputer -> PairScreen(app)
-            else -> Placeholder(route)
         }
     }
-    }
-}
-
-// Telas das próximas tasks: só marcam o destino até existirem.
-@Composable
-private fun Placeholder(route: Route) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        BasicText(route.toString(), style = KlefkiType.md.copy(color = KlefkiColors.inkDim))
     }
 }

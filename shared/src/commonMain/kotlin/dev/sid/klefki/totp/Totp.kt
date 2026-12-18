@@ -59,7 +59,4 @@ object Totp {
         repeat(params.digits) { mod *= 10 }
         return (bin % mod).toString().padStart(params.digits, '0')
     }
-
-    fun secondsLeft(params: TotpParams, epochSeconds: Long): Int =
-        params.periodSeconds - (epochSeconds % params.periodSeconds).toInt()
 }

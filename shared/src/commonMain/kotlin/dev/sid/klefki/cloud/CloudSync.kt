@@ -154,10 +154,6 @@ class CloudSync(
         RecoveryCode.encode(rootOf(c))
     }
 
-    suspend fun enable() {
-        activate()
-    }
-
     /** Desliga sem tocar no servidor; a raiz fica guardada para [activate] usar as mesmas palavras. */
     suspend fun disable() = mutex.withLock {
         pending?.cancel()
