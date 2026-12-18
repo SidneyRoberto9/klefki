@@ -161,7 +161,10 @@ try {
   const valueB = await pageB.inputValue("#otp");
   ok("navigate away: field empty", valueB === "", `value="${valueB}"`);
   ok("navigate away: form never submitted", (await pageB.evaluate(() => window.__submits)) === 0, "submits=0");
-  await phone.waitRequest(B); // the reloaded page asks again: read it now so it cannot be mistaken for the next one
+  // The reloaded page asks again: read it now so it cannot be mistaken for the next one. That request keeps waiting for a
+  // live tab, so the next tab would get "busy" (and retry) until it ends: closing this tab ends it at once.
+  await phone.waitRequest(B);
+  await pageB.close();
   await pop.close();
 
   // --- 4. phone has no account for the site

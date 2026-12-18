@@ -5,6 +5,7 @@
   --color-surface-2: #1f2125;
   --color-line: #2b2e33;
   --color-line-hover: #41454c;
+  --color-control-line: #6f747b; /* outline of an input: 3.4:1 on the field, 4:1 on the page (WCAG 1.4.11) */
   --color-ink: #e8e9eb;
   --color-ink-dim: #a2a6ad;
   --color-ink-faint: #8a8f97;
@@ -40,12 +41,12 @@
 @font-face {
   font-family: "JetBrains Mono";
   font-weight: 400;
-  src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2");
 }
 @font-face {
   font-family: "JetBrains Mono";
   font-weight: 600;
-  src: url("fonts/JetBrainsMono-SemiBold.ttf") format("truetype");
+  src: url("fonts/JetBrainsMono-SemiBold.woff2") format("woff2");
 }
 
 * {

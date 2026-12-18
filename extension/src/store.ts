@@ -3,7 +3,9 @@ export const DEFAULT_RELAY = "https://relay.naofoibugfoifeature.com.br";
 
 export type Pending = { priv: CryptoKey; pub: string; channel: string; relay: string; name: string; expiresAt: number };
 export type Session = { key: CryptoKey; channel: string; relay: string; device: string; pairedAt: number };
-export type Values = { pending: Pending; session: Session; relay: string };
+// The request in flight, so a restarted service worker can pick it up again (the phone already has it).
+export type Stored = { id: string; tabId: number; origin: string; ts: number; nonce: string };
+export type Values = { pending: Pending; session: Session; relay: string; request: Stored };
 
 export interface Store {
   get<K extends keyof Values>(k: K): Promise<Values[K] | undefined>;

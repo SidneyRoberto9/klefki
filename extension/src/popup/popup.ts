@@ -1,12 +1,17 @@
 // Popup: one state at a time, drawn from the snapshot the service worker keeps (src/messages.ts).
 import { renderSVG } from "uqr";
-import type { Message, RequestReply, Snapshot } from "../messages.ts";
+import type { Message, PopupState, RequestReply, Snapshot } from "../messages.ts";
+import { UNPAIR_NOTE } from "../texts.ts";
 
 const send = <T>(m: Message): Promise<T> => chrome.runtime.sendMessage(m);
 const body = document.getElementById("body")!;
 const deviceLabel = document.getElementById("device")!;
+const status = document.getElementById("status")!; // the live region: what a state change says, without the countdown
 let shown = "";
 let tick: number | undefined;
+let confirming = false; // "Desparear" was pressed and the confirmation is on screen
+const FRESH_MS = 10 * 60_000; // a pairing this young still shows "Não foi você?"
+const NEEDS_ACTION = new Set<PopupState>(["unpaired", "expired", "nomatch", "notfilled", "nofield", "offline"]);
 
 type Kid = Node | string;
 const el = (tag: string, cls: string | null, ...kids: Kid[]) => {
@@ -30,7 +35,7 @@ const icon = (name: keyof typeof ICONS) => {
   return document.importNode(doc.documentElement, true);
 };
 
-type Tone = "primary" | "secondary" | "ghost";
+type Tone = "primary" | "secondary" | "ghost" | "danger";
 const button = (label: string, tone: Tone, onClick: () => void) => {
   const b = el("button", "bt", label) as HTMLButtonElement;
   b.type = "button";
@@ -71,9 +76,16 @@ const timer = (deadline: number) => {
   return root;
 };
 
+const askUnpair = () => {
+  confirming = true;
+  void refresh();
+};
+
 const qr = (uri: string) => {
   const svg = renderSVG(uri, { ecc: "M", border: 2, whiteColor: "#e8e9eb", blackColor: "#0f1011" });
   const box = el("div", "qr");
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", "QR de pareamento. Leia com o Klefki no celular.");
   box.dataset.pairUri = uri; // read by the end-to-end test
   box.append(document.importNode(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement, true));
   return box;
@@ -101,12 +113,30 @@ const views = (s: Snapshot): Kid[] => {
         el("p", "hint", "O QR vale por 2 min. O pareamento é cifrado de ponta a ponta."),
       ];
     case "idle": {
+      if (confirming) {
+        return [
+          el("p", "title", "Desparear este computador?"),
+          el("p", "sub", UNPAIR_NOTE),
+          button("Voltar", "secondary", () => {
+            confirming = false;
+            void refresh();
+          }),
+          button("Desparear", "danger", async () => {
+            confirming = false;
+            await act({ type: "unpair" })();
+          }),
+        ];
+      }
       const d = new Date(s.pairedAt ?? Date.now());
+      const fresh = Date.now() - (s.pairedAt ?? 0) < FRESH_MS;
+      const notYou = el("button", null, "Desparear");
+      notYou.addEventListener("click", askUnpair);
       return [
         el("p", "title", "Nenhum pedido aberto"),
         el("p", "sub", "Quando uma página pedir o código, o pedido aparece aqui."),
-        el("div", "device", icon("phone"), s.device ?? "", el("span", "when", `pareado em ${d.getDate()} ${month[d.getMonth()]}`)),
-        button("Desparear", "ghost", act({ type: "unpair" })),
+        el("div", "device", icon("phone"), `Pareado com ${s.device ?? "o celular"}`, el("span", "when", `em ${d.getDate()} ${month[d.getMonth()]}`)),
+        ...(fresh ? [el("p", "sub", "Não foi você? ", notYou, ".")] : []),
+        button("Desparear", "ghost", askUnpair),
       ];
     }
     case "waiting":
@@ -138,7 +168,7 @@ const views = (s: Snapshot): Kid[] => {
     case "nomatch":
       return [
         el("p", "title", "O celular não tem conta para ", strong(site)),
-        el("p", "sub", "Se você não abriu este site de propósito, feche a aba."),
+        el("p", "sub", "Se o código deste site chega por SMS ou e-mail, ignore. Se você não abriu este site de propósito, feche a aba."),
         button("Fechar", "ghost", async () => {
           await send({ type: "request:cancel" });
           window.close();
@@ -171,12 +201,17 @@ const views = (s: Snapshot): Kid[] => {
 const refresh = async () => {
   const tab = await activeTab();
   const s = await send<Snapshot>({ type: "state", tabId: tab?.id });
-  const key = JSON.stringify(s);
+  if (s.state !== "idle") confirming = false;
+  const key = JSON.stringify([s, confirming]);
   if (key === shown) return;
   shown = key;
   window.clearInterval(tick);
   deviceLabel.textContent = s.device ? `${s.device} · pareado` : "não pareado";
   body.replaceChildren(...views(s));
+  status.textContent = [...body.querySelectorAll(".title, .sub")].map((n) => n.textContent).join(". ");
+  // The new state is announced by the live region (#body); a state that waits for a click also gets the focus, which the
+  // replaced buttons took with them. The confirmation puts it on "Voltar", the safe answer.
+  if (NEEDS_ACTION.has(s.state) || confirming) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
 };
 
 // The open port tells the service worker a popup is showing (it keeps renewing the QR) and pings on every change.

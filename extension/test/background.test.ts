@@ -58,6 +58,8 @@ const makeRelay = () => {
   const r = {
     down: false,
     hangPut: false,
+    failDelete: false,
+    hangDelete: false,
     slots,
     log,
     put(channel: string, slot: string, blob: string) {
@@ -82,6 +84,8 @@ const makeRelay = () => {
         return new Response(null, { status: 204 });
       }
       if (method === "DELETE") {
+        if (r.failDelete) return new Response(null, { status: 500 });
+        if (r.hangDelete) return new Promise<Response>((_, fail) => init.signal?.addEventListener("abort", () => fail(new DOMException("aborted", "AbortError"))));
         slots.delete(key);
         return new Response(null, { status: 204 });
       }
@@ -102,47 +106,54 @@ const makeRelay = () => {
   return r;
 };
 
-const setup = () => {
-  const clock = makeClock();
-  const relay = makeRelay();
-  const store = memoryStore();
-  const urls = new Map<number, string | undefined>();
-  const sentOpts: unknown[] = [];
-  const sent: { tabId: number; msg: any }[] = [];
-  const badges: [string, string | undefined][] = [];
-  const env = {
-    clock,
-    relay,
-    store,
-    urls,
-    sent,
-    sentOpts,
-    badges,
-    fillReply: { filled: true } as { filled: boolean },
-    changes: 0,
-  };
-  const bg = createBackground({
-    store,
-    fetch: relay.fetch as typeof fetch,
-    now: clock.now,
-    setTimeout: clock.setTimeout,
-    clearTimeout: clock.clearTimeout,
+const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null }) =>
+  createBackground({
+    store: env.store,
+    fetch: env.relay.fetch as typeof fetch,
+    now: env.clock.now,
+    setTimeout: env.clock.setTimeout,
+    clearTimeout: env.clock.clearTimeout,
     tabs: {
       get: async (id) => {
-        if (!urls.has(id)) throw new Error("no tab");
-        return { url: urls.get(id) };
+        if (!env.urls.has(id)) throw new Error("no tab");
+        return { url: env.urls.get(id) };
       },
       sendMessage: async (tabId, msg, opts) => {
-        sent.push({ tabId, msg });
-        sentOpts.push(opts);
+        if (msg.type === "probe") {
+          env.probed.push(tabId);
+          if (!env.probeReply) throw new Error("no content script");
+          return env.probeReply;
+        }
+        if (msg.type === "arm") {
+          env.armed.push({ tabId, nonce: msg.nonce });
+          return undefined;
+        }
+        env.sent.push({ tabId, msg });
+        env.sentOpts.push(opts);
         return msg.type === "fill" ? env.fillReply : undefined;
       },
     },
-    badge: (text, color) => void badges.push([text, color]),
+    badge: (text, color) => void env.badges.push([text, color]),
     deviceName: () => "Chrome · Linux",
     defaultRelay: RELAY,
   });
-  return Object.assign(env, { bg });
+
+const setup = () => {
+  const env = {
+    clock: makeClock(),
+    relay: makeRelay(),
+    store: memoryStore(),
+    urls: new Map<number, string | undefined>(),
+    sent: [] as { tabId: number; msg: any }[],
+    sentOpts: [] as unknown[],
+    armed: [] as { tabId: number; nonce: string }[],
+    badges: [] as [string, string | undefined][],
+    fillReply: { filled: true } as { filled: boolean },
+    probed: [] as number[],
+    probeReply: null as { found: boolean } | null,
+    changes: 0,
+  };
+  return Object.assign(env, { bg: makeBg(env) });
 };
 type Env = ReturnType<typeof setup>;
 
@@ -213,7 +224,7 @@ test("pair:start makes a 22-char channel and long-polls the pair slot", async ()
   assert.equal(p.relay, RELAY);
   assert.equal(p.name, "Chrome · Linux");
   await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
-  assert.deepEqual(e.relay.log[0], { method: "GET", channel: p.channel, slot: "pair", wait: "25" });
+  assert.deepEqual(e.relay.log[0], { method: "GET", channel: p.channel, slot: "pair", wait: "20" });
   assert.equal(snap.pairExpiresAt, e.clock.now() + 2 * 60_000);
 });
 
@@ -360,7 +371,7 @@ test("a code is filled only through the tab on the same origin and shows filled 
   await readReq(e, phone);
   await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
   await waitState(e, "filled");
-  assert.deepEqual(e.sent, [{ tabId: 7, msg: { type: "fill", code: "482913", origin: "https://github.com" } }]);
+  assert.deepEqual(e.sent, [{ tabId: 7, msg: { type: "fill", code: "482913", origin: "https://github.com", nonce: e.armed[0].nonce } }]);
   assert.deepEqual(e.sentOpts, [{ frameId: 0 }]); // top frame only
   assert.deepEqual(e.badges.at(-1), [" ", OK]);
   await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
@@ -421,7 +432,7 @@ test("a second request cancels the first: only the newest counts", async () => {
   await phoneAnswers(e, phone, { t: "code", id: second, c: "222222" });
   e.clock.advance(1000); // end of the back-off after the stale blob
   await waitState(e, "filled");
-  assert.deepEqual(e.sent.at(-1), { tabId: 2, msg: { type: "fill", code: "222222", origin: "https://gitlab.com" } });
+  assert.deepEqual(e.sent.at(-1), { tabId: 2, msg: { type: "fill", code: "222222", origin: "https://gitlab.com", nonce: e.armed.at(-1)!.nonce } });
 });
 
 test("a response with a foreign id is ignored and the request keeps waiting", async () => {
@@ -556,4 +567,204 @@ test("a relay that hangs on the PUT still ends in expired after 60 s", async () 
   assert.equal((await state(e)).state, "waiting");
   e.clock.advance(60_000);
   await waitState(e, "expired");
+});
+
+// ---------- MV3 lifecycle (EXT-001, EXT-002, SEC-007, PERF-003) ----------
+
+const settle = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+
+test("no fetch outlives 28 s: long-polls wait 20 s with a 27 s timeout", async () => {
+  const timeouts: number[] = [];
+  const real = AbortSignal.timeout;
+  AbortSignal.timeout = (ms: number) => (timeouts.push(ms), real.call(AbortSignal, ms));
+  try {
+    const { e, phone } = await pair();
+    await request(e, 1, "https://github.com");
+    await readReq(e, phone);
+    await until(() => e.relay.count("GET", "res") > 0, "res long-poll");
+    assert.ok(e.relay.log.filter((l) => l.method === "GET").every((l) => l.wait === "20"));
+    assert.equal(Math.max(...timeouts), 27_000);
+  } finally {
+    AbortSignal.timeout = real;
+  }
+});
+
+test("a request from another tab or origin while one is waiting gets busy; the first keeps waiting with one PUT", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  const a = (await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/x"))) as RequestReply;
+  assert.equal(a.ok, true);
+  await readReq(e, phone);
+  const b = await e.bg.handle({ type: "request", origin: "https://gitlab.com" }, content(2, "https://gitlab.com/x"));
+  assert.deepEqual(b, { ok: false, error: "busy" });
+  const s = await state(e);
+  assert.equal(s.state, "waiting");
+  assert.equal(s.tabId, 1);
+  assert.equal(e.relay.count("PUT", "req"), 1);
+  // the same tab asking again, or the popup choosing another tab, still replaces the request
+  assert.equal(((await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/x"))) as RequestReply).ok, true);
+  assert.equal(((await e.bg.handle({ type: "request", tabId: 2, origin: "https://gitlab.com" })) as RequestReply).ok, true);
+  assert.equal((await state(e)).tabId, 2);
+});
+
+test("a request from another tab is accepted once the first one has finished", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/x"));
+  await readReq(e, phone);
+  e.clock.advance(60_000);
+  await waitState(e, "expired");
+  const b = (await e.bg.handle({ type: "request", origin: "https://gitlab.com" }, content(2, "https://gitlab.com/x"))) as RequestReply;
+  assert.equal(b.ok, true);
+});
+
+test("a pair slot that cannot be emptied within the phone's 10 s window is not accepted late: a new QR replaces it", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  const first = parsePairUri(((await e.bg.handle({ type: "pair:start" })) as Snapshot).pairUri!);
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  e.relay.hangDelete = true;
+  await phonePairs(e);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "first delete");
+  for (let i = 0; i < 12; i++) (e.clock.advance(1000), await settle());
+  assert.ok(e.relay.count("DELETE", "pair") <= 3);
+  assert.equal(await e.store.get("session"), undefined);
+  const now = await state(e);
+  assert.equal(now.state, "pairing");
+  assert.notEqual(parsePairUri(now.pairUri!).channel, first.channel, "the QR that was burned is not reused");
+  e.relay.hangDelete = false;
+  e.relay.slots.delete(`${first.channel}/pair`);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(await e.store.get("session"), undefined, "the old blob is not looked at again");
+});
+
+test("a DELETE of the pair slot that fails fast is retried within the window, and then the QR is replaced", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  e.relay.failDelete = true;
+  await phonePairs(e);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "first delete");
+  for (let i = 0; i < 2; i++) (e.clock.advance(1000), await settle());
+  assert.equal(e.relay.count("DELETE", "pair"), 3, "three tries, one second apart");
+  assert.equal(await e.store.get("session"), undefined);
+  await waitState(e, "unpaired"); // no popup open: the burned QR is dropped
+});
+
+test("a request survives a service worker restart: the new worker resumes it without a second PUT", async () => {
+  const { e, phone } = await pair();
+  const id = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  await until(() => e.relay.count("GET", "res") > 0, "res long-poll");
+  const first = e.armed.length;
+  const reborn = makeBg(e); // memory gone, store and relay survive
+  const s = (await reborn.handle({ type: "state" })) as Snapshot;
+  assert.equal(s.state, "waiting");
+  assert.equal(s.tabId, 7);
+  assert.equal(e.relay.count("PUT", "req"), 1);
+  assert.equal(e.armed.length, first, "the tab still holds its nonce");
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await until(() => e.sent.some((m) => m.msg.type === "fill"), "fill by the resumed worker");
+  assert.equal(e.sent.at(-1)!.msg.nonce, e.armed[0].nonce);
+});
+
+test("a stored request past its 60 s, a settled one and an unpaired one are not resumed", async () => {
+  const { e, phone } = await pair();
+  await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  e.clock.advance(61_000);
+  await waitState(e, "expired");
+  assert.equal(await e.store.get("request"), undefined, "settled: nothing to resume");
+  await e.store.set("request", { id: "x", tabId: 7, origin: "https://github.com", ts: e.clock.now() - 61_000, nonce: "n" });
+  assert.equal(((await makeBg(e).handle({ type: "state" })) as Snapshot).state, "idle");
+  await e.store.set("request", { id: "y", tabId: 7, origin: "https://github.com", ts: e.clock.now(), nonce: "n" });
+  await e.bg.handle({ type: "unpair" });
+  assert.equal(await e.store.get("request"), undefined);
+  assert.equal(((await makeBg(e).handle({ type: "state" })) as Snapshot).state, "unpaired");
+});
+
+test("fill carries the nonce the tab was armed with, new for each request", async () => {
+  const { e, phone } = await pair();
+  const first = await request(e, 7, "https://github.com");
+  await readReq(e, phone);
+  assert.equal(e.armed.length, 1);
+  assert.equal(e.armed[0].tabId, 7);
+  assert.ok(e.armed[0].nonce.length >= 16);
+  await phoneAnswers(e, phone, { t: "code", id: first, c: "482913" });
+  await waitState(e, "filled");
+  assert.equal(e.sent.at(-1)!.msg.nonce, e.armed[0].nonce);
+  await e.bg.handle({ type: "request:cancel" });
+  e.relay.slots.delete(`${phone.channel}/req`);
+  await request(e, 7, "https://github.com");
+  assert.notEqual(e.armed[1].nonce, e.armed[0].nonce);
+});
+
+test("a foreign blob that stays in the res slot is looked at no more than 10 times in 60 s", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
+  for (let i = 0; i < 59; i++) (e.clock.advance(1000), await settle(4));
+  const gets = e.relay.count("GET", "res");
+  assert.ok(gets >= 5 && gets <= 10, `${gets} GETs`);
+  assert.equal((await state(e)).state, "waiting");
+});
+
+// ---------- fix round ----------
+
+test("the same tab asking from a new origin replaces its own request instead of getting busy", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://sso.example/x");
+  await e.bg.handle({ type: "request", origin: "https://sso.example" }, content(1, "https://sso.example/x"));
+  await readReq(e, phone);
+  e.urls.set(1, "https://github.com/two-factor"); // redirected
+  const r = (await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/two-factor"))) as RequestReply;
+  assert.equal(r.ok, true);
+  assert.equal((await state(e)).site, "github.com");
+});
+
+test("a request whose tab has left its origin or been closed no longer blocks other tabs", async () => {
+  const { e, phone } = await pair();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  await e.bg.handle({ type: "request", origin: "https://github.com" }, content(1, "https://github.com/x"));
+  await readReq(e, phone);
+  e.urls.set(1, "https://elsewhere.example/");
+  const moved = (await e.bg.handle({ type: "request", origin: "https://gitlab.com" }, content(2, "https://gitlab.com/x"))) as RequestReply;
+  assert.equal(moved.ok, true);
+  e.urls.set(3, "https://bitbucket.org/x");
+  const busy = await e.bg.handle({ type: "request", origin: "https://bitbucket.org" }, content(3, "https://bitbucket.org/x"));
+  assert.deepEqual(busy, { error: "busy", ok: false }, "tab 2 is alive on its origin");
+  e.urls.delete(2);
+  const closed = (await e.bg.handle({ type: "request", origin: "https://bitbucket.org" }, content(3, "https://bitbucket.org/x"))) as RequestReply;
+  assert.equal(closed.ok, true);
+});
+
+test("closing the tab that owns the open request cancels it", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  e.bg.tabClosed(2);
+  assert.equal((await state(e)).state, "waiting");
+  e.bg.tabClosed(1);
+  assert.equal((await state(e)).state, "idle");
+  assert.equal(e.badges.at(-1)?.[0], "");
+});
+
+test("a popup opened after the worker restarted asks the tab whether it has a field", async () => {
+  const { e } = await pair();
+  e.urls.set(3, "https://github.com/settings");
+  e.probeReply = { found: false };
+  assert.equal((await state(e, 3)).state, "nofield");
+  assert.deepEqual(e.probed, [3]);
+  await state(e, 3);
+  assert.deepEqual(e.probed, [3], "answered once, remembered");
+  e.urls.set(4, "https://github.com/login");
+  e.probeReply = { found: true };
+  assert.equal((await state(e, 4)).state, "idle");
+  e.urls.set(5, "https://github.com/other");
+  e.probeReply = null; // no content script in that tab
+  assert.equal((await state(e, 5)).state, "idle");
 });

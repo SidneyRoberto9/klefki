@@ -27,12 +27,19 @@ const invisible = (el: HTMLInputElement) => {
   return typeof el.getClientRects === "function" && el.getClientRects().length === 0;
 };
 
-const labelText = (el: HTMLInputElement) => {
-  const doc = el.ownerDocument;
-  const own = el.id ? [...doc.querySelectorAll("label")].filter((l) => l.getAttribute("for") === el.id) : [];
-  const wrap = el.closest("label");
-  return [...own, ...(wrap ? [wrap] : [])].map((l) => l.textContent ?? "").join(" ");
+// `for` id -> text of the labels that point at it, built once per scan (not once per input).
+type Labels = Map<string, string>;
+const labelsOf = (doc: Document): Labels => {
+  const m: Labels = new Map();
+  for (const l of doc.querySelectorAll("label[for]")) {
+    const id = l.getAttribute("for") ?? "";
+    m.set(id, `${m.get(id) ?? ""} ${l.textContent ?? ""}`);
+  }
+  return m;
 };
+
+const labelText = (el: HTMLInputElement, labels: Labels) =>
+  `${el.id ? (labels.get(el.id) ?? "") : ""} ${el.closest("label")?.textContent ?? ""}`;
 
 const words = (s: string) =>
   s
@@ -41,13 +48,13 @@ const words = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .toLowerCase();
 
-const hintText = (el: HTMLInputElement) =>
-  words([el.getAttribute("name"), el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), labelText(el)].join(" "));
+const hintText = (el: HTMLInputElement, labels: Labels) =>
+  words([el.getAttribute("name"), el.id, el.getAttribute("placeholder"), el.getAttribute("aria-label"), labelText(el, labels)].join(" "));
 
 const autocompleteOf = (el: Element) => (el.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
 
-const looksLikeCode = (el: HTMLInputElement) => {
-  const hint = hintText(el);
+const looksLikeCode = (el: HTMLInputElement, labels: Labels) => {
+  const hint = hintText(el, labels);
   if (NOT_OTP.test(hint)) return false;
   if (STRONG.test(hint)) return true;
   if (!WEAK.test(hint)) return false;
@@ -87,5 +94,6 @@ export function findOtpField(doc: Document): OtpField | null {
   // Groups before name hints: boxes named "otp-1".. would otherwise match as one field.
   const firstBox = all.find((el) => maxLen(el) === 1 && run(el));
   if (firstBox) return run(firstBox);
-  return all.find((el) => maxLen(el) !== 1 && looksLikeCode(el)) ?? null;
+  const labels = labelsOf(doc);
+  return all.find((el) => maxLen(el) !== 1 && looksLikeCode(el, labels)) ?? null;
 }

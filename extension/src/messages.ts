@@ -36,11 +36,14 @@ export type Message =
   | { type: "field"; found: boolean }
   | { type: "relay:set"; url: string };
 
-export type RequestReply = { ok: true; id: string } | { ok: false; error: "unpaired" | "origin" | "superseded" };
+export type RequestReply = { ok: true; id: string } | { ok: false; error: "unpaired" | "origin" | "superseded" | "busy" };
 export type RelayReply = { ok: true; relay: string } | { ok: false; error: string };
 
 // Background -> content script (tabs.sendMessage).
 export type ToContent =
-  | { type: "fill"; code: string; origin: string } // reply: FillReply
+  | { type: "arm"; nonce: string } // sent when a request starts: the `fill` that answers it must carry this nonce
+  | { type: "fill"; code: string; origin: string; nonce: string } // reply: FillReply
+  | { type: "probe" } // reply: ProbeReply (the worker forgot which tabs have a field)
   | { type: "cancelled" }; // reply ignored
 export type FillReply = { filled: boolean };
+export type ProbeReply = { found: boolean };

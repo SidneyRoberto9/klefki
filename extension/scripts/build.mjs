@@ -3,6 +3,7 @@ import { build } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import wawoff2 from "wawoff2";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const at = (...p) => join(root, ...p);
@@ -32,8 +33,10 @@ cpSync(at("src/ui.css"), join(out, "ui.css"));
 for (const page of ["popup", "options"]) {
   for (const f of [`${page}.html`, `${page}.css`]) cpSync(at("src", page, f), join(out, page, f), { force: true });
 }
-for (const f of ["JetBrainsMono-Regular.ttf", "JetBrainsMono-SemiBold.ttf"]) {
-  cpSync(join(fonts, "font", f), join(out, "fonts", f));
+mkdirSync(join(out, "fonts"), { recursive: true });
+for (const f of ["JetBrainsMono-Regular", "JetBrainsMono-SemiBold"]) {
+  // The fonts are most of the package and only the popup and options use them: ship them as WOFF2 (about a third the size).
+  writeFileSync(join(out, "fonts", `${f}.woff2`), await wawoff2.compress(readFileSync(join(fonts, "font", `${f}.ttf`))));
 }
 cpSync(join(fonts, "files", "OFL.txt"), join(out, "fonts", "OFL.txt")); // JetBrains Mono license
 

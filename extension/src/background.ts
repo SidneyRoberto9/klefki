@@ -1,5 +1,5 @@
 // Service worker: pairing with the phone and code requests through the relay (protocol v1).
-import type { FillReply, Message, PopupState, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
+import type { FillReply, Message, PopupState, ProbeReply, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
 import {
   b64uDecode,
   deriveSessionKey,
@@ -11,16 +11,19 @@ import {
   pairUri,
   seal,
 } from "./protocol.ts";
-import { DEFAULT_RELAY, idbStore, normalizeRelay, type Pending, type Session, type Store } from "./store.ts";
+import { DEFAULT_RELAY, idbStore, normalizeRelay, type Pending, type Session, type Store, type Stored } from "./store.ts";
 
 const PAIR_TTL = 2 * 60_000; // QR lifetime
 const REQ_TTL = 60_000; // a request is valid for 60 s from its ts
 const RESET_AFTER = 60_000; // finished states fall back to idle
-const POLL_WAIT = 25; // relay long-poll, seconds
-const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept
+const POLL_WAIT = 20; // relay long-poll, seconds
+const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept; doubles while it is the same blob
+const BACKOFF_MAX = 8_000;
 const RETRY = 3_000; // relay errors while pairing
 const WRITE_TIMEOUT = 5_000; // PUT / DELETE
-const POLL_TIMEOUT = (POLL_WAIT + 10) * 1000; // a long-poll that outlives its wait by 10 s is dead
+const POLL_TIMEOUT = 27_000; // Chrome ends a worker whose fetch has been waiting 30 s: stay under it
+const BURN_TRIES = 3; // DELETE of the pair slot, one second apart, before the session is saved
+const BURN_BUDGET = 8_000; // the phone gives up on a full slot after 10 s: all tries must end well before that
 
 export const ACCENT = "#A970FF";
 export const OK = "#5FC98A";
@@ -47,6 +50,7 @@ type Req = {
   tabId: number;
   origin: string;
   ts: number;
+  nonce: string; // the tab's content script holds the same one; a fill without it writes nothing
   state: PopupState;
   moved?: boolean; // the tab left the origin before the code arrived
   ctl: AbortController;
@@ -76,6 +80,17 @@ export const createBackground = (deps: Deps) => {
       signal.addEventListener("abort", () => (deps.clearTimeout(h), done()), { once: true });
     });
 
+  // After a blob we did not accept: look again after 1, 2, 4, 8 s while the slot holds the same blob, 1 s when it changes.
+  const backoff = () => {
+    let seen: string | undefined;
+    let wait = BACKOFF / 2;
+    return (blob: string, signal: AbortSignal) => {
+      wait = blob === seen ? Math.min(wait * 2, BACKOFF_MAX) : BACKOFF;
+      seen = blob;
+      return sleep(wait, signal);
+    };
+  };
+
   // ---------- pairing ----------
 
   const stopPairing = () => {
@@ -85,7 +100,28 @@ export const createBackground = (deps: Deps) => {
     pairing = null;
   };
 
-  const acceptPairing = async (p: Pending, blob: string): Promise<boolean> => {
+  // The phone gives up on a slot that is still full after 10 s, so the extension must not call itself paired before the
+  // slot is really empty.
+  const burnPairSlot = async (p: Pending, signal: AbortSignal) => {
+    const end = now() + BURN_BUDGET;
+    for (let i = 0; i < BURN_TRIES && !signal.aborted; i++) {
+      if (i) await sleep(BACKOFF, signal);
+      const left = end - now();
+      if (left <= 0) break;
+      const cut = new AbortController(); // the injected clock, so that the budget can be tested
+      const timer = deps.setTimeout(() => cut.abort(), Math.min(WRITE_TIMEOUT, left));
+      try {
+        const r = await deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.any([signal, cut.signal]) });
+        if (r.ok) return true;
+      } catch {
+      } finally {
+        deps.clearTimeout(timer);
+      }
+    }
+    return false;
+  };
+
+  const acceptPairing = async (p: Pending, blob: string, signal: AbortSignal): Promise<boolean> => {
     try {
       const j = JSON.parse(new TextDecoder().decode(b64uDecode(blob)));
       if (j?.v !== 1 || typeof j.k !== "string" || typeof j.m !== "string") return false;
@@ -93,10 +129,16 @@ export const createBackground = (deps: Deps) => {
       const m = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", j.m);
       if (m?.t !== "pair" || typeof m.n !== "string") return false;
       if (pairing?.pending !== p) return false;
+      if (!(await burnPairSlot(p, signal))) {
+        // Too late: the phone has given up on this QR (and removes the blob itself), so a later DELETE must not turn it
+        // into a session. Same as an expired QR: a new one while the popup is open.
+        if (pairing?.pending === p) onPairExpired();
+        return false;
+      }
+      if (pairing?.pending !== p) return false;
       await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(m.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
-      deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
       notify();
       return true;
     } catch {
@@ -107,6 +149,7 @@ export const createBackground = (deps: Deps) => {
   // A blob that does not open is left in the slot (deleting could eat the real one): back off and look again.
   const pollPairing = async (p: Pending, signal: AbortSignal) => {
     const url = `${p.relay}/v1/c/${p.channel}/pair`;
+    const later = backoff();
     while (!signal.aborted) {
       deps.keepAlive?.();
       try {
@@ -114,8 +157,8 @@ export const createBackground = (deps: Deps) => {
         if (r.status === 204) continue;
         if (!r.ok) throw new Error(String(r.status));
         const { blob } = await r.json();
-        if (typeof blob === "string" && (await acceptPairing(p, blob))) return;
-        await sleep(BACKOFF, signal);
+        if (typeof blob === "string" && (await acceptPairing(p, blob, signal))) return;
+        await later(String(blob), signal);
       } catch {
         await sleep(RETRY, signal);
       }
@@ -189,7 +232,10 @@ export const createBackground = (deps: Deps) => {
   const drop = (r: Req) => {
     clearTimers(r);
     r.ctl.abort();
-    if (cur === r) cur = null;
+    if (cur === r) {
+      cur = null;
+      void store.del("request").catch(() => {});
+    }
     paint(null);
     notify();
   };
@@ -200,6 +246,7 @@ export const createBackground = (deps: Deps) => {
     clearTimers(r);
     r.ctl.abort();
     r.state = state;
+    void store.del("request").catch(() => {}); // nothing left to resume
     r.reset = deps.setTimeout(() => cur === r && drop(r), RESET_AFTER);
     paint(r);
     notify();
@@ -222,13 +269,14 @@ export const createBackground = (deps: Deps) => {
     }
     let filled = false;
     try {
-      const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin }, { frameId: 0 })) as FillReply | undefined;
+      const reply = (await deps.tabs.sendMessage(r.tabId, { type: "fill", code, origin, nonce: r.nonce }, { frameId: 0 })) as FillReply | undefined;
       filled = reply?.filled === true;
     } catch {}
     settle(r, filled ? "filled" : "notfilled");
   };
 
-  const run = async (s: Session, r: Req) => {
+  // `sent`: the phone already has this request (the worker restarted), only wait for the answer.
+  const run = async (s: Session, r: Req, sent = false) => {
     const { signal } = r.ctl;
     const base = `${s.relay}/v1/c/${s.channel}`;
     const live = () => cur === r && !signal.aborted;
@@ -238,34 +286,41 @@ export const createBackground = (deps: Deps) => {
     notify();
     // The 60 s start before the PUT: a relay that hangs cannot keep the request alive past its validity.
     r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
-    try {
-      const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
-      const put = await deps.fetch(`${base}/req`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ blob }),
-        signal: within(signal, WRITE_TIMEOUT),
-      });
-      if (!put.ok) throw new Error(String(put.status));
-    } catch {
-      return offline();
+    if (!sent) {
+      try {
+        const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
+        const put = await deps.fetch(`${base}/req`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ blob }),
+          signal: within(signal, WRITE_TIMEOUT),
+        });
+        if (!put.ok) throw new Error(String(put.status));
+      } catch {
+        return offline();
+      }
+      // From here the phone has it: a restarted worker resumes from this record instead of sending again.
+      if (live()) await store.set("request", { id: r.id, tabId: r.tabId, origin: r.origin, ts: r.ts, nonce: r.nonce }).catch(() => {});
     }
+    const later = backoff();
     while (live()) {
       deps.keepAlive?.();
       let msg = null as Res | null;
+      let raw = "";
       try {
         const res = await deps.fetch(`${base}/res?wait=${POLL_WAIT}`, { signal: within(signal, POLL_TIMEOUT) });
         if (res.status === 204) continue;
         if (!res.ok) throw new Error(String(res.status));
         const { blob } = await res.json();
+        raw = String(blob);
         msg = typeof blob === "string" ? await open<Res>(s.key, s.channel, "res", blob).catch(() => null) : null;
       } catch {
         return offline();
       }
       if (!live()) return;
-      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause.
+      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause (1, 2, 4, 8 s).
       if (!msg || msg.id !== r.id || (msg.t !== "code" && msg.t !== "reject")) {
-        await sleep(BACKOFF, signal);
+        await later(raw, signal);
         continue;
       }
       if (now() >= r.ts + REQ_TTL) return settle(r, "expired");
@@ -283,15 +338,36 @@ export const createBackground = (deps: Deps) => {
     }
   };
 
-  const startRequest = async (tabId: number, origin: string): Promise<RequestReply> => {
+  // After a service worker restart: the request the phone already has, if it is still within its 60 s.
+  const resumeRequest = async () => {
+    const saved = await store.get("request");
+    const session = await store.get("session");
+    if (!saved || !session || cur) return;
+    if (now() >= saved.ts + REQ_TTL) return void (await store.del("request"));
+    const r: Req = { ...saved, state: "waiting", ctl: new AbortController() };
+    cur = r;
+    void run(session, r, true);
+  };
+  const resumed = resumeRequest().catch(() => {});
+
+  // `fromPage`: asked by a web page's content script. It cannot take the slot from a request that is waiting for
+  // another tab or origin; only the popup (a person) can switch.
+  const startRequest = async (tabId: number, origin: string, fromPage = false): Promise<RequestReply> => {
     const mine = ++seq;
+    await resumed;
     const session = await store.get("session");
     if (!session) return { ok: false, error: "unpaired" };
     if ((await originOf(tabId)) !== origin) return { ok: false, error: "origin" };
     if (mine !== seq) return { ok: false, error: "superseded" };
+    if (fromPage && cur?.state === "waiting" && cur.tabId !== tabId && (await originOf(cur.tabId)) === cur.origin) {
+      return { ok: false, error: "busy" }; // its tab is still on the page that asked; a gone or moved tab holds nothing
+    }
+    if (mine !== seq) return { ok: false, error: "superseded" };
     cancelCurrent();
-    const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), state: "waiting", ctl: new AbortController() };
+    const nonce = crypto.randomUUID();
+    const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, state: "waiting", ctl: new AbortController() };
     cur = r;
+    deps.tabs.sendMessage(tabId, { type: "arm", nonce }, { frameId: 0 }).catch(() => {}); // no content script, no fill
     void run(session, r);
     return { ok: true, id: r.id };
   };
@@ -309,8 +385,16 @@ export const createBackground = (deps: Deps) => {
 
   // ---------- popup state ----------
 
+  const probe = async (tabId: number) => {
+    try {
+      const r = (await deps.tabs.sendMessage(tabId, { type: "probe" }, { frameId: 0 })) as ProbeReply | undefined;
+      if (typeof r?.found === "boolean") fields.set(tabId, r.found);
+    } catch {} // no content script there
+  };
+
   const snapshot = async (tabId?: number): Promise<Snapshot> => {
     await resumePairing();
+    await resumed;
     const session = await store.get("session");
     const s: Snapshot = {
       state: "unpaired",
@@ -340,9 +424,10 @@ export const createBackground = (deps: Deps) => {
         moved: cur.moved === true,
       };
     }
-    if (tabId !== undefined && fields.get(tabId) === false) {
+    if (tabId !== undefined) {
       const origin = await originOf(tabId);
-      if (origin) return { ...s, state: "nofield", site: host(origin), tabId };
+      if (origin && !fields.has(tabId)) await probe(tabId); // this worker was restarted since the page last said
+      if (origin && fields.get(tabId) === false) return { ...s, state: "nofield", site: host(origin), tabId };
     }
     return s;
   };
@@ -377,7 +462,7 @@ export const createBackground = (deps: Deps) => {
           } catch {
             return { ok: false, error: "origin" };
           }
-          return startRequest(tabId, origin);
+          return startRequest(tabId, origin, true);
         }
         case "request:cancel":
           if (cur?.tabId !== tabId) return forbidden;
@@ -399,6 +484,7 @@ export const createBackground = (deps: Deps) => {
         cancelCurrent();
         await store.del("session");
         await store.del("pending");
+        await store.del("request");
         notify();
         return snapshot();
       case "request":
@@ -422,6 +508,10 @@ export const createBackground = (deps: Deps) => {
     },
     tabGone(tabId: number) {
       if (fields.delete(tabId)) notify();
+    },
+    // The tab is closed: whatever it was waiting for will never be filled.
+    tabClosed(tabId: number) {
+      if (cur?.tabId === tabId) cancelCurrent();
     },
   };
 };
@@ -472,6 +562,6 @@ if (typeof chrome !== "undefined" && chrome.runtime?.id) {
     const off = bg.subscribe(() => port.postMessage("changed"));
     port.onDisconnect.addListener(off);
   });
-  chrome.tabs.onRemoved.addListener((id: number) => bg.tabGone(id));
+  chrome.tabs.onRemoved.addListener((id: number) => (bg.tabGone(id), bg.tabClosed(id)));
   chrome.tabs.onUpdated.addListener((id: number, info: { status?: string }) => info.status === "loading" && bg.tabGone(id));
 }
