@@ -55,7 +55,10 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     val vault: StateFlow<Vault> = state.asStateFlow()
 
-    /** Why the stored vault is locked ([LoadResult.Unavailable], [LoadResult.Corrupt] or [LoadResult.UnsupportedVersion]); null once it is usable. */
+    /**
+     * Why the stored vault is locked ([LoadResult.Unavailable], [LoadResult.Corrupt] or [LoadResult.UnsupportedVersion]);
+     * null before [load] and once the vault is usable.
+     */
     private var locked: LoadResult? = null
 
     suspend fun load(): LoadResult = mutex.withLock {
@@ -103,8 +106,8 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /**
      * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
      * Works from Ok, Empty, Unavailable or Corrupt; call only after the user confirms, since it overwrites the stored
-     * data. Over an unreadable vault the stored bytes are first copied with [SecureStore.quarantine]; if that fails,
-     * nothing is written. Throws [IllegalStateException] (nothing written) over [LoadResult.UnsupportedVersion]: that
+     * data. Over a vault not loaded or unreadable the stored bytes are first copied with [SecureStore.quarantine]; if
+     * that fails, nothing is written. Throws [IllegalStateException] (nothing written) over [LoadResult.UnsupportedVersion]: that
      * file is readable by a newer app and must never be replaced. Throws [IllegalArgumentException] (nothing written)
      * for a vault newer than [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or
      * parameters cannot generate a code are dropped.
@@ -121,7 +124,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,
         )
-        if (locked != null) store.quarantine()
+        if (!writable) store.quarantine()
         commit(clean)
         writable = true
         locked = null

@@ -410,6 +410,14 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun aRestoreBeforeAnyLoadKeepsACopyOfWhatIsStored() = runTest {
+        val stored = VaultCodec.encode(Vault())
+        val store = FakeSecureStore(stored)
+        repo(store).restore(Vault())
+        assertTrue(stored.contentEquals(store.quarantined.single()))
+    }
+
+    @Test
     fun importMarksRepeatedInsteadOfDuplicating() = runTest {
         val store = FakeSecureStore()
         val r = repo(store)
