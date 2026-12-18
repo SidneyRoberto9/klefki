@@ -2,6 +2,9 @@ package dev.sid.klefki.vault
 
 import dev.sid.klefki.model.Vault
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 
 sealed class VaultError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class Corrupt(cause: Throwable? = null) : VaultError("Não foi possível ler o cofre.", cause)
@@ -10,6 +13,7 @@ sealed class VaultError(message: String, cause: Throwable? = null) : Exception(m
 }
 
 object VaultCodec {
+    /** Every new field raises this number (docs/compatibilidade.md); VaultCodecTest pins the keys of this version. */
     const val CURRENT_VERSION = 1
 
     private val json = Json {
@@ -18,13 +22,22 @@ object VaultCodec {
 
     fun encode(v: Vault): ByteArray = json.encodeToString(Vault.serializer(), v).encodeToByteArray()
 
+    /**
+     * `version` is read before the strict decode: a newer vault may carry fields this app does not know, which would
+     * otherwise fail as [VaultError.Corrupt] instead of [VaultError.UnsupportedVersion].
+     */
     fun decode(b: ByteArray): Result<Vault> {
-        val vault = try {
-            json.decodeFromString(Vault.serializer(), b.decodeToString())
+        val text = b.decodeToString()
+        val version = try {
+            ((json.parseToJsonElement(text) as? JsonObject)?.get("version") as? JsonPrimitive)?.intOrNull
         } catch (e: IllegalArgumentException) {
             return Result.failure(VaultError.Corrupt(e))
         }
-        if (vault.version > CURRENT_VERSION) return Result.failure(VaultError.UnsupportedVersion(vault.version))
-        return Result.success(vault)
+        if (version != null && version > CURRENT_VERSION) return Result.failure(VaultError.UnsupportedVersion(version))
+        return try {
+            Result.success(json.decodeFromString(Vault.serializer(), text))
+        } catch (e: IllegalArgumentException) {
+            Result.failure(VaultError.Corrupt(e))
+        }
     }
 }

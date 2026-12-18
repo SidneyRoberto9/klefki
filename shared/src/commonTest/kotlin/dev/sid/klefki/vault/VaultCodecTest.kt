@@ -3,6 +3,7 @@ package dev.sid.klefki.vault
 import dev.sid.klefki.model.VaultSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 
 class VaultCodecTest {
     // The vault JSON exactly as plan 1 wrote it: settings had only the first three fields. VaultCodec stays strict about
@@ -57,5 +58,44 @@ class VaultCodecTest {
         val cloud = VaultCodec.decode(json.encodeToByteArray()).getOrThrow().cloud!!
         assertEquals(3, cloud.lastVersion)
         assertEquals(emptyList(), cloud.pendingDeletes)
+    }
+
+    // Golden: a vault with every field filled, byte for byte as v0.3.1 writes it (schema version 1). It must decode and
+    // re-encode to the same bytes. A new field (even with a default) changes the encoded bytes and fails here: the fix is
+    // to raise VaultCodec.CURRENT_VERSION and add a new golden, never to edit this one (docs/compatibilidade.md).
+    private val v031Vault = """{"version":1,""" +
+        """"accounts":[{"id":"a1","issuer":"GitHub","label":"sid","nickname":"pessoal","secretBase32":"JBSWY3DPEHPK3PXP","algorithm":"SHA256","digits":8,"periodSeconds":60,"groupId":"g1","createdAt":1000,"sites":["https://github.com"],"updatedAt":2000}],""" +
+        """"groups":[{"id":"g1","name":"Trabalho","expanded":false,"updatedAt":3000}],""" +
+        """"settings":{"clipboardClearSeconds":15,"blockScreenshots":false,"groupSuggestionDismissed":true,"lockAfterSeconds":0,"lastBackupAt":4000,"lastBackupAccounts":1,"cloudAskDismissed":true},""" +
+        """"computers":[{"channel":"ch","name":"Chrome","relay":"https://relay","sessionKeyB64":"key","pairedAt":5000,"lastRequestAt":6000}],""" +
+        """"siteChoices":{"ch https://github.com":"a1"},""" +
+        """"deleted":{"gone":7000},""" +
+        """"orderUpdatedAt":8000,""" +
+        """"settingsUpdatedAt":9000,""" +
+        """"cloud":{"rootB64":"root","server":"https://cloud","enabled":false,"lastVersion":3,"lastOkAt":10000,"dirtySince":11000,"lastError":"falhou","pendingDeletes":[{"server":"https://old","vaultId":"v","deleteToken":"t"}]}}"""
+
+    @Test
+    fun theV031VaultOpensAndReEncodesToTheSameBytesUnderSchemaVersion1() {
+        assertEquals(1, VaultCodec.CURRENT_VERSION)
+        val vault = VaultCodec.decode(v031Vault.encodeToByteArray()).getOrThrow()
+        assertEquals(
+            v031Vault,
+            VaultCodec.encode(vault).decodeToString(),
+            "The vault keys changed: raise VaultCodec.CURRENT_VERSION and add a golden for it (docs/compatibilidade.md).",
+        )
+    }
+
+    @Test
+    fun aNewerVersionWithAnUnknownFieldIsUnsupportedNotCorrupt() {
+        val newer = """{"version":2,"pinned":["a1"],"accounts":[]}""".encodeToByteArray()
+        assertEquals(2, assertIs<VaultError.UnsupportedVersion>(VaultCodec.decode(newer).exceptionOrNull()).version)
+    }
+
+    @Test
+    fun anUnknownFieldUnderTheCurrentVersionIsStillCorrupt() {
+        val json = """{"version":1,"pinned":["a1"]}""".encodeToByteArray()
+        assertIs<VaultError.Corrupt>(VaultCodec.decode(json).exceptionOrNull())
+        assertIs<VaultError.Corrupt>(VaultCodec.decode("[1]".encodeToByteArray()).exceptionOrNull())
+        assertIs<VaultError.Corrupt>(VaultCodec.decode("isto não é json".encodeToByteArray()).exceptionOrNull())
     }
 }
