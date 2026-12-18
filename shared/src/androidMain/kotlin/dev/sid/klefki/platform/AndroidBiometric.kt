@@ -29,7 +29,12 @@ internal fun biometricPlan(status: Int, sdk: Int, deviceSecure: () -> Boolean): 
         // Status could not be determined: let the system prompt decide, rather than lock the user out for good.
         BiometricManager.BIOMETRIC_STATUS_UNKNOWN -> BiometricPlan.Prompt
         BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED,
-        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> BiometricPlan.NoDeviceCredential
+        // "Sem bloqueio" só vale com o aparelho sem tela de bloqueio; com PIN/padrão o sistema decide.
+        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> when {
+            !deviceSecure() -> BiometricPlan.NoDeviceCredential
+            hasCredentialOnly -> BiometricPlan.DeviceCredentialOnly
+            else -> BiometricPlan.Prompt
+        }
         // A pending security update disables the biometric sensor only; the screen lock still works.
         BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED ->
             if (hasCredentialOnly) BiometricPlan.DeviceCredentialOnly else BiometricPlan.Prompt
@@ -38,6 +43,15 @@ internal fun biometricPlan(status: Int, sdk: Int, deviceSecure: () -> Boolean): 
             if (hasCredentialOnly && deviceSecure()) BiometricPlan.DeviceCredentialOnly else BiometricPlan.Unavailable
         else -> BiometricPlan.Unavailable
     }
+}
+
+internal fun promptError(errorCode: Int, message: String, deviceSecure: () -> Boolean): AuthResult = when (errorCode) {
+    BiometricPrompt.ERROR_USER_CANCELED,
+    BiometricPrompt.ERROR_NEGATIVE_BUTTON,
+    BiometricPrompt.ERROR_CANCELED -> AuthResult.Canceled
+    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
+    BiometricPrompt.ERROR_NO_BIOMETRICS -> if (deviceSecure()) AuthResult.Error(message) else AuthResult.NoDeviceCredential
+    else -> AuthResult.Error(message)
 }
 
 class AndroidBiometric(private val activity: FragmentActivity) : Biometric {
@@ -77,14 +91,7 @@ class AndroidBiometric(private val activity: FragmentActivity) : Biometric {
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                val result = when (errorCode) {
-                    BiometricPrompt.ERROR_USER_CANCELED,
-                    BiometricPrompt.ERROR_NEGATIVE_BUTTON,
-                    BiometricPrompt.ERROR_CANCELED -> AuthResult.Canceled
-                    BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL,
-                    BiometricPrompt.ERROR_NO_BIOMETRICS -> AuthResult.NoDeviceCredential
-                    else -> AuthResult.Error(errString.toString())
-                }
+                val result = promptError(errorCode, errString.toString(), ::isDeviceSecure)
                 if (cont.isActive) cont.resume(result)
             }
         }

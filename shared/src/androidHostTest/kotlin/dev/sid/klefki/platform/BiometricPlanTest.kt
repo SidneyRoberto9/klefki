@@ -2,6 +2,7 @@ package dev.sid.klefki.platform
 
 import android.os.Build
 import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -24,11 +25,26 @@ class BiometricPlanTest {
     @Test
     fun theOtherStatusesKeepTheirMeaning() {
         assertEquals(BiometricPlan.Prompt, biometricPlan(BiometricManager.BIOMETRIC_SUCCESS, pre30) { false })
-        assertEquals(BiometricPlan.NoDeviceCredential, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED, r) { true })
-        assertEquals(BiometricPlan.NoDeviceCredential, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE, r) { true })
+        assertEquals(BiometricPlan.NoDeviceCredential, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED, r) { false })
+        assertEquals(BiometricPlan.NoDeviceCredential, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE, r) { false })
         assertEquals(BiometricPlan.DeviceCredentialOnly, biometricPlan(BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE, r) { true })
         assertEquals(BiometricPlan.Unavailable, biometricPlan(BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE, r) { false })
         assertEquals(BiometricPlan.Unavailable, biometricPlan(BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE, pre30) { true })
         assertEquals(BiometricPlan.Unavailable, biometricPlan(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED, r) { true })
+    }
+
+    @Test
+    fun aSecuredDeviceNeverFallsIntoNoDeviceCredential() {
+        assertEquals(BiometricPlan.DeviceCredentialOnly, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED, r) { true })
+        assertEquals(BiometricPlan.Prompt, biometricPlan(BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE, pre30) { true })
+    }
+
+    @Test
+    fun noCredentialPromptErrorsOnlyMeanNoLockWhenTheDeviceIsNotSecure() {
+        listOf(BiometricPrompt.ERROR_NO_BIOMETRICS, BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL).forEach {
+            assertEquals(AuthResult.NoDeviceCredential, promptError(it, "x") { false })
+            assertEquals(AuthResult.Error("x"), promptError(it, "x") { true })
+        }
+        assertEquals(AuthResult.Canceled, promptError(BiometricPrompt.ERROR_USER_CANCELED, "x") { true })
     }
 }
