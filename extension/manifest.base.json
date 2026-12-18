@@ -11,5 +11,8 @@
   },
   "options_ui": { "page": "options/options.html", "open_in_tab": true },
   "host_permissions": ["<all_urls>"],
-  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle" }]
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; connect-src https: http://localhost:*; object-src 'none'; base-uri 'none'"
+  },
+  "content_scripts": [{ "matches": ["http://*/*", "https://*/*"], "js": ["content.js"], "run_at": "document_idle" }]
 }
