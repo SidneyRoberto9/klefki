@@ -34,4 +34,7 @@ extension/dist/
 # Secrets
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
 .env*
