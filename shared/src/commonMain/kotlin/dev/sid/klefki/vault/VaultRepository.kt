@@ -57,9 +57,11 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     /**
      * Why the stored vault is locked ([LoadResult.Unavailable], [LoadResult.Corrupt] or [LoadResult.UnsupportedVersion]);
-     * null before [load] and once the vault is usable.
+     * null before [load] and once the vault is usable. [LoadResult.UnsupportedVersion] stays until a [load] succeeds,
+     * so a later read failure never makes a newer app's vault replaceable.
      */
-    private var locked: LoadResult? = null
+    var locked: LoadResult? = null
+        private set
 
     suspend fun load(): LoadResult = mutex.withLock {
         val bytes = try {
@@ -92,8 +94,8 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     private fun lock(result: LoadResult): LoadResult {
         state.value = Vault()
         writable = false
-        locked = result
-        return result
+        if (locked != LoadResult.UnsupportedVersion) locked = result
+        return locked!!
     }
 
     private suspend fun <T> mutate(block: (Vault) -> Pair<Vault, T>): T = mutex.withLock {

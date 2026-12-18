@@ -417,6 +417,18 @@ class VaultRepositoryTest {
         assertTrue(stored.contentEquals(store.quarantined.single()))
     }
 
+    // A later read failure must not turn a newer app's vault into one that a restore may replace.
+    @Test
+    fun aVaultFromANewerAppStaysUnsupportedThroughALaterReadFailure() = runTest {
+        val store = FakeSecureStore("""{"version":2,"pinned":["a1"]}""".encodeToByteArray())
+        val r = repo(store)
+        assertEquals(LoadResult.UnsupportedVersion, r.load())
+        store.readError = Exception("IO")
+        assertEquals(LoadResult.UnsupportedVersion, r.load())
+        assertFailsWith<IllegalStateException> { r.restore(Vault()) }
+        assertEquals(0, store.writes)
+    }
+
     @Test
     fun importMarksRepeatedInsteadOfDuplicating() = runTest {
         val store = FakeSecureStore()

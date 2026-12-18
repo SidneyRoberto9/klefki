@@ -421,6 +421,23 @@ class CloudSyncTest {
     }
 
     @Test
+    fun restoreFromWordsIsRefusedOverAVaultFromANewerApp() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val store = FakeSecureStore(newer)
+        val repo = VaultRepository(store) { now() }
+        assertEquals(LoadResult.UnsupportedVersion, repo.load())
+        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+
+        assertFails { sync.restore(words) }
+        assertFalse(repo.writable)
+        assertTrue(newer.contentEquals(store.bytes))
+        assertEquals(0, store.writes)
+        assertTrue(store.quarantined.isEmpty())
+    }
+
+    @Test
     fun restoreKeepsAnUnrelatedPendingDelete() = runTest {
         val server = server()
         val a = phone(server, "GitHub")

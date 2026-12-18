@@ -6,6 +6,7 @@ import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RequestMsg
 import dev.sid.klefki.pairing.Slot
 import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.vault.VaultRepository
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,8 +75,12 @@ class AppStateTest {
     }
 
     @Test
-    fun theLockScreenStillReachesImportFromACorruptVault() {
-        val app = AppState(FakePlatform(), { 0L }, TestScope())
+    fun theLockScreenStillReachesImportFromACorruptVault() = runTest {
+        val app = AppState(FakePlatform(secureStore = FakeSecureStore("isto não é json".encodeToByteArray())), { 0L }, TestScope())
+        // Before any load, the lock screen leads nowhere: only an unreadable vault opens Import.
+        app.lock.importBackup()
+        assertEquals(listOf(Route.Lock), app.stack.value)
+        app.repo.load()
         app.lock.importBackup()
         assertEquals(listOf(Route.Lock, Route.Import), app.stack.value)
 

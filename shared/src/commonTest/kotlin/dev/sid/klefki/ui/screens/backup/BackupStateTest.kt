@@ -372,6 +372,28 @@ class BackupStateTest {
         assertEquals(listOf(Route.Codes), s.app.stack.value)
     }
 
+    // K1/DATA-001: a vault saved by a newer app is never replaced. The lock screen cannot reach Import, and a replace
+    // that gets there anyway fails with the file untouched and nothing copied.
+    @Test
+    fun aVaultFromANewerAppIsNeverReplacedByABackup() = runTest {
+        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val platform = FakePlatform(secureStore = FakeSecureStore(newer))
+        val s = Setup(this, platform, start = Route.Lock)
+        assertEquals(LoadResult.UnsupportedVersion, s.app.repo.load())
+        s.app.push(Route.Import)
+        assertEquals(listOf(Route.Lock), s.app.stack.value)
+
+        platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        import.confirmReplace()
+        assertEquals("Não foi possível restaurar o backup.", (import.ui.value as ImportUi.Invalid).message)
+        assertContentEquals(newer, platform.secureStore.bytes)
+        assertEquals(0, platform.secureStore.writes)
+        assertTrue(platform.secureStore.quarantined.isEmpty())
+    }
+
     @Test
     fun decliningTheReplacementLeavesTheUnreadableFileAlone() = runTest {
         val garbage = "isto não é json".encodeToByteArray()

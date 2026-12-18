@@ -14,6 +14,7 @@ import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
+import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -206,9 +207,11 @@ class AppState(
     fun consumeUnlockFade(): Boolean = fadeCodes.also { fadeCodes = false }
 
     // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um toque que chega
-    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele. Dali em
-    // diante o topo já é a Importação, que segue livre (inclusive para Ler QR e Restaurar da nuvem).
-    private fun List<Route>.allows(r: Route) = last() != Route.Lock || (r == Route.Import && !repo.writable)
+    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele, e um
+    // cofre de um app mais novo (UnsupportedVersion) nunca chega à troca. Dali em diante o topo já é a Importação, que
+    // segue livre (inclusive para Ler QR e Restaurar da nuvem).
+    private fun List<Route>.allows(r: Route) =
+        last() != Route.Lock || (r == Route.Import && (repo.locked == LoadResult.Unavailable || repo.locked == LoadResult.Corrupt))
 
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
     fun push(r: Route) = _stack.update { if (it.last() == r || !it.allows(r)) it else it + r }
