@@ -883,4 +883,22 @@ class CloudSyncTest {
         assertEquals(calls, server.calls)
         assertNull(a.cloud.dirtySince)
     }
+
+    @Test
+    fun aPendingMarkWithNothingNewIsClearedWithoutSendingAfterARestart() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        // Como um aparelho v0.3.1 depois de fechar um grupo: a marca de pendente fica gravada, o conteúdo é o da nuvem.
+        a.repo.setCloud { it!!.copy(dirtySince = now()) }
+        val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
+        runCurrent()
+
+        restarted.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        assertEquals(1, server.versionCount())
+        assertNull(a.cloud.dirtySince)
+    }
 }

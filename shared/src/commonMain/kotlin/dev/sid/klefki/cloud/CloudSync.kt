@@ -394,7 +394,12 @@ class CloudSync(
         val keys = keysOf(c)
         val r = client.get(c.server, keys.vaultId, keys.writeToken) ?: throw CloudException(404)
         gone.value = false
-        if (r.version > c.lastVersion) mergeRemote(c, keys, r)
+        if (r.version > c.lastVersion) {
+            mergeRemote(c, keys, r)
+        } else if (synced == null && r.version == c.lastVersion) {
+            // Depois de reabrir o app, a versão que este aparelho já tem vira a base: pendente sem mudança real não envia.
+            synced = open(keys, r).shared()
+        }
     }
 
     private suspend fun pushLocked() {
