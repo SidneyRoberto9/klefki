@@ -78,12 +78,12 @@ class VaultMergeTest {
 
     @Test
     fun settingsComeFromTheNewerSide() {
-        val local = Vault(settings = VaultSettings(clipboardClearSeconds = 10), settingsUpdatedAt = 5)
-        val remote = Vault(settings = VaultSettings(clipboardClearSeconds = 20), settingsUpdatedAt = 9)
+        val local = Vault(settings = VaultSettings(clipboardClearSeconds = 15), settingsUpdatedAt = 5)
+        val remote = Vault(settings = VaultSettings(clipboardClearSeconds = 60), settingsUpdatedAt = 9)
         val merged = VaultMerge.merge(local, remote)
-        assertEquals(20, merged.settings.clipboardClearSeconds)
+        assertEquals(60, merged.settings.clipboardClearSeconds)
         assertEquals(9L, merged.settingsUpdatedAt)
-        assertEquals(20, VaultMerge.merge(remote, local).settings.clipboardClearSeconds)
+        assertEquals(60, VaultMerge.merge(remote, local).settings.clipboardClearSeconds)
     }
 
     @Test
@@ -134,5 +134,15 @@ class VaultMergeTest {
         assertEquals(listOf(Group("g", "G", updatedAt = 100)), restored.groups)
         assertEquals(mapOf("x" to 32L), restored.deleted)
         assertEquals(100L, restored.orderUpdatedAt)
+    }
+
+    @Test
+    fun mergedSettingsOutsideTheUiOptionsFallBackToDefaults() {
+        val forged = VaultSettings(lockAfterSeconds = Int.MAX_VALUE, clipboardClearSeconds = 0)
+        val local = Vault(settings = VaultSettings(lockAfterSeconds = 60), settingsUpdatedAt = 1)
+        val remote = Vault(settings = forged, settingsUpdatedAt = 2)
+        val merged = VaultMerge.merge(local, remote).settings
+        assertEquals(VaultSettings().lockAfterSeconds, merged.lockAfterSeconds)
+        assertEquals(VaultSettings().clipboardClearSeconds, merged.clipboardClearSeconds)
     }
 }

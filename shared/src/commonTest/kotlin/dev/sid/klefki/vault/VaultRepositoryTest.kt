@@ -55,7 +55,7 @@ class VaultRepositoryTest {
         val r = repo(store)
         assertEquals(LoadResult.Empty, r.load())
         val added = (r.add(parsed("GitHub", "sid")) as AddResult.Added).account
-        r.updateSettings { VaultSettings(clipboardClearSeconds = 10, blockScreenshots = false) }
+        r.updateSettings { VaultSettings(clipboardClearSeconds = 15, blockScreenshots = false) }
         r.upsertGroup(Group("g1", "Trabalho", expanded = false), listOf(added.id))
 
         val reloaded = repo(store)
@@ -63,7 +63,7 @@ class VaultRepositoryTest {
         assertEquals(r.vault.value, reloaded.vault.value)
         assertEquals(1_000L, reloaded.vault.value.accounts.single().createdAt)
         assertEquals("g1", reloaded.vault.value.accounts.single().groupId)
-        assertEquals(10, reloaded.vault.value.settings.clipboardClearSeconds)
+        assertEquals(15, reloaded.vault.value.settings.clipboardClearSeconds)
     }
 
     @Test
@@ -482,7 +482,7 @@ class VaultRepositoryTest {
         val restored = Vault(
             accounts = listOf(Account("a1", "GitHub", "sid", "apelido", "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, "g1", 5L)),
             groups = listOf(Group("g1", "Trabalho", expanded = false)),
-            settings = VaultSettings(clipboardClearSeconds = 10),
+            settings = VaultSettings(clipboardClearSeconds = 15),
         )
         r.restore(restored)
         assertEquals(1, store.writes)
@@ -503,6 +503,15 @@ class VaultRepositoryTest {
         val merged = VaultMerge.merge(r.vault.value, remote)
 
         assertEquals("GEZDGNBVGY3TQOJQ", merged.accounts.single().secretBase32)
+    }
+
+    @Test
+    fun restoreResetsSettingsOutsideTheUiOptions() = runTest {
+        val r = repo(FakeSecureStore()).also { it.load() }
+        r.restore(Vault(settings = VaultSettings(lockAfterSeconds = Int.MAX_VALUE, clipboardClearSeconds = 0, blockScreenshots = false)))
+        assertEquals(VaultSettings().lockAfterSeconds, r.vault.value.settings.lockAfterSeconds)
+        assertEquals(VaultSettings().clipboardClearSeconds, r.vault.value.settings.clipboardClearSeconds)
+        assertFalse(r.vault.value.settings.blockScreenshots)
     }
 
     @Test

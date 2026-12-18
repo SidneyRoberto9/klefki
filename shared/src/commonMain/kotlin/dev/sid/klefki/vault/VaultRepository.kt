@@ -122,6 +122,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
         val clean = v.copy(
             accounts = accounts,
+            settings = v.settings.normalized(),
             deleted = v.deleted - accounts.map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,

@@ -28,6 +28,10 @@ fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits
 @Serializable
 data class Group(val id: String, val name: String, val expanded: Boolean = true, val updatedAt: Long = 0)
 
+/** Opções de "Bloquear após" e de "Limpar área de transferência", em segundos: o que a tela de ajustes oferece. */
+val LOCK_AFTER_OPTIONS = listOf(0, 30, 60, 300)
+val CLIPBOARD_CLEAR_OPTIONS = listOf(15, 30, 60)
+
 @Serializable
 data class VaultSettings(
     val clipboardClearSeconds: Int = 30,
@@ -41,7 +45,17 @@ data class VaultSettings(
     val lastBackupAccounts: Int? = null,
     /** A pergunta "Guardar na nuvem também?" depois de restaurar um arquivo já foi respondida (ou dispensada): não volta. */
     val cloudAskDismissed: Boolean = false,
-)
+) {
+    /** Valor fora das opções da tela (arquivo forjado, cofre de outro aparelho) volta ao padrão: nunca enfraquece o bloqueio. */
+    fun normalized(): VaultSettings = copy(
+        lockAfterSeconds = lockAfterSeconds.takeIf { it in LOCK_AFTER_OPTIONS } ?: DEFAULT.lockAfterSeconds,
+        clipboardClearSeconds = clipboardClearSeconds.takeIf { it in CLIPBOARD_CLEAR_OPTIONS } ?: DEFAULT.clipboardClearSeconds,
+    )
+
+    private companion object {
+        val DEFAULT = VaultSettings()
+    }
+}
 
 /**
  * Um navegador pareado. [sessionKeyB64] é a chave de sessão AES-256 em base64url sem padding.

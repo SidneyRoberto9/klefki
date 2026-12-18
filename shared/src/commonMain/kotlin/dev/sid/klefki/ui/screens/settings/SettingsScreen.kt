@@ -18,6 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import dev.sid.klefki.model.CLIPBOARD_CLEAR_OPTIONS
+import dev.sid.klefki.model.LOCK_AFTER_OPTIONS
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.Banner

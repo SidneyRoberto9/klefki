@@ -32,7 +32,7 @@ object VaultMerge {
             version = maxOf(local.version, remote.version),
             accounts = order.mapNotNull { byId[it] },
             groups = groups,
-            settings = newerSettings.settings,
+            settings = newerSettings.settings.normalized(),
             deleted = pruneTombstones(deleted, now),
             orderUpdatedAt = maxOf(local.orderUpdatedAt, remote.orderUpdatedAt),
             settingsUpdatedAt = maxOf(local.settingsUpdatedAt, remote.settingsUpdatedAt),

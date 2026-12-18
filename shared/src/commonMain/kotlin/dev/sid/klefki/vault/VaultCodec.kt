@@ -35,7 +35,7 @@ object VaultCodec {
         }
         if (version != null && version > CURRENT_VERSION) return Result.failure(VaultError.UnsupportedVersion(version))
         return try {
-            Result.success(json.decodeFromString(Vault.serializer(), text))
+            json.decodeFromString(Vault.serializer(), text).let { Result.success(it.copy(settings = it.settings.normalized())) }
         } catch (e: IllegalArgumentException) {
             Result.failure(VaultError.Corrupt(e))
         }

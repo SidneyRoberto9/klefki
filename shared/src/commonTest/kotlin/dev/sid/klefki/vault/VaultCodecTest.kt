@@ -30,6 +30,15 @@ class VaultCodecTest {
     }
 
     @Test
+    fun settingsOutsideTheUiOptionsDecodeAsDefaults() {
+        val forged = """{"version":1,"settings":{"clipboardClearSeconds":0,"lockAfterSeconds":2147483647,"blockScreenshots":false}}"""
+        val settings = VaultCodec.decode(forged.encodeToByteArray()).getOrThrow().settings
+        assertEquals(VaultSettings().clipboardClearSeconds, settings.clipboardClearSeconds)
+        assertEquals(VaultSettings().lockAfterSeconds, settings.lockAfterSeconds)
+        assertEquals(false, settings.blockScreenshots)
+    }
+
+    @Test
     fun aPlan1VaultWithNoSettingsAtAllDecodesToDefaultSettings() {
         val vault = VaultCodec.decode("""{"version":1}""".encodeToByteArray()).getOrThrow()
         assertEquals(VaultSettings(), vault.settings)

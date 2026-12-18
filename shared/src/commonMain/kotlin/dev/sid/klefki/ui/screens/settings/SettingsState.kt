@@ -12,10 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-/** Opções de "Bloquear após" (frame 6.6) e de "Limpar área de transferência", em segundos. */
-internal val LOCK_AFTER_OPTIONS = listOf(0, 30, 60, 300)
-internal val CLIPBOARD_CLEAR_OPTIONS = listOf(15, 30, 60)
-
 /** "Imediatamente", "30 s", "1 min", "5 min". */
 internal fun durationLabel(seconds: Int): String = when {
     seconds == 0 -> "Imediatamente"
