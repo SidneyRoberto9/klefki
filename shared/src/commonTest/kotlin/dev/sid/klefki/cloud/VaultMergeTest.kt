@@ -19,11 +19,16 @@ class VaultMergeTest {
 
     private val day = 24L * 3600
 
+    // O relógio deste aparelho, bem depois de todos os carimbos dos testes: só a marca de 5 min à frente dele limita algo.
+    private val now = 1_000 * day
+
+    private fun merge(local: Vault, remote: Vault) = VaultMerge.merge(local, remote, now)
+
     @Test
     fun unionKeepsAccountsFromBothSides() {
         val local = Vault(accounts = listOf(acct("a")), groups = listOf(Group("g1", "G1")))
         val remote = Vault(accounts = listOf(acct("b")), groups = listOf(Group("g2", "G2")))
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals(listOf("a", "b"), ids(merged))
         assertEquals(listOf("g1", "g2"), merged.groups.map { it.id })
     }
@@ -32,15 +37,15 @@ class VaultMergeTest {
     fun theNewerEditWins() {
         val local = Vault(accounts = listOf(acct("a", 10, "local")))
         val remote = Vault(accounts = listOf(acct("a", 20, "remote")))
-        assertEquals("remote", VaultMerge.merge(local, remote).accounts.single().label)
-        assertEquals("remote", VaultMerge.merge(remote, local).accounts.single().label)
+        assertEquals("remote", merge(local, remote).accounts.single().label)
+        assertEquals("remote", merge(remote, local).accounts.single().label)
     }
 
     @Test
     fun aTieGoesToTheLocalSide() {
         val local = Vault(accounts = listOf(acct("a", 10, "local")), groups = listOf(Group("g", "local", updatedAt = 5)))
         val remote = Vault(accounts = listOf(acct("a", 10, "remote")), groups = listOf(Group("g", "remote", updatedAt = 5)))
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals("local", merged.accounts.single().label)
         assertEquals("local", merged.groups.single().name)
     }
@@ -49,7 +54,7 @@ class VaultMergeTest {
     fun anEditAfterTheDeleteWins() {
         val edited = Vault(accounts = listOf(acct("a", 20)))
         val deleted = Vault(deleted = mapOf("a" to 10L))
-        listOf(VaultMerge.merge(edited, deleted), VaultMerge.merge(deleted, edited)).forEach {
+        listOf(merge(edited, deleted), merge(deleted, edited)).forEach {
             assertEquals(listOf("a"), ids(it))
         }
     }
@@ -58,32 +63,32 @@ class VaultMergeTest {
     fun aDeleteNewerThanTheEditRemovesTheAccount() {
         val edited = Vault(accounts = listOf(acct("a", 10), acct("b", 10)))
         val deleted = Vault(deleted = mapOf("a" to 20L))
-        listOf(VaultMerge.merge(edited, deleted), VaultMerge.merge(deleted, edited)).forEach {
+        listOf(merge(edited, deleted), merge(deleted, edited)).forEach {
             assertEquals(listOf("b"), ids(it))
             assertEquals(mapOf("a" to 20L), it.deleted)
         }
         val sameSecond = Vault(deleted = mapOf("a" to 10L))
-        assertEquals(listOf("b"), ids(VaultMerge.merge(edited, sameSecond)))
+        assertEquals(listOf("b"), ids(merge(edited, sameSecond)))
     }
 
     @Test
     fun orderComesFromTheNewerSideAndKeepsTheRest() {
         val local = Vault(accounts = listOf(acct("a"), acct("b"), acct("l")), orderUpdatedAt = 5)
         val remote = Vault(accounts = listOf(acct("b"), acct("r"), acct("a")), orderUpdatedAt = 9)
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals(listOf("b", "r", "a", "l"), ids(merged))
         assertEquals(9L, merged.orderUpdatedAt)
-        assertEquals(listOf("a", "b", "l", "r"), ids(VaultMerge.merge(local.copy(orderUpdatedAt = 9), remote)))
+        assertEquals(listOf("a", "b", "l", "r"), ids(merge(local.copy(orderUpdatedAt = 9), remote)))
     }
 
     @Test
     fun settingsComeFromTheNewerSide() {
         val local = Vault(settings = VaultSettings(clipboardClearSeconds = 15), settingsUpdatedAt = 5)
         val remote = Vault(settings = VaultSettings(clipboardClearSeconds = 60), settingsUpdatedAt = 9)
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals(60, merged.settings.clipboardClearSeconds)
         assertEquals(9L, merged.settingsUpdatedAt)
-        assertEquals(60, VaultMerge.merge(remote, local).settings.clipboardClearSeconds)
+        assertEquals(60, merge(remote, local).settings.clipboardClearSeconds)
     }
 
     @Test
@@ -92,18 +97,18 @@ class VaultMergeTest {
         val computer = Computer("c", "Chrome", "http://r", "k", 1L)
         val local = Vault(computers = listOf(computer), siteChoices = mapOf("c https://x" to "a"), cloud = cloud)
         val remote = Vault(computers = emptyList(), siteChoices = mapOf("z" to "b"), cloud = CloudConfig("other", "https://o"))
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals(local.computers, merged.computers)
         assertEquals(local.siteChoices, merged.siteChoices)
         assertEquals(cloud, merged.cloud)
-        assertNull(VaultMerge.merge(Vault(), remote).cloud)
+        assertNull(merge(Vault(), remote).cloud)
     }
 
     @Test
     fun aGroupDeletedElsewhereUngroupsItsAccounts() {
         val local = Vault(accounts = listOf(acct("a", 5, groupId = "g")), groups = listOf(Group("g", "G", updatedAt = 5)))
         val remote = Vault(deleted = mapOf("g" to 8L))
-        val merged = VaultMerge.merge(local, remote)
+        val merged = merge(local, remote)
         assertEquals(emptyList(), merged.groups)
         assertNull(merged.accounts.single().groupId)
     }
@@ -111,7 +116,7 @@ class VaultMergeTest {
     @Test
     fun tombstonesOlderThan90DaysAreDropped() {
         val local = Vault(accounts = listOf(acct("fresh", 100 * day)), deleted = mapOf("old" to 5 * day, "recent" to 50 * day))
-        val merged = VaultMerge.merge(local, Vault(deleted = mapOf("older" to 6 * day)))
+        val merged = merge(local, Vault(deleted = mapOf("older" to 6 * day)))
         assertEquals(mapOf("recent" to 50 * day), merged.deleted)
     }
 
@@ -141,8 +146,25 @@ class VaultMergeTest {
         val forged = VaultSettings(lockAfterSeconds = Int.MAX_VALUE, clipboardClearSeconds = 0)
         val local = Vault(settings = VaultSettings(lockAfterSeconds = 60), settingsUpdatedAt = 1)
         val remote = Vault(settings = forged, settingsUpdatedAt = 2)
-        val merged = VaultMerge.merge(local, remote).settings
+        val merged = merge(local, remote).settings
         assertEquals(VaultSettings().lockAfterSeconds, merged.lockAfterSeconds)
         assertEquals(VaultSettings().clipboardClearSeconds, merged.clipboardClearSeconds)
+    }
+
+    @Test
+    fun aStampFromAFastClockDoesNotPruneRealTombstones() {
+        val today = 200 * day
+        val local = Vault(deleted = mapOf("gone" to today - 10 * day))
+        val fast = Vault(accounts = listOf(acct("a", today + 365 * day)))
+        val merged = VaultMerge.merge(local, fast, now = today)
+        assertEquals(mapOf("gone" to today - 10 * day), merged.deleted)
+    }
+
+    @Test
+    fun aStampMoreThanFiveMinutesAheadCountsAsFiveMinutesAheadForTombstones() {
+        val today = 200 * day
+        val local = Vault(deleted = mapOf("edge" to today + 300 - 90 * day, "older" to today + 299 - 90 * day))
+        val fast = Vault(accounts = listOf(acct("a", today + day)))
+        assertEquals(mapOf("edge" to today + 300 - 90 * day), VaultMerge.merge(local, fast, now = today).deleted)
     }
 }

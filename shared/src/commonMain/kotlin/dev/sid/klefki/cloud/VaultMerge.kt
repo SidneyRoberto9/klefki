@@ -5,6 +5,9 @@ import dev.sid.klefki.model.Vault
 object VaultMerge {
     private const val TOMBSTONE_SECONDS = 90L * 24 * 3600
 
+    /** Quanto um carimbo pode estar à frente do relógio deste aparelho antes de ser tratado como fora de hora. */
+    private const val MAX_AHEAD_SECONDS = 5L * 60
+
     /** Tira as marcas de apagado com mais de 90 dias em relação a [now] (segundos). */
     fun pruneTombstones(deleted: Map<String, Long>, now: Long): Map<String, Long> =
         deleted.filterValues { now - it <= TOMBSTONE_SECONDS }
@@ -12,9 +15,11 @@ object VaultMerge {
     /**
      * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate: [local]), e uma conta ou
      * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site e nuvem ficam os de [local].
-     * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio.
+     * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio;
+     * um carimbo mais de 5 min à frente de [now] (o relógio deste aparelho) conta como [now] + 5 min, para um relógio
+     * adiantado não apagar marcas reais. Quem vence cada conta continua sendo o carimbo real (ver [after]).
      */
-    fun merge(local: Vault, remote: Vault): Vault {
+    fun merge(local: Vault, remote: Vault, now: Long): Vault {
         val deleted = (local.deleted.keys + remote.deleted.keys).associateWith {
             maxOf(local.deleted[it] ?: 0L, remote.deleted[it] ?: 0L)
         }
@@ -27,13 +32,13 @@ object VaultMerge {
         val (first, second) = if (remote.orderUpdatedAt > local.orderUpdatedAt) remote to local else local to remote
         val order = (first.accounts.map { it.id } + second.accounts.map { it.id }).distinct()
         val newerSettings = if (remote.settingsUpdatedAt > local.settingsUpdatedAt) remote else local
-        val now = maxOf(local.latestStamp(), remote.latestStamp())
+        val latest = minOf(maxOf(local.latestStamp(), remote.latestStamp()), now + MAX_AHEAD_SECONDS)
         return local.copy(
             version = maxOf(local.version, remote.version),
             accounts = order.mapNotNull { byId[it] },
             groups = groups,
             settings = newerSettings.settings.normalized(),
-            deleted = pruneTombstones(deleted, now),
+            deleted = pruneTombstones(deleted, latest),
             orderUpdatedAt = maxOf(local.orderUpdatedAt, remote.orderUpdatedAt),
             settingsUpdatedAt = maxOf(local.settingsUpdatedAt, remote.settingsUpdatedAt),
         )

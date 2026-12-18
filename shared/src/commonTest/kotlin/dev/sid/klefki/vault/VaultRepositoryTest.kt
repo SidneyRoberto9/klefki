@@ -500,7 +500,7 @@ class VaultRepositoryTest {
         r.restore(Vault(accounts = listOf(old), orderUpdatedAt = 5L, settingsUpdatedAt = 5L))
 
         val remote = Vault(accounts = listOf(old.copy(secretBase32 = "GEZDGNBVGY3TQOJQ", updatedAt = 500L)))
-        val merged = VaultMerge.merge(r.vault.value, remote)
+        val merged = VaultMerge.merge(r.vault.value, remote, now = 1_000L)
 
         assertEquals("GEZDGNBVGY3TQOJQ", merged.accounts.single().secretBase32)
     }

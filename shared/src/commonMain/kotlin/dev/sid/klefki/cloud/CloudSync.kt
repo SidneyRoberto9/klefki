@@ -188,7 +188,7 @@ class CloudSync(
                 pendingDeletes = before?.pendingDeletes.orEmpty().filter { it.vaultId != keys.vaultId },
             )
             if (repo.writable) {
-                repo.applyMerged { v -> VaultMerge.merge(v, remote).copy(cloud = cloud) }
+                repo.applyMerged { v -> VaultMerge.merge(v, remote, clockSeconds()).copy(cloud = cloud) }
             } else {
                 repo.restore(remote) // cofre ilegível: não há o que fundir
                 repo.setCloud { cloud }
@@ -465,7 +465,7 @@ class CloudSync(
         val remote = open(keys, r)
         repo.applyMerged { v ->
             val cloud = v.cloud?.takeIf { it.rootB64 == c.rootB64 }?.copy(lastVersion = r.version) ?: v.cloud
-            VaultMerge.merge(v, remote).copy(cloud = cloud)
+            VaultMerge.merge(v, remote, clockSeconds()).copy(cloud = cloud)
         }
         synced = remote.syncable()
     }
