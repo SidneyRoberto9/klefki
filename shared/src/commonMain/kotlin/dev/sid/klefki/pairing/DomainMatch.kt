@@ -7,6 +7,20 @@ object DomainMatch {
     // ponytail: tabela curta; trocar pela Public Suffix List se aparecer site errado.
     private val twoPartSuffixes = setOf(
         "com.br", "net.br", "org.br", "gov.br", "co.uk", "org.uk", "ac.uk", "com.au", "co.jp", "com.mx", "com.ar",
+        "com.tr", "org.tr", "net.tr", "gov.tr", "edu.tr", "co.in", "com.cn", "com.sg", "co.za", "com.co", "co.nz", "com.pt",
+    )
+
+    // Hospedagem compartilhada: o rótulo antes do sufixo é de um inquilino qualquer, nunca da marca.
+    private val hostingSuffixes = setOf(
+        "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev", "herokuapp.com", "fly.dev",
+        "web.app", "firebaseapp.com", "appspot.com", "blogspot.com", "wordpress.com", "azurewebsites.net", "onrender.com",
+        "glitch.me", "repl.co", "ngrok.io", "myshopify.com", "cloudfront.net",
+    )
+
+    // Rótulos que não identificam marca nenhuma.
+    private val genericLabels = setOf(
+        "www", "web", "login", "signin", "accounts", "account", "auth", "sso", "id", "app", "apps", "secure", "mail",
+        "my", "portal", "api", "com", "net", "org", "gov", "edu", "co",
     )
 
     // emissor normalizado -> outros rótulos de site que a mesma conta atende.
@@ -27,7 +41,7 @@ object DomainMatch {
         val parts = host.split('.')
         if (parts.size <= 2) return host
         val two = parts.takeLast(2).joinToString(".")
-        return if (two in twoPartSuffixes) parts.takeLast(3).joinToString(".") else two
+        return if (two in twoPartSuffixes || two in hostingSuffixes) parts.takeLast(3).joinToString(".") else two
     }
 
     /** O host de [origin], em minúsculas e sem porta; null para origem sem esquema ou sem host (ex. "null"). */
@@ -53,7 +67,8 @@ object DomainMatch {
         val linked = accounts.filter { origin in it.sites }
         val domain = registrableDomain(origin) ?: return (listOfNotNull(remembered) + linked).distinct()
         val label = domain.substringBefore('.')
-        val matches = accounts.filter {
+        val shared = domain.substringAfter('.') in hostingSuffixes
+        val matches = if (shared || label in genericLabels) emptyList() else accounts.filter {
             val issuer = normalize(it.issuer)
             issuer.isNotEmpty() && (issuer == label || label in aliases[issuer].orEmpty() || label in words(it.issuer))
         }
@@ -62,7 +77,7 @@ object DomainMatch {
 
     // As palavras do emissor com 3+ letras ("Portal de Assinaturas Vivo" -> portal, assinaturas, vivo): emissor com nome
     // de produto casa pela marca. Só o rótulo do domínio registrável entra, nunca um subdomínio (de graça para golpista).
-    private fun words(issuer: String) = issuer.split(' ', '-', '_', '.', '/').map(::normalize).filter { it.length >= 3 }
+    private fun words(issuer: String) = issuer.split(' ', '-', '_', '.', '/').map(::normalize).filter { it.length >= 3 && it !in genericLabels }
 
     // Minúsculas, sem acentos, espaços e pontuação. (Sem java.text.Normalizer: isto é commonMain.)
     private fun normalize(s: String) = buildString {

@@ -111,4 +111,27 @@ class DomainMatchTest {
         assertEquals(emptyList(), DomainMatch.candidates("c1", "https://a.com:8443", listOf(linked), emptyMap()))
         assertEquals(emptyList(), DomainMatch.candidates("c1", "http://a.com", listOf(linked), emptyMap()))
     }
+
+    @Test
+    fun sharedSuffixesAndHostingProvidersYieldNoSuggestion() {
+        val booking = account("11", "Booking.com")
+        val gh = account("12", "GitHub")
+        val list = listOf(booking, gh)
+        fun ids(origin: String) = DomainMatch.candidates("c1", origin, list, emptyMap()).map { it.id }
+        assertEquals(emptyList(), ids("https://x.com.tr"))
+        assertEquals(emptyList(), ids("https://evil.github.io"))
+        assertEquals(emptyList(), ids("https://github.github.io"))
+        assertEquals(listOf("11"), ids("https://booking.com"))
+        assertEquals("x.com.tr", DomainMatch.registrableDomain("https://www.x.com.tr"))
+    }
+
+    @Test
+    fun genericLabelsNeverMatch() {
+        val login = account("13", "Login")
+        val app = account("14", "App Secure")
+        val list = listOf(login, app)
+        listOf("https://login.com", "https://app.io", "https://secure.net", "https://www.com").forEach {
+            assertEquals(emptyList(), DomainMatch.candidates("c1", it, list, emptyMap()).map { a -> a.id }, it)
+        }
+    }
 }

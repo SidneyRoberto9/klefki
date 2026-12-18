@@ -330,13 +330,13 @@ class RequestStateTest {
 
     @Test
     fun aConfirmedTenantOfASharedHostDoesNotAutoSendToAnotherTenant() = runTest {
-        val e = env(choices = mapOf("https://my-app.fly.dev" to "w1"), accounts = listOf(GITHUB, GOOGLE_1, GOOGLE_2, AWS, account("fly", "Fly", "sid")))
-        e.request(notebook, key, "i1", "https://evil.fly.dev")
+        val e = env(choices = mapOf("https://my-app.fly.io" to "w1"), accounts = listOf(GITHUB, GOOGLE_1, GOOGLE_2, AWS, account("fly", "Fly", "sid")))
+        e.request(notebook, key, "i1", "https://evil.fly.io")
 
         e.state.check()
         advanceUntilIdle()
 
-        assertIs<Confirm>(e.ui, "a confirmação de my-app.fly.dev não vale para evil.fly.dev")
+        assertIs<Confirm>(e.ui, "a confirmação de my-app.fly.io não vale para evil.fly.io")
         assertEquals("fly", (e.ui as Confirm).account.id)
         assertNull(e.response(), "nada foi enviado")
     }
