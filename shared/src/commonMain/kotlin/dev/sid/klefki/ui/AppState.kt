@@ -2,7 +2,7 @@ package dev.sid.klefki.ui
 
 import androidx.compose.ui.geometry.Rect
 import dev.sid.klefki.cloud.CloudSync
-import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
@@ -133,7 +133,7 @@ class AppState(
     }
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
-    var pendingImport: List<ParsedAccount>? = null
+    var pendingImport: ImportReport? = null
 
     val lock = LockState(repo, platform, scope, onOpen = ::openCodes, onImport = { push(Route.Import) })
 

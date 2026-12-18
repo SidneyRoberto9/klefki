@@ -393,7 +393,7 @@ class AddScreensTest {
         waitForIdle()
         f.platform.qrScanner.scan(MIGRATION)
         waitForIdle()
-        assertEquals(listOf("B"), f.app.pendingImport?.map { it.issuer })
+        assertEquals(listOf("B"), f.app.pendingImport?.accounts?.map { it.issuer })
         assertEquals(Route.Import, f.app.route.value)
         assertTrue(f.accounts.isEmpty())
         f.scope.cancel()

@@ -2,6 +2,7 @@ package dev.sid.klefki.ui.screens.add
 
 import dev.sid.klefki.backup.GoogleMigration
 import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
@@ -31,7 +32,7 @@ sealed interface ScanResult {
     data class Invalid(val message: String) : ScanResult
 
     /** QR de exportação do Google Authenticator: as contas vão para a importação. */
-    data class Migration(val accounts: List<ParsedAccount>) : ScanResult
+    data class Migration(val report: ImportReport) : ScanResult
 }
 
 /** Ler o QR e gravar a conta; quem desenha as telas decide para onde ir depois. */
@@ -46,7 +47,7 @@ class AddState(private val repo: VaultRepository) {
     }
 
     private fun migration(uri: String): ScanResult = runCatching { GoogleMigration.parse(uri) }.fold(
-        onSuccess = { if (it.isEmpty()) ScanResult.Invalid(ImportError.Empty.message.orEmpty()) else ScanResult.Migration(it) },
+        onSuccess = { if (it.accounts.isEmpty() && it.skipped.isEmpty()) ScanResult.Invalid(ImportError.Empty.message.orEmpty()) else ScanResult.Migration(it) },
         onFailure = { ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) },
     )
 

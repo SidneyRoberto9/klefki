@@ -8,7 +8,7 @@ import kotlin.io.encoding.Base64
 internal object GoogleMigration {
     private const val PREFIX = "otpauth-migration://"
 
-    fun parse(uri: String): List<ParsedAccount> {
+    fun parse(uri: String): ImportReport {
         val text = uri.trim()
         if (!text.startsWith(PREFIX, ignoreCase = true)) throw ImportError.BadMigration
         val query = text.substringAfter('?', "").substringBefore('#')
@@ -24,7 +24,7 @@ internal object GoogleMigration {
     }
 
     // A literal '+' stays '+': standard base64 is not form-encoded.
-    private fun percentDecode(s: String): String {
+    internal fun percentDecode(s: String): String {
         val out = ArrayList<Byte>(s.length)
         var i = 0
         while (i < s.length) {
@@ -45,17 +45,25 @@ internal object GoogleMigration {
         return Base64.Default.decode(clean + "=".repeat((4 - clean.length % 4) % 4))
     }
 
-    private fun payload(bytes: ByteArray): List<ParsedAccount> {
-        val out = ArrayList<ParsedAccount>()
+    private fun payload(bytes: ByteArray): ImportReport {
+        val out = ReportBuilder()
+        var size = 0L
+        var index = 0L
         val r = Reader(bytes)
         while (r.hasMore()) {
             val (field, wire) = r.tag()
-            if (field == 1 && wire == 2) otp(r.bytes())?.let(out::add) else r.skip(wire)
+            when {
+                field == 1 && wire == 2 -> otp(r.bytes(), out)
+                field == 3 && wire == 0 -> size = r.varint()
+                field == 4 && wire == 0 -> index = r.varint()
+                else -> r.skip(wire)
+            }
         }
-        return out
+        // Um lote de um QR só não tem o que avisar; o índice vem de 0 no protocolo e aparece de 1.
+        return out.build(if (size > 1 && index in 0 until size) Batch(index.toInt() + 1, size.toInt()) else null)
     }
 
-    private fun otp(bytes: ByteArray): ParsedAccount? {
+    private fun otp(bytes: ByteArray, out: ReportBuilder) {
         var secret = ByteArray(0)
         var name = ""
         var issuer = ""
@@ -75,18 +83,6 @@ internal object GoogleMigration {
                 else -> r.skip(wire)
             }
         }
-        if (type == 1L || type > 2L || secret.isEmpty()) return null
-        val hash = when (algorithm) {
-            0L, 1L -> HashAlgorithm.SHA1
-            2L -> HashAlgorithm.SHA256
-            3L -> HashAlgorithm.SHA512
-            else -> return null
-        }
-        val length = when (digits) {
-            0L, 1L -> 6
-            2L -> 8
-            else -> return null
-        }
         var label = name.trim()
         var org = issuer.trim()
         val colon = label.indexOf(':')
@@ -94,7 +90,24 @@ internal object GoogleMigration {
             if (org.isEmpty()) org = label.substring(0, colon).trim()
             label = label.substring(colon + 1).trim()
         }
-        return ParsedAccount(org, label, TotpParams(secret, hash, length, 30))
+        out.take(skippedLabel(org, label)) {
+            if (type == 1L) hotpRejected()
+            if (type > 2L) rejected("tipo não reconhecido")
+            if (secret.isEmpty()) secretRejected(empty = true)
+            val hash = when (algorithm) {
+                0L, 1L -> HashAlgorithm.SHA1
+                2L -> HashAlgorithm.SHA256
+                3L -> HashAlgorithm.SHA512
+                4L -> algorithmRejected("MD5")
+                else -> algorithmRejected(null)
+            }
+            val length = when (digits) {
+                0L, 1L -> 6
+                2L -> 8
+                else -> rejected("essa quantidade de dígitos não é suportada")
+            }
+            ParsedAccount(org, label, TotpParams(secret, hash, length, 30))
+        }
     }
 
     private class Reader(private val b: ByteArray) {

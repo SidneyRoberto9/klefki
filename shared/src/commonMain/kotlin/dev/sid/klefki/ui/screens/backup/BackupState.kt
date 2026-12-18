@@ -2,9 +2,12 @@ package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupError
 import dev.sid.klefki.backup.BackupFile
+import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.ImportSource
 import dev.sid.klefki.backup.Importers
+import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.AuthResult
@@ -138,14 +141,14 @@ sealed interface ImportUi {
     /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. */
     data class ConfirmReplace(val fileName: String, val restoring: Boolean) : ImportUi
 
-    data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null) : ImportUi {
+    data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null) : ImportUi {
         val selectedCount: Int get() = rows.count { it.selected }
         val duplicates: Int get() = rows.count { it.duplicate }
     }
 
     data class Importing(val done: Int, val total: Int, val current: String) : ImportUi
 
-    data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int) : ImportUi
+    data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null) : ImportUi
 
     /** Não foi possível ler [file] (frame 6.5, última coluna); null quando nem o arquivo foi lido (grande demais ou sem acesso). */
     data class Invalid(val message: String, val file: PickedFile?) : ImportUi
@@ -174,9 +177,9 @@ class ImportState(private val app: AppState) {
     private var applying = false
 
     init {
-        app.pendingImport?.let { accounts ->
+        app.pendingImport?.let { report ->
             app.pendingImport = null
-            _ui.value = preview(ImportKind.Google, null, accounts)
+            _ui.value = preview(ImportKind.Google, null, report)
         }
     }
 
@@ -205,12 +208,14 @@ class ImportState(private val app: AppState) {
         null
     }
 
-    private fun preview(kind: ImportKind, fileName: String?, accounts: List<ParsedAccount>) = ImportUi.Preview(
+    private fun preview(kind: ImportKind, fileName: String?, report: ImportReport) = ImportUi.Preview(
         kind, fileName,
-        accounts.map { p -> repo.isDuplicate(p).let { PreviewRow(p, duplicate = it, selected = !it) } },
+        report.accounts.map { p -> repo.isDuplicate(p).let { PreviewRow(p, duplicate = it, selected = !it) } },
+        skipped = report.skipped,
+        batch = report.batch,
     )
 
-    private fun show(result: Result<List<ParsedAccount>>, kind: ImportKind, file: PickedFile) {
+    private fun show(result: Result<ImportReport>, kind: ImportKind, file: PickedFile) {
         _ui.value = result.fold(
             onSuccess = { preview(kind, file.name, it) },
             onFailure = { ImportUi.Invalid(it.message.orEmpty(), file) },
@@ -311,14 +316,14 @@ class ImportState(private val app: AppState) {
         if (chosen.isEmpty()) return
         cancelRequested = false
         var added = 0
-        var skipped = 0
+        var duplicates = 0
         try {
             for ((i, row) in chosen.withIndex()) {
                 if (cancelRequested) break
                 _ui.value = ImportUi.Importing(i, chosen.size, row.account.displayName)
                 val result = repo.importAccounts(listOf(row.account))
                 added += result.added
-                skipped += result.skippedDuplicates
+                duplicates += result.skippedDuplicates
             }
         } catch (e: CancellationException) {
             throw e
@@ -326,7 +331,7 @@ class ImportState(private val app: AppState) {
             _ui.value = p.copy(rows = p.rows.map { r -> repo.isDuplicate(r.account).let { r.copy(duplicate = it, selected = r.selected && !it) } }, error = IMPORT_FAILED)
             return
         }
-        _ui.value = ImportUi.Done(p.kind, p.fileName, added, p.duplicates + skipped)
+        _ui.value = ImportUi.Done(p.kind, p.fileName, added, p.duplicates + duplicates, p.skipped, p.batch)
     }
 
     fun cancelImport() {

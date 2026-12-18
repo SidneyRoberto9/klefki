@@ -81,7 +81,7 @@ class AddStateTest {
     @Test
     fun aGoogleExportQrCarriesItsAccountsToTheImport() = runTest {
         val r = assertIs<ScanResult.Migration>(setup().add.onScan(MIGRATION))
-        assertEquals(listOf("B"), r.accounts.map { it.issuer })
+        assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
     }
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
@@ -30,6 +31,8 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.backup.BackupError
+import dev.sid.klefki.backup.Batch
+import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.Banner
@@ -239,6 +242,18 @@ private fun ColumnScope.PasteBody(step: ImportUi.Paste, onPreview: (String) -> U
     }
 }
 
+private fun ignoredLabel(count: Int) = if (count == 1) "1 ignorada" else "$count ignoradas"
+
+private fun Batch.notice() = "QR $index de $size: leia os outros QR para importar todas as contas."
+
+private const val KEEP_IGNORED = "Mantenha as ignoradas no app de origem."
+
+@Composable
+private fun SkippedHeader(count: Int) {
+    SectionLabel(ignoredLabel(count))
+    BasicText(KEEP_IGNORED, Modifier.padding(horizontal = KlefkiSpacing.s4), style = KlefkiType.sm.copy(color = KlefkiColors.inkDim))
+}
+
 private fun ImportUi.Preview.header() = when (kind) {
     ImportKind.Google -> "${accountsLabel(rows.size)} no QR"
     ImportKind.OtpAuth -> "${accountsLabel(rows.size)} na lista"
@@ -249,6 +264,9 @@ private fun ImportUi.Preview.header() = when (kind) {
 private fun ColumnScope.PreviewBody(step: ImportUi.Preview, onToggle: (Int) -> Unit, onImport: () -> Unit) {
     step.error?.let {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it, tone = BannerTone.Danger) }
+    }
+    step.batch?.let {
+        Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it.notice(), tone = BannerTone.Warn) }
     }
     Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s3)) {
         BasicText(step.header(), style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold))
@@ -269,6 +287,10 @@ private fun ColumnScope.PreviewBody(step: ImportUi.Preview, onToggle: (Int) -> U
                 icon = { ServiceIcon(p.issuer.ifBlank { p.label }) },
                 trailing = { Checkbox(row.selected, onCheckedChange = null) },
             )
+        }
+        if (step.skipped.isNotEmpty()) {
+            item { Column { SkippedHeader(step.skipped.size) } }
+            items(step.skipped) { ListItem(it.label, supporting = it.reason) }
         }
     }
     BottomActionBar {
@@ -306,19 +328,26 @@ private fun ColumnScope.ImportingBody(step: ImportUi.Importing, onCancel: () -> 
 
 @Composable
 private fun ColumnScope.DoneBody(done: ImportUi.Done, onSeeAccounts: () -> Unit) {
-    Column(
-        Modifier.weight(1f).padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
-        verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
-    ) {
-        Banner("Importação concluída", tone = BannerTone.Ok)
-        KeyValueCard(
-            buildList {
-                add("Origem" to done.kind.label)
-                add("Importadas" to done.imported.toString())
-                if (done.ignored > 0) add("Ignoradas" to "${done.ignored} · já existiam")
-                done.fileName?.let { add("Arquivo" to it) }
-            },
-        )
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s4),
+            verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
+        ) {
+            Banner("Importação concluída", tone = BannerTone.Ok)
+            done.batch?.let { Banner(it.notice(), tone = BannerTone.Warn) }
+            KeyValueCard(
+                buildList {
+                    add("Origem" to done.kind.label)
+                    add("Importadas" to done.imported.toString())
+                    if (done.ignored > 0) add("Ignoradas" to "${done.ignored} · já existiam")
+                    done.fileName?.let { add("Arquivo" to it) }
+                },
+            )
+        }
+        if (done.skipped.isNotEmpty()) {
+            SkippedHeader(done.skipped.size)
+            done.skipped.forEach { ListItem(it.label, supporting = it.reason) }
+        }
     }
     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s4)) {
         Button("Ver contas", onSeeAccounts, width = ButtonWidth.Full)

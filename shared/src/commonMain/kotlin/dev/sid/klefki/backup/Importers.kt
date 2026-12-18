@@ -20,7 +20,6 @@ sealed class ImportError(message: String) : Exception(message) {
     data object EncryptedAegis : ImportError("Exporte do Aegis sem senha e tente de novo.")
     data object Encrypted2fas : ImportError("Exporte do 2FAS sem senha e tente de novo.")
     data object UnknownJson : ImportError("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.")
-    data class BadLine(val lineNumber: Int) : ImportError("Não foi possível ler a linha $lineNumber.")
     data object BadMigration : ImportError("Não foi possível ler o QR de exportação do Google Authenticator.")
     data object Empty : ImportError("Nenhuma conta TOTP encontrada.")
 }
@@ -32,14 +31,71 @@ sealed interface ImportSource {
     data class GoogleMigration(val uri: String) : ImportSource
 }
 
+/** Uma entrada da origem que não entrou: [label] a identifica, [reason] diz por quê (já em pt-BR, curto). */
+data class Skipped(val label: String, val reason: String)
+
+/** Este é o QR [index] (a partir de 1) de [size] do mesmo lote do Google Authenticator. */
+data class Batch(val index: Int, val size: Int)
+
+/** O que a origem trouxe: as contas lidas, o que ficou de fora com o motivo e, no Google, o lote (só quando tem mais de um QR). */
+data class ImportReport(val accounts: List<ParsedAccount>, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null)
+
+private const val UNNAMED = "Conta sem nome"
+
+private class Reject(val reason: String) : Exception(reason)
+
+internal fun rejected(reason: String): Nothing = throw Reject(reason)
+
+internal fun hotpRejected(): Nothing = rejected("HOTP não é suportado")
+
+internal fun secretRejected(empty: Boolean): Nothing = rejected(if (empty) "sem chave secreta" else "chave secreta inválida")
+
+internal fun digitsRejected(digits: Int?): Nothing = rejected(if (digits == null) "número de dígitos inválido" else "$digits dígitos não é suportado")
+
+internal fun periodRejected(seconds: Int?): Nothing = rejected(if (seconds == null) "período inválido" else "período de $seconds s não é suportado")
+
+internal fun algorithmRejected(name: String?): Nothing = rejected(if (name == null) "algoritmo inválido" else "algoritmo $name não é suportado")
+
+internal fun skippedLabel(issuer: String, label: String): String =
+    listOf(issuer.trim(), label.trim()).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { UNNAMED }
+
+/** Junta o que entrou e o que ficou de fora, entrada por entrada. */
+internal class ReportBuilder {
+    private val accounts = ArrayList<ParsedAccount>()
+    private val skipped = ArrayList<Skipped>()
+
+    fun take(label: String, read: () -> ParsedAccount) {
+        try {
+            accounts += read()
+        } catch (e: Reject) {
+            skipped += Skipped(label, e.reason)
+        }
+    }
+
+    fun skip(label: String, reason: String) {
+        skipped += Skipped(label, reason)
+    }
+
+    fun build(batch: Batch? = null) = ImportReport(accounts, skipped, batch)
+}
+
 object Importers {
-    suspend fun read(source: ImportSource): Result<List<ParsedAccount>> {
+    suspend fun read(source: ImportSource): Result<ImportReport> {
         val result = try {
             when (source) {
                 is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map { vault ->
-                    vault.accounts.mapNotNull { a ->
-                        runCatching { a.params() }.getOrNull()?.let { ParsedAccount(a.issuer, a.label, it, a.nickname) }
-                    }
+                    ReportBuilder().also { out ->
+                        vault.accounts.forEach { a ->
+                            out.take(skippedLabel(a.issuer, a.label)) {
+                                val params = try {
+                                    a.params()
+                                } catch (e: Exception) {
+                                    secretRejected(empty = false)
+                                }
+                                ParsedAccount(a.issuer, a.label, params, a.nickname)
+                            }
+                        }
+                    }.build()
                 }
                 is ImportSource.Json -> runCatching { json(source.bytes) }
                 is ImportSource.OtpAuthList -> runCatching { otpAuthList(source.text) }
@@ -50,19 +106,39 @@ object Importers {
         } catch (e: Exception) {
             Result.failure(e)
         }
-        return result.mapCatching { if (it.isEmpty()) throw ImportError.Empty else it }
+        return result.mapCatching { if (it.accounts.isEmpty() && it.skipped.isEmpty()) throw ImportError.Empty else it }
     }
 
-    private fun otpAuthList(text: String): List<ParsedAccount> = text.lines().withIndex().mapNotNull { (i, raw) ->
-        val line = raw.trim { it.isWhitespace() || it == '﻿' }
-        if (line.isEmpty()) {
-            null
-        } else {
-            OtpAuthUri.parse(line).getOrElse { if (it is OtpAuthError.Hotp) null else throw ImportError.BadLine(i + 1) }
+    private fun otpAuthList(text: String): ImportReport {
+        val out = ReportBuilder()
+        text.lines().withIndex().forEach { (i, raw) ->
+            val line = raw.trim { it.isWhitespace() || it == '﻿' }
+            if (line.isEmpty()) return@forEach
+            val path = line.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
+            val label = GoogleMigration.percentDecode(path).replaceFirst(":", " · ").trim().ifEmpty { "Linha ${i + 1}" }
+            out.take(label) {
+                OtpAuthUri.parse(line).getOrElse { error ->
+                    when (error) {
+                        is OtpAuthError.Hotp -> hotpRejected()
+                        is OtpAuthError.MissingSecret -> secretRejected(empty = true)
+                        is OtpAuthError.BadSecret -> secretRejected(empty = false)
+                        is OtpAuthError.BadParameter -> {
+                            val value = Regex("[?&]${error.name}=([^&#]*)", RegexOption.IGNORE_CASE).find(line)?.groupValues?.get(1)
+                            when (error.name) {
+                                "digits" -> digitsRejected(value?.toIntOrNull())
+                                "period" -> periodRejected(value?.toIntOrNull())
+                                else -> algorithmRejected(value?.uppercase())
+                            }
+                        }
+                        else -> rejected("formato não reconhecido")
+                    }
+                }
+            }
         }
+        return out.build()
     }
 
-    private fun json(bytes: ByteArray): List<ParsedAccount> {
+    private fun json(bytes: ByteArray): ImportReport {
         val root = try {
             Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
         } catch (e: Exception) {
@@ -76,48 +152,64 @@ object Importers {
         }
     }
 
-    private fun aegis(db: JsonElement?): List<ParsedAccount> {
+    private fun aegis(db: JsonElement?): ImportReport {
         if (db is JsonPrimitive && db.isString) throw ImportError.EncryptedAegis
         val entries = (db as? JsonObject)?.get("entries") as? JsonArray ?: throw ImportError.UnknownJson
-        return entries.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
-            if (o.str("type")?.lowercase() != "totp") return@mapNotNull null
-            val info = o["info"] as? JsonObject ?: return@mapNotNull null
-            val params = params(info.str("secret"), info, "algo") ?: return@mapNotNull null
-            ParsedAccount(o.str("issuer").orEmpty(), o.str("name").orEmpty(), params)
+        val out = ReportBuilder()
+        entries.forEachIndexed { i, e ->
+            val o = e as? JsonObject ?: return@forEachIndexed out.skip("Entrada ${i + 1}", "formato não reconhecido")
+            val issuer = o.str("issuer").orEmpty()
+            val name = o.str("name").orEmpty()
+            out.take(skippedLabel(issuer, name)) {
+                rejectType(o.str("type"), "totp")
+                val info = o["info"] as? JsonObject ?: secretRejected(empty = true)
+                ParsedAccount(issuer, name, params(info.str("secret"), info, "algo"))
+            }
         }
+        return out.build()
     }
 
-    private fun twoFas(services: JsonElement?): List<ParsedAccount> {
+    private fun twoFas(services: JsonElement?): ImportReport {
         val list = services as? JsonArray ?: throw ImportError.UnknownJson
-        return list.mapNotNull { e ->
-            val o = e as? JsonObject ?: return@mapNotNull null
+        val out = ReportBuilder()
+        list.forEachIndexed { i, e ->
+            val o = e as? JsonObject ?: return@forEachIndexed out.skip("Entrada ${i + 1}", "formato não reconhecido")
             val otp = o["otp"] as? JsonObject
-            val type = otp?.str("tokenType")
-            if (type != null && type != "TOTP") return@mapNotNull null
-            val params = params(o.str("secret"), otp ?: JsonObject(emptyMap()), "algorithm") ?: return@mapNotNull null
             val issuer = otp?.str("issuer")?.takeIf { it.isNotBlank() } ?: o.str("name").orEmpty()
-            ParsedAccount(issuer, otp?.str("account").orEmpty(), params)
+            val account = otp?.str("account").orEmpty()
+            out.take(skippedLabel(issuer, account)) {
+                otp?.str("tokenType")?.let { rejectType(it, "totp") }
+                ParsedAccount(issuer, account, params(o.str("secret"), otp ?: JsonObject(emptyMap()), "algorithm"))
+            }
+        }
+        return out.build()
+    }
+
+    private fun rejectType(type: String?, supported: String) {
+        when (type?.lowercase()) {
+            supported -> Unit
+            "hotp" -> hotpRejected()
+            "steam" -> rejected("Steam não é suportado")
+            else -> rejected(if (type == null) "tipo não reconhecido" else "tipo ${type.uppercase()} não é suportado")
         }
     }
 
     // Absent or null fields fall back to defaults; present but unsupported ones reject the entry.
-    private fun params(secret: String?, o: JsonObject, algorithmKey: String): TotpParams? {
+    private fun params(secret: String?, o: JsonObject, algorithmKey: String): TotpParams {
         val bytes = try {
             Base32.decode(secret.orEmpty())
         } catch (e: IllegalArgumentException) {
-            return null
+            secretRejected(empty = false)
         }
-        if (bytes.isEmpty()) return null
+        if (bytes.isEmpty()) secretRejected(empty = true)
         val algorithm = if (o.has(algorithmKey)) {
-            HashAlgorithm.entries.firstOrNull { it.name == o.str(algorithmKey)?.uppercase() } ?: return null
+            val name = o.str(algorithmKey)?.uppercase()
+            HashAlgorithm.entries.firstOrNull { it.name == name } ?: algorithmRejected(name)
         } else {
             HashAlgorithm.SHA1
         }
-        val digits = if (o.has("digits")) o.int("digits") ?: return null else 6
-        val period = if (o.has("period")) o.int("period") ?: return null else 30
-        if (digits != 6 && digits != 8) return null
-        if (period != 30 && period != 60) return null
+        val digits = if (o.has("digits")) o.int("digits").let { d -> if (d == 6 || d == 8) d else digitsRejected(d) } else 6
+        val period = if (o.has("period")) o.int("period").let { p -> if (p == 30 || p == 60) p else periodRejected(p) } else 30
         return TotpParams(bytes, algorithm, digits, period)
     }
 

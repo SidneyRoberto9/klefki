@@ -1,7 +1,10 @@
 package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupFile
+import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportError
+import dev.sid.klefki.backup.ImportReport
+import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
@@ -473,7 +476,7 @@ class BackupStateTest {
     @Test
     fun accountsFromAMigrationQrGoStraightToThePreviewAndAreConsumed() = runTest {
         val s = Setup(this, start = Route.Import).load()
-        s.app.pendingImport = listOf(parsedOf(1), parsedOf(2))
+        s.app.pendingImport = ImportReport(listOf(parsedOf(1), parsedOf(2)))
 
         val import = ImportState(s.app)
 
@@ -521,14 +524,34 @@ class BackupStateTest {
     }
 
     @Test
-    fun aPastedListBecomesAPreviewAndABadLineIsReportedOnThePasteStep() = runTest {
+    fun theBatchAndTheSkippedEntriesTravelFromTheQrToThePreviewAndTheDoneStep() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val skipped = listOf(Skipped("Valve · gabe", "Steam não é suportado"))
+        s.app.pendingImport = ImportReport(listOf(parsedOf(1)), skipped, Batch(1, 3))
+
+        val import = ImportState(s.app)
+
+        val preview = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(skipped, preview.skipped)
+        assertEquals(Batch(1, 3), preview.batch)
+        import.importSelected()
+        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0, skipped = skipped, batch = Batch(1, 3)), import.ui.value)
+    }
+
+    @Test
+    fun aPastedListBecomesAPreviewAndAnUnreadableLineIsReportedInsteadOfFailingTheList() = runTest {
         val s = Setup(this, start = Route.Import).load("Existente")
         val import = ImportState(s.app)
         import.pick(ImportKind.OtpAuth)
         assertEquals(ImportUi.Paste(null), import.ui.value)
 
-        import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub\nnada disso")
-        assertEquals(ImportUi.Paste("Não foi possível ler a linha 2."), import.ui.value)
+        import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub\nnada disso\notpauth://hotp/H:h?secret=JBSWY3DPEHPK3PXP")
+        val mixed = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(1, mixed.rows.size)
+        assertEquals(listOf(Skipped("Linha 2", "formato não reconhecido"), Skipped("H · h", "HOTP não é suportado")), mixed.skipped)
+
+        import.readPasted("   ")
+        assertEquals(ImportUi.Paste("Nenhuma conta TOTP encontrada."), import.ui.value)
 
         import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
         assertEquals(ImportKind.OtpAuth, assertIs<ImportUi.Preview>(import.ui.value).kind)
@@ -537,7 +560,7 @@ class BackupStateTest {
     @Test
     fun cancelingWhileImportingKeepsWhatWasAlreadySaved() = runTest {
         val s = Setup(this, start = Route.Import).load()
-        s.app.pendingImport = (1..5).map(::parsedOf)
+        s.app.pendingImport = ImportReport((1..5).map(::parsedOf))
         val import = ImportState(s.app)
         val gate = CompletableDeferred<Unit>()
         s.platform.secureStore.gate = gate

@@ -120,7 +120,7 @@ private fun Scanner(app: AppState, scanning: Boolean) {
                 if (result is ScanResult.Found || result is ScanResult.Duplicate) return@Content
                 when (val r = app.add.onScan(text)) {
                     is ScanResult.Migration -> {
-                        app.pendingImport = r.accounts
+                        app.pendingImport = r.report
                         app.push(Route.Import)
                     }
                     else -> result = r
