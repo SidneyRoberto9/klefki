@@ -3,6 +3,7 @@ package dev.sid.klefki.cloud
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.shared
 import dev.sid.klefki.model.syncable
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultError
@@ -99,7 +100,7 @@ class CloudSync(
     private var failures = 0
     private var offlineSince: Long? = null
 
-    /** O conteúdo sincronizável da versão `lastVersion` da nuvem, quando este aparelho o conhece (só em memória). */
+    /** O conteúdo compartilhado ([shared]) da versão `lastVersion` da nuvem, quando este aparelho o conhece (só em memória). */
     private var synced: Vault? = null
 
     /**
@@ -193,8 +194,8 @@ class CloudSync(
                 repo.restore(remote) // cofre ilegível: não há o que fundir
                 repo.setCloud { cloud }
             }
-            synced = remote.syncable()
-            if (repo.vault.value.syncable() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
+            synced = remote.shared()
+            if (repo.vault.value.shared() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
             seen = repo.vault.value
             val n = repo.vault.value.accounts.size
             if (before.switchesTo(root)) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
@@ -269,14 +270,14 @@ class CloudSync(
         }
     }
 
-    // Só mudança do conteúdo sincronizável com a mesma nuvem ativa antes e depois: carregar o cofre, ligar a nuvem,
-    // trocar de código e gravar status não contam.
+    // Só mudança do conteúdo compartilhado com a mesma nuvem ativa antes e depois: carregar o cofre, ligar a nuvem,
+    // trocar de código, gravar status, abrir ou fechar grupo e anotar o último backup não contam.
     private fun isEdit(p: Vault, v: Vault): Boolean {
         val c = v.cloud ?: return false
         val pc = p.cloud ?: return false
         if (!c.enabled || !pc.enabled || c.rootB64 != pc.rootB64) return false
-        val content = v.syncable()
-        return content != p.syncable() && content != synced
+        val content = v.shared()
+        return content != p.shared() && content != synced
     }
 
     private suspend fun onEdit(v: Vault) {
@@ -399,7 +400,7 @@ class CloudSync(
     private suspend fun pushLocked() {
         val v = repo.vault.value
         val c = v.cloud?.takeIf { it.enabled } ?: return
-        val content = v.syncable()
+        val content = v.shared()
         if (content == synced || (synced == null && c.dirtySince == null)) {
             if (c.dirtySince != null) repo.setCloud { it?.copy(dirtySince = null) }
             return
@@ -413,8 +414,9 @@ class CloudSync(
         val keys = keysOf(c)
         var base = c.lastVersion
         repeat(CONFLICT_RETRIES + 1) {
-            val content = repo.vault.value.syncable()
-            val blob = crypto.seal(keys, base + 1, VaultCodec.encode(content))
+            val sent = repo.vault.value.syncable()
+            val content = sent.shared()
+            val blob = crypto.seal(keys, base + 1, VaultCodec.encode(sent))
             val version = try {
                 client.put(c.server, keys.vaultId, keys.writeToken, base, blob, keys.deleteToken.takeIf { base == 0 })
             } catch (e: CloudException) {
@@ -429,7 +431,7 @@ class CloudSync(
             val now = clockSeconds()
             synced = content
             repo.applyMerged { v ->
-                val dirty = if (v.syncable() == content) null else v.cloud?.dirtySince ?: now
+                val dirty = if (v.shared() == content) null else v.cloud?.dirtySince ?: now
                 v.copy(cloud = c.copy(lastVersion = version, lastOkAt = now, dirtySince = dirty, lastError = null))
             }
             // Uma edição chegou depois do selo: vai no próximo envio.
@@ -467,7 +469,7 @@ class CloudSync(
             val cloud = v.cloud?.takeIf { it.rootB64 == c.rootB64 }?.copy(lastVersion = r.version) ?: v.cloud
             VaultMerge.merge(v, remote, clockSeconds()).copy(cloud = cloud)
         }
-        synced = remote.syncable()
+        synced = remote.shared()
     }
 
     private suspend fun open(keys: CloudKeys, r: Remote): Vault {

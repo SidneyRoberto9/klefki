@@ -167,4 +167,27 @@ class VaultMergeTest {
         val fast = Vault(accounts = listOf(acct("a", today + day)))
         assertEquals(mapOf("edge" to today + 300 - 90 * day), VaultMerge.merge(local, fast, now = today).deleted)
     }
+
+    @Test
+    fun theLastBackupAndTheCloudQuestionStayOnThisPhone() {
+        val local = Vault(
+            settings = VaultSettings(lastBackupAt = 100, lastBackupAccounts = 3, cloudAskDismissed = false),
+            settingsUpdatedAt = 5,
+        )
+        val remote = Vault(
+            settings = VaultSettings(clipboardClearSeconds = 60, lastBackupAt = 900, lastBackupAccounts = 9, cloudAskDismissed = true),
+            settingsUpdatedAt = 9,
+        )
+        assertEquals(
+            VaultSettings(clipboardClearSeconds = 60, lastBackupAt = 100, lastBackupAccounts = 3, cloudAskDismissed = false),
+            merge(local, remote).settings,
+        )
+    }
+
+    @Test
+    fun aGroupKeepsThisPhonesExpandedStateWhenTheOtherSideWins() {
+        val local = Vault(groups = listOf(Group("g", "G", expanded = false, updatedAt = 5)))
+        val remote = Vault(groups = listOf(Group("g", "Trabalho", expanded = true, updatedAt = 9)))
+        assertEquals(listOf(Group("g", "Trabalho", expanded = false, updatedAt = 9)), merge(local, remote).groups)
+    }
 }

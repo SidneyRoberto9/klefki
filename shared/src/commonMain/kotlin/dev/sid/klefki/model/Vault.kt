@@ -111,3 +111,12 @@ data class PendingDelete(val server: String, val vaultId: String, val deleteToke
 
 /** O que vai para a nuvem e para o backup: tudo menos o que é só deste aparelho (computadores, escolhas por site, nuvem). */
 fun Vault.syncable(): Vault = copy(computers = emptyList(), siteChoices = emptyMap(), cloud = null)
+
+/**
+ * Os ajustes sem o que é só deste aparelho: o último backup e a pergunta "Guardar na nuvem também?". Esses campos
+ * continuam no JSON (a v0.3.1 os lê), mas a fusão fica com os deste aparelho, e mudar só eles não carimba nem envia.
+ */
+fun VaultSettings.shared(): VaultSettings = copy(lastBackupAt = null, lastBackupAccounts = null, cloudAskDismissed = false)
+
+/** O que outro aparelho aproveita da nuvem: [syncable] sem os campos só deste aparelho ([VaultSettings.shared] e grupo aberto ou fechado). Decide se há o que enviar. */
+fun Vault.shared(): Vault = syncable().copy(groups = groups.map { it.copy(expanded = true) }, settings = settings.shared())

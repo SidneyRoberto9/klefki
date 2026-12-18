@@ -865,4 +865,22 @@ class CloudSyncTest {
         assertEquals("do lento", a.nickname)
         assertEquals("do lento", slow.nickname)
     }
+
+    @Test
+    fun collapsingAGroupOrRecordingABackupSendsNothing() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.repo.upsertGroup(dev.sid.klefki.model.Group("g", "Trabalho"), a.repo.vault.value.accounts.map { it.id })
+        a.sync.activate()
+        runCurrent()
+        val calls = server.calls
+
+        a.repo.setGroupExpanded("g", false)
+        a.repo.updateSettings { it.copy(lastBackupAt = now(), lastBackupAccounts = 1, cloudAskDismissed = true) }
+        advanceTimeBy(10_000)
+        runCurrent()
+
+        assertEquals(calls, server.calls)
+        assertNull(a.cloud.dirtySince)
+    }
 }

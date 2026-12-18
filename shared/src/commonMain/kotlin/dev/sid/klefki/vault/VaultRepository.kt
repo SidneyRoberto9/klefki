@@ -8,6 +8,7 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.model.params
+import dev.sid.klefki.model.shared
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.Base32
 import kotlinx.coroutines.CancellationException
@@ -229,16 +230,23 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         ) to Unit
     }
 
+    /** Open or closed is this phone's own view: no stamp, so it is never sent and another phone's merge keeps its own. */
     suspend fun setGroupExpanded(id: String, expanded: Boolean) = mutate { v ->
-        val now = clock()
-        v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded, updatedAt = VaultMerge.after(it.updatedAt, now)) else it }) to Unit
+        v.copy(groups = v.groups.map { if (it.id == id && it.expanded != expanded) it.copy(expanded = expanded) else it }) to Unit
     }
 
-    /** [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields. */
+    /**
+     * [transform] runs under the repository lock on the latest settings, so concurrent changes never drop each other's fields.
+     * A change only to this phone's own fields (see [VaultSettings.shared]) keeps the stamp: nothing to sync.
+     */
     suspend fun updateSettings(transform: (VaultSettings) -> VaultSettings) =
         mutate { v ->
             val next = transform(v.settings)
-            if (next == v.settings) v to Unit else v.copy(settings = next, settingsUpdatedAt = VaultMerge.after(v.settingsUpdatedAt, clock())) to Unit
+            when {
+                next == v.settings -> v to Unit
+                next.shared() == v.settings.shared() -> v.copy(settings = next) to Unit
+                else -> v.copy(settings = next, settingsUpdatedAt = VaultMerge.after(v.settingsUpdatedAt, clock())) to Unit
+            }
         }
 
     /** Pareia (ou re-pareia, pelo canal) um computador. */

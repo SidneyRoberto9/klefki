@@ -127,14 +127,19 @@ class VaultRepositoryTest {
         now = 5_000L
         r.updateSettings { it.copy(lockAfterSeconds = 99) }
         assertEquals(5_000L, r.vault.value.settingsUpdatedAt)
+        now = 5_500L
+        r.updateSettings { it.copy(lastBackupAt = 5_500L, lastBackupAccounts = 1, cloudAskDismissed = true) } // só deste aparelho
+        assertEquals(5_000L, r.vault.value.settingsUpdatedAt)
+        assertEquals(5_500L, r.vault.value.settings.lastBackupAt)
 
         now = 6_000L
         r.upsertGroup(Group("g", "G"), listOf(a.id))
         assertEquals(6_000L, r.vault.value.groups.single().updatedAt)
         assertEquals(6_000L, r.vault.value.accounts.first { it.id == a.id }.updatedAt)
         now = 6_500L
-        r.setGroupExpanded("g", false)
-        assertEquals(6_500L, r.vault.value.groups.single().updatedAt)
+        r.setGroupExpanded("g", false) // só deste aparelho: não carimba
+        assertEquals(false, r.vault.value.groups.single().expanded)
+        assertEquals(6_000L, r.vault.value.groups.single().updatedAt)
 
         now = 7_000L
         r.deleteGroup("g")

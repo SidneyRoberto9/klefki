@@ -14,7 +14,8 @@ object VaultMerge {
 
     /**
      * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate: [local]), e uma conta ou
-     * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site e nuvem ficam os de [local].
+     * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site, nuvem, grupo aberto ou fechado e os
+     * ajustes só deste aparelho (último backup, pergunta da nuvem) ficam os de [local].
      * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio;
      * um carimbo mais de 5 min à frente de [now] (o relógio deste aparelho) conta como [now] + 5 min, para um relógio
      * adiantado não apagar marcas reais. Quem vence cada conta continua sendo o carimbo real (ver [after]).
@@ -23,7 +24,10 @@ object VaultMerge {
         val deleted = (local.deleted.keys + remote.deleted.keys).associateWith {
             maxOf(local.deleted[it] ?: 0L, remote.deleted[it] ?: 0L)
         }
-        val groups = newest(local.groups, remote.groups, { it.id }, { it.updatedAt }).filter { !gone(deleted, it.id, it.updatedAt) }
+        val expanded = local.groups.associate { it.id to it.expanded }
+        val groups = newest(local.groups, remote.groups, { it.id }, { it.updatedAt })
+            .filter { !gone(deleted, it.id, it.updatedAt) }
+            .map { g -> expanded[g.id]?.let { g.copy(expanded = it) } ?: g }
         val groupIds = groups.map { it.id }.toSet()
         val accounts = newest(local.accounts, remote.accounts, { it.id }, { it.updatedAt })
             .filter { !gone(deleted, it.id, it.updatedAt) }
@@ -37,7 +41,11 @@ object VaultMerge {
             version = maxOf(local.version, remote.version),
             accounts = order.mapNotNull { byId[it] },
             groups = groups,
-            settings = newerSettings.settings.normalized(),
+            settings = newerSettings.settings.normalized().copy(
+                lastBackupAt = local.settings.lastBackupAt,
+                lastBackupAccounts = local.settings.lastBackupAccounts,
+                cloudAskDismissed = local.settings.cloudAskDismissed,
+            ),
             deleted = pruneTombstones(deleted, latest),
             orderUpdatedAt = maxOf(local.orderUpdatedAt, remote.orderUpdatedAt),
             settingsUpdatedAt = maxOf(local.settingsUpdatedAt, remote.settingsUpdatedAt),
