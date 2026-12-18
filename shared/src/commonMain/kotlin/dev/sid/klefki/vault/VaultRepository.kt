@@ -113,15 +113,21 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * file is readable by a newer app and must never be replaced. Throws [IllegalArgumentException] (nothing written)
      * for a vault newer than [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or
      * parameters cannot generate a code are dropped.
-     * The file keeps its own stamps (accounts, groups, order, settings), so after a later cloud merge an old file
-     * never beats a newer edit made on another phone; only [VaultMerge.restoreVersion] re-stamps with the current time.
+     * With the cloud on, the accounts, groups and order are re-stamped with the current time: an old file would
+     * otherwise lose to the tombstones another phone already holds, and the restore would be undone by the next merge.
+     * With the cloud off the file keeps its own stamps (accounts, groups, order, settings), so enabling the cloud later
+     * never lets an old file beat a newer edit made on another phone.
      */
     suspend fun restore(v: Vault) = mutex.withLock {
         check(locked != LoadResult.UnsupportedVersion) { "Atualize o app antes de restaurar: as contas deste aparelho são de uma versão mais nova." }
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
+        val now = clock()
+        val stamp = state.value.cloud?.enabled == true
         val clean = v.copy(
-            accounts = accounts,
+            accounts = if (stamp) accounts.map { it.copy(updatedAt = now) } else accounts,
+            groups = if (stamp) v.groups.map { it.copy(updatedAt = now) } else v.groups,
+            orderUpdatedAt = if (stamp) now else v.orderUpdatedAt,
             settings = v.settings.normalized(),
             deleted = v.deleted - accounts.map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).

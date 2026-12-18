@@ -513,6 +513,44 @@ class CloudSyncTest {
     }
 
     @Test
+    fun anAccountRestoredFromAFileSurvivesAnotherDevicesDeletion() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub", "Banco")
+        val words = a.sync.activate()
+        val b = phone(server)
+        b.sync.restore(words)
+        val file = a.repo.vault.value // o que um .totp feito agora guardaria
+        advanceTimeBy(60_000)
+
+        // Tudo some: B apaga a conta e a exclusão chega a A; depois A fica sem nada.
+        b.repo.delete(b.repo.vault.value.accounts.first { it.issuer == "Banco" }.id)
+        advanceTimeBy(3_000)
+        runCurrent()
+        a.sync.onUnlocked()
+        runCurrent()
+        assertEquals(listOf("GitHub"), a.issuers)
+        a.repo.delete(a.repo.vault.value.accounts.single().id)
+        advanceTimeBy(3_000)
+        runCurrent()
+        b.sync.onUnlocked()
+        runCurrent()
+        assertEquals(emptyList(), b.issuers)
+
+        advanceTimeBy(60_000)
+        a.repo.restore(file)
+        advanceTimeBy(3_000)
+        runCurrent()
+        b.sync.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+        a.sync.onUnlocked()
+        runCurrent()
+
+        assertEquals(listOf("Banco", "GitHub"), a.issuers)
+        assertEquals(listOf("Banco", "GitHub"), b.issuers)
+    }
+
+    @Test
     fun whatReachesTheServerIsNeverReadable() = runTest {
         val server = server()
         val a = phone(server)
