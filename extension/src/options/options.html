@@ -11,8 +11,9 @@
       <h1>Opções</h1>
 
       <section>
-        <h2>Computador pareado</h2>
+        <h2>Celular pareado</h2>
         <p class="dim" id="paired">Carregando…</p>
+        <p class="dim" id="unpair-note"></p>
         <div class="actions"><button class="bt" data-tone="danger" id="forget" hidden>Esquecer pareamento</button></div>
       </section>
 
@@ -21,11 +22,13 @@
         <p class="dim">O repasse só guarda mensagens cifradas por poucos segundos. Vale para o próximo pareamento.</p>
         <form id="relay-form">
           <label for="relay">Endereço</label>
-          <input id="relay" type="url" required autocomplete="off" spellcheck="false" />
-          <p class="error" id="relay-msg" role="status"></p>
+          <input id="relay" type="url" required autocomplete="off" spellcheck="false" aria-describedby="relay-msg" />
+          <p class="error" id="relay-msg" role="alert"></p>
           <div class="actions"><button class="bt" data-tone="secondary" type="submit">Salvar</button></div>
         </form>
       </section>
+
+      <p class="dim version" id="version"></p>
     </main>
     <script src="options.js"></script>
   </body>
