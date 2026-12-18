@@ -9,6 +9,7 @@ val klefkiVersionProp = providers.gradleProperty("klefkiVersion")
 val klefkiVersion = klefkiVersionProp.getOrElse("0.1.0")
 val klefkiVersionCode = if (klefkiVersionProp.isPresent) {
     val (major, minor, patch) = klefkiVersion.split(".").map { it.toInt() }
+    require(minor < 100 && patch < 100) { "versionCode = major*10000 + minor*100 + patch needs minor and patch below 100, got $klefkiVersion" }
     major * 10000 + minor * 100 + patch
 } else {
     1
@@ -39,7 +40,15 @@ android {
         }
     }
 
+    // A release (release.yml) liga KLEFKI_REQUIRE_RELEASE_KEY para não publicar um APK assinado com a chave de debug.
+    androidResources {
+        localeFilters += listOf("en", "pt", "pt-rBR")
+    }
+
     signingConfigs {
+        check(System.getenv("KLEFKI_REQUIRE_RELEASE_KEY") != "true" || System.getenv("KLEFKI_KEYSTORE_PATH") != null) {
+            "KLEFKI_REQUIRE_RELEASE_KEY=true but KLEFKI_KEYSTORE_PATH is not set"
+        }
         if (System.getenv("KLEFKI_KEYSTORE_PATH") != null) {
             create("release") {
                 storeFile = file(System.getenv("KLEFKI_KEYSTORE_PATH"))
