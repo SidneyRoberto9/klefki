@@ -167,6 +167,35 @@ class RequestHandlerTest {
         assertNull(e.relay.slots[computer.channel to Slot.REQ])
     }
 
+    // A virada do período de 30 s cai em 1_700_000_010_000; send() espera quando faltam 3000 ms ou menos.
+    private suspend fun TestScope.waitedWith(msLeft: Long): Long {
+        val e = env(base = 1_700_000_010_000L - msLeft)
+        putReq(e, computer, key, "i1", "https://github.com", 1_700_000_010_000L - msLeft)
+        val p = e.handler.pending().single()
+        assertEquals(SendResult.Sent, e.handler.send(p, github))
+        return testScheduler.currentTime
+    }
+
+    @Test
+    fun sendBoundaryAt2999MsWaitsForTheNextPeriod() = runTest { assertEquals(2_999L + 50, waitedWith(2_999)) }
+
+    @Test
+    fun sendBoundaryAt3000MsWaitsForTheNextPeriod() = runTest { assertEquals(3_000L + 50, waitedWith(3_000)) }
+
+    @Test
+    fun sendBoundaryAt3001MsDoesNotWait() = runTest {
+        assertEquals(0L, waitedWith(3_001))
+    }
+
+    @Test
+    fun sendReportsRelayFailureWhenTheResponseCannotBePut() = runTest {
+        val e = env()
+        putReq(e, computer, key, "i1", "https://github.com", baseMillis)
+        val p = e.handler.pending().single()
+        e.relay.brokenRelays += computer.relay
+        assertEquals(SendResult.Failed("relay"), e.handler.send(p, github))
+    }
+
     @Test
     fun sendDoesNotWaitWhenThereIsTimeLeft() = runTest {
         val e = env(base = 1_700_000_000_000L)

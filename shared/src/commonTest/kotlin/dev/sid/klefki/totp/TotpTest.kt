@@ -49,4 +49,47 @@ class TotpTest {
     fun emptySecretIsRejected() {
         assertFailsWith<IllegalArgumentException> { TotpParams(ByteArray(0)) }
     }
+
+    // RFC 4226 Appendix D: HOTP com o segredo ASCII "12345678901234567890"; contador n equivale a epoch n * 30 com período 30.
+    private val hotp = listOf(
+        "755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871", "520489",
+    )
+
+    @Test
+    fun rfc4226AppendixDCounters0To9() {
+        hotp.forEachIndexed { counter, expected ->
+            assertEquals(expected, Totp.code(params(HashAlgorithm.SHA1, 6), counter * 30L), "counter $counter")
+            assertEquals(expected, Totp.code(params(HashAlgorithm.SHA1, 6), counter * 30L + 29), "counter $counter end")
+        }
+    }
+
+    @Test
+    fun counterAboveUint32DoesNotTruncate() {
+        val p = params(HashAlgorithm.SHA1, 6)
+        assertEquals("999456", Totp.code(p, (1L shl 32) * 30))
+        assertEquals("108930", Totp.code(p, ((1L shl 32) + 1) * 30))
+        assertEquals("445672", Totp.code(p, (1L shl 40) * 30))
+        assertEquals("55999456", Totp.code(params(HashAlgorithm.SHA1, 8), (1L shl 32) * 30))
+    }
+
+    @Test
+    fun codeChangesExactlyAtThePeriodEdge() {
+        val p = params(HashAlgorithm.SHA1, 6)
+        assertEquals(Totp.code(p, 0), Totp.code(p, 29))
+        assertEquals(Totp.code(p, 30), Totp.code(p, 59))
+        assertEquals("755224", Totp.code(p, 29))
+        assertEquals("287082", Totp.code(p, 30))
+    }
+
+    @Test
+    fun secondsLeftAtPeriodEdges() {
+        val p30 = params(HashAlgorithm.SHA1)
+        assertEquals(30, Totp.secondsLeft(p30, 0))
+        assertEquals(1, Totp.secondsLeft(p30, 29))
+        assertEquals(30, Totp.secondsLeft(p30, 30))
+        val p60 = TotpParams(secrets.getValue(HashAlgorithm.SHA1).encodeToByteArray(), periodSeconds = 60)
+        assertEquals(60, Totp.secondsLeft(p60, 60))
+        assertEquals(1, Totp.secondsLeft(p60, 119))
+        assertEquals(31, Totp.secondsLeft(p60, 89))
+    }
 }
