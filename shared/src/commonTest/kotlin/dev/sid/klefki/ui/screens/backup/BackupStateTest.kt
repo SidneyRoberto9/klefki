@@ -7,6 +7,7 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
@@ -117,6 +118,35 @@ class BackupStateTest {
         export.export(PASSWORD)
 
         assertEquals(ExportUi.Form(null), export.ui.value)
+        assertNull(s.app.repo.vault.value.settings.lastBackupAt)
+    }
+
+    @Test
+    fun exportingAsksForBiometricsFirst() = runTest {
+        val s = Setup(this).load("GitHub")
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals("Exportar backup", s.platform.biometric.prompts.single().first)
+        assertIs<ExportUi.Saved>(export.ui.value)
+    }
+
+    @Test
+    fun withoutBiometricSuccessNothingIsWrittenNorRecorded() = runTest {
+        val s = Setup(this).load("GitHub")
+        val export = ExportState(s.app)
+
+        listOf(AuthResult.Canceled, AuthResult.Error("falhou")).forEach {
+            s.platform.biometric.result = it
+            export.export(PASSWORD)
+            assertEquals(ExportUi.Form(null), export.ui.value)
+        }
+        s.platform.biometric.result = AuthResult.NoDeviceCredential
+        export.export(PASSWORD)
+        assertEquals(ExportUi.Form("Configure um bloqueio de tela para exportar o backup."), export.ui.value)
+
+        assertTrue(s.platform.files.saved.isEmpty())
         assertNull(s.app.repo.vault.value.settings.lastBackupAt)
     }
 

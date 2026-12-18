@@ -7,6 +7,7 @@ import dev.sid.klefki.backup.ImportSource
 import dev.sid.klefki.backup.Importers
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -35,6 +36,10 @@ internal fun checkPasswords(password: String, confirm: String): PasswordCheck {
         canExport = strong && confirm == password,
     )
 }
+
+private const val AUTH_TITLE = "Exportar backup"
+private const val AUTH_SUBTITLE = "Confirme que é você para exportar todas as contas."
+private const val NO_SCREEN_LOCK = "Configure um bloqueio de tela para exportar o backup."
 
 internal const val EXPORT_FAILED = "Não foi possível salvar o backup. Confira o espaço do aparelho e tente de novo."
 
@@ -73,6 +78,12 @@ class ExportState(private val app: AppState) {
         _ui.value = ExportUi.Saving
         var next: ExportUi = ExportUi.Form(null)
         try {
+            // Sem a confirmação nada é cifrado nem gravado. No Android 26-29 o PIN é outra Activity: daí o `external`.
+            val auth = app.external { app.platform.biometric.authenticate(AUTH_TITLE, AUTH_SUBTITLE) }
+            if (auth != AuthResult.Success) {
+                if (auth == AuthResult.NoDeviceCredential) next = ExportUi.Form(NO_SCREEN_LOCK)
+                return
+            }
             val vault = app.repo.vault.value
             val name = fileName
             val bytes = BackupFile.write(vault, password)
