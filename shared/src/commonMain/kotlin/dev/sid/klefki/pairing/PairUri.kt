@@ -35,7 +35,7 @@ object PairUri {
         if (channel == null || !channelRe.matches(channel) || !relayRe.matches(relay) || !isUncompressedPoint(pub)) {
             return Result.failure(invalid())
         }
-        return Result.success(PairInfo(relay, channel, pub, name))
+        return Result.success(PairInfo(relay, channel, pub, cleanName(name)))
     }
 
     // Ponto P-256 não comprimido: 65 bytes, o primeiro é 4.
@@ -43,6 +43,9 @@ object PairUri {
         val bytes = runCatching { b64u.decode(k) }.getOrNull() ?: return false
         return bytes.size == 65 && bytes[0] == 4.toByte()
     }
+
+    // Como `cleanName` da extensão: sem caracteres de controle, no máximo 64 caracteres.
+    private fun cleanName(n: String) = n.filterNot { it.isISOControl() }.trim().take(64).ifEmpty { "Celular" }
 
     private fun invalid() = IllegalArgumentException("invalid klefki v1 pair uri")
 

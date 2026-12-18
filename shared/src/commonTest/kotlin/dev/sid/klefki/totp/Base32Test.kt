@@ -27,4 +27,14 @@ class Base32Test {
         assertContentEquals(Base32.decode("JBSWY3DPEHPK3PXP"), Base32.decode("jbsw y3dp\tehpk\n3pxp\u00A0"))
         assertFailsWith<IllegalArgumentException> { Base32.decode("MZXWß") }
     }
+
+    @Test
+    fun decodeDropsZeroWidthCharacters() =
+        assertContentEquals(foobar, Base32.decode("MZXW\u200B6Y\u200CTB\u200DOI\uFEFF"))
+
+    @Test
+    fun dotlessIAndLongSAreNotFoldedIntoLetters() {
+        assertFailsWith<IllegalArgumentException> { Base32.decode("MZXW6YTBı") }
+        assertFailsWith<IllegalArgumentException> { Base32.decode("MZXW6YTBſ") }
+    }
 }

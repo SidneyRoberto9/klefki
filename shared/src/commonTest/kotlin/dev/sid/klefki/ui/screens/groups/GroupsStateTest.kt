@@ -7,6 +7,7 @@ import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.screens.codes.CodesItem
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -26,6 +27,10 @@ class GroupsStateTest {
         val platform = FakePlatform()
         val repo = VaultRepository(platform.secureStore) { now }
         val codes = CodesState(repo, platform, { now }, scope.backgroundScope)
+        init {
+            scope.backgroundScope.launch { codes.items.collect {} }
+        }
+
         val toasts = mutableListOf<String>()
         val groups = GroupsState(repo) { toasts += it }
 
@@ -178,6 +183,7 @@ class GroupsStateTest {
         val reloaded = VaultRepository(s.platform.secureStore) { s.now }
         reloaded.load()
         val codes = CodesState(reloaded, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
         runCurrent()
         val header = codes.items.value.single() as CodesItem.Header
         assertEquals(false, header.group.expanded)

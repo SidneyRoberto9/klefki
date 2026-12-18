@@ -11,6 +11,7 @@ import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.TestScope
@@ -44,6 +45,10 @@ class CodesStateTest {
         ) {
             repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(secret), periodSeconds = period), nickname))
             scope.runCurrent()
+        }
+
+        init {
+            scope.backgroundScope.launch { state.items.collect {} }
         }
 
         fun rows() = state.items.value.filterIsInstance<CodesItem.Row>()
@@ -200,6 +205,7 @@ class CodesStateTest {
         val repo = VaultRepository(platform.secureStore, seconds)
         repo.load()
         val state = CodesState(repo, platform, seconds, backgroundScope, millis = { base + testScheduler.currentTime })
+        backgroundScope.launch { state.items.collect {} }
         repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode(RFC_SECRET))))
         runCurrent()
         assertEquals("287082", (state.items.value.single() as CodesItem.Row).code)
@@ -285,5 +291,27 @@ class CodesStateTest {
         s.state.closeSearch()
         assertTrue(!s.state.searching.value)
         assertEquals("", s.state.query.value)
+    }
+
+    @Test
+    fun copyingTheSecretWarnsThatItWasCopiedAndWillBeCleared() = runTest {
+        val s = setup()
+        assertEquals(
+            "Segredo copiado. A área de transferência será limpa em 30 s ou quando você voltar ao Klefki.",
+            s.state.copySecret("ABC"),
+        )
+    }
+
+    @Test
+    fun theClockDoesNotTickWithoutSubscribers() = runTest {
+        val platform = FakePlatform()
+        val repo = VaultRepository(platform.secureStore) { 59L }
+        repo.load()
+        var reads = 0
+        val state = CodesState(repo, platform, { reads++; 59L }, backgroundScope)
+        runCurrent()
+        advanceTimeBy(10_000)
+        assertEquals(0, reads)
+        assertTrue(state.items.value.isEmpty())
     }
 }

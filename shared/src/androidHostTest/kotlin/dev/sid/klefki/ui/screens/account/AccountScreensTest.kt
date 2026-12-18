@@ -55,6 +55,7 @@ import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
 import dev.sid.klefki.ui.theme.LocalReduceMotion
 import dev.sid.klefki.vault.VaultCodec
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,6 +93,7 @@ private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? 
     init {
         if (broken != null) platform.secureStore.bytes = VaultCodec.encode(Vault(accounts = listOf(broken)))
         app = AppState(platform, { 13L }, scope, visible = visible, start = Route.Codes, timeSource = time)
+        scope.launch { app.codes.items.collect {} }
         runBlocking {
             app.repo.load()
             seed.forEach { (issuer, label) -> app.repo.add(ParsedAccount(issuer, label, TotpParams(Base32.decode(SECRET)))) }

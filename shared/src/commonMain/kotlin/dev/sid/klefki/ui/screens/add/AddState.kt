@@ -105,8 +105,7 @@ internal suspend fun AppState.saveNew(p: ParsedAccount, onDuplicate: (Account) -
 }
 
 /** Tira espaços, quebras de linha, tabs e hífens (como o serviço mostra a chave) e põe em maiúsculas, letra a letra. */
-fun normalizeSecret(text: String): String =
-    text.filterNot { it.isWhitespace() || it == '-' }.map { it.uppercaseChar() }.joinToString("")
+fun normalizeSecret(text: String): String = Base32.normalize(text)
 
 private fun Char.isBase32() = this in 'A'..'Z' || this in '2'..'7'
 

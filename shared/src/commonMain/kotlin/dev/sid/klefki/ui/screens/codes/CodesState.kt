@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -69,7 +73,18 @@ class CodesState(
     /** A busca aberta vive aqui (e não na tela) para sobreviver a ir e voltar de outra tela. */
     val searching = MutableStateFlow(false)
 
-    private val tick = MutableStateFlow(clock())
+    // Só anda com a lista sendo coletada e a Activity visível; sem coletor o pipeline todo para (ver [items]).
+    private val tick: Flow<Long> = visible.flatMapLatest { isVisible ->
+        if (!isVisible) emptyFlow() else flow {
+            while (true) {
+                emit(clock())
+                delay(1_000 - millis() % 1_000)
+            }
+        }
+    }.onStart { emit(clock()) }
+
+    /** Bloqueado: [items] fica vazio, sem códigos derivados na memória. [AppState.openCodes] volta a liberar. */
+    private val hidden = MutableStateFlow(false)
 
     private val copiedId = MutableStateFlow<String?>(null)
     private val cache = HashMap<String, Cached>()
@@ -98,7 +113,12 @@ class CodesState(
         tick,
         query,
         copiedId,
-    ) { vault, now, query, copied ->
+        hidden,
+    ) { vault, now, query, copied, isHidden ->
+        if (isHidden) {
+            cache.clear()
+            return@combine emptyList()
+        }
         val ids = vault.accounts.mapTo(HashSet()) { it.id }
         cache.keys.retainAll(ids)
         val needle = query.fold()
@@ -123,21 +143,14 @@ class CodesState(
             .filter { !searching || it.matches(needle) }
             .mapTo(out) { row(it, false, false) }
         out
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val suggestion: StateFlow<GroupSuggestion?> =
         repo.vault.map(::groupSuggestion).stateIn(scope, SharingStarted.Eagerly, groupSuggestion(repo.vault.value))
 
     init {
-        scope.launch { windowFocused.collect { if (it) clearIfDue() } }
-        scope.launch {
-            visible.collectLatest { isVisible ->
-                while (isVisible) {
-                    tick.value = clock()
-                    delay(1_000 - millis() % 1_000)
-                }
-            }
-        }
+        // Ao voltar ao app (visível e com foco) a limpeza vencida em segundo plano roda.
+        scope.launch { combine(windowFocused, visible) { f, v -> f && v }.collect { if (it) clearIfDue() } }
     }
 
     fun openSearch() {
@@ -149,8 +162,14 @@ class CodesState(
         query.value = ""
     }
 
+    /** Desbloqueio: [items] volta a mostrar a lista. */
+    fun unhide() {
+        hidden.value = false
+    }
+
     /** Bloqueio: esquece o que estava na tela (busca, linha copiada). A limpeza pendente da área de transferência continua. */
     fun reset() {
+        hidden.value = true
         closeSearch()
         copyJob?.cancel()
         copiedId.value = null
@@ -174,9 +193,15 @@ class CodesState(
     }
 
     /** Copia o segredo Base32 da conta (tela "Mostrar segredo"); a área de transferência é limpa como a dos códigos. */
-    fun copySecret(secret: String) {
+    fun copySecret(secret: String): String {
         platform.clipboard.copySensitive(secret)
         scheduleClear(secret, clock())
+        val seconds = repo.vault.value.settings.clipboardClearSeconds
+        return if (seconds > 0) {
+            "Segredo copiado. A área de transferência será limpa em $seconds s ou quando você voltar ao Klefki."
+        } else {
+            "Segredo copiado. A limpeza automática da área de transferência está desligada."
+        }
     }
 
     // Só limpa com a janela em foco (no Android 10+ fora de foco a leitura da área vem vazia). Se o prazo

@@ -219,6 +219,7 @@ class AppState(
     /** Troca a pilha por Códigos (com o fade de quando se desbloqueia). */
     internal fun openCodes() {
         fadeCodes = true
+        codes.unhide()
         _stack.value = listOf(Route.Codes)
         request.check()
         cloud.onUnlocked()

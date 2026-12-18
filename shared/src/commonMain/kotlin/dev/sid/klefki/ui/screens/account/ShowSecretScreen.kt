@@ -66,6 +66,7 @@ fun ShowSecretScreen(id: String, app: AppState) {
     val account = vault.accounts.firstOrNull { it.id == id }
     var unlocked by remember(id) { mutableStateOf(false) }
     var copied by remember(id) { mutableStateOf(false) }
+    var copyNotice by remember(id) { mutableStateOf<String?>(null) }
     var secondsLeft by remember(id) { mutableIntStateOf(VISIBLE_SECONDS) }
 
     DisposableEffect(Unit) {
@@ -131,13 +132,14 @@ fun ShowSecretScreen(id: String, app: AppState) {
                             }
                         } else {
                             IconButton(IconName.Copy, "Copiar segredo", {
-                                app.codes.copySecret(account.secretBase32)
+                                copyNotice = app.codes.copySecret(account.secretBase32)
                                 copied = true
                             })
                         }
                     },
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
+                    copyNotice?.let { Note(IconName.AlertTriangle, it) }
                     Note(IconName.Check, "Desbloqueado. A tela fecha sozinha.")
                     PeriodTimer(secondsLeft, VISIBLE_SECONDS, Modifier.padding(start = KlefkiSpacing.s5))
                     Note(IconName.ShieldCheck, "Capturas de tela ficam bloqueadas aqui")
