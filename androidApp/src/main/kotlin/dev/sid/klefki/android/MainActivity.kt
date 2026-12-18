@@ -1,6 +1,7 @@
 package dev.sid.klefki.android
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.SystemBarStyle
@@ -22,6 +23,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this)
+        // Sem miniatura em Recentes mesmo quando a pessoa desliga o FLAG_SECURE nos ajustes.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         // "Remover animações" do Android zera a escala de duração das animações.
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         // Antes do setContent: o Voltar na raiz manda o app para o fundo em vez de encerrar a Activity (Android 8-11 perderia a limpeza da área de transferência).
