@@ -338,15 +338,27 @@ class VaultRepositoryTest {
         assertTrue(bytes.contentEquals(store.bytes))
     }
 
-    // DATA-001, current behavior (the next task inverts it): a store that throws on read (Keystore or IO failure,
-    // possibly transient) is reported as Corrupt, the same as a file that really is damaged.
+    // DATA-001: a store that throws on read (Keystore or IO, possibly transient) is Unavailable, not Corrupt, and a
+    // second load that reads opens the vault with nothing written in between.
     @Test
-    fun currentBehaviorAReadFailureIsCorrupt() = runTest {
-        val store = FakeSecureStore(VaultCodec.encode(Vault())).apply { readError = Exception("Keystore indisponível") }
+    fun aReadFailureIsUnavailableAndTheNextReadOpens() = runTest {
+        val store = FakeSecureStore(VaultCodec.encode(Vault(accounts = listOf(Account("a1", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, createdAt = 1L)))))
+        store.readError = Exception("Keystore indisponível")
         val r = repo(store)
-        assertEquals(LoadResult.Corrupt, r.load())
+        assertEquals(LoadResult.Unavailable, r.load())
         assertFalse(r.writable)
         assertEquals(0, store.writes)
+
+        store.readError = null
+        assertEquals(LoadResult.Ok, r.load())
+        assertEquals(listOf("a1"), r.vault.value.accounts.map { it.id })
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun aStoreThatSaysTheBytesCannotBeDecryptedIsCorrupt() = runTest {
+        val store = FakeSecureStore(byteArrayOf(1, 2, 3)).apply { readError = UnreadableVault() }
+        assertEquals(LoadResult.Corrupt, repo(store).load())
     }
 
     // DATA-001, current behavior (the next task inverts it): restoring over a Corrupt vault overwrites the unreadable

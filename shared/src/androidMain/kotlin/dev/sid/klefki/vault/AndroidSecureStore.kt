@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -25,9 +26,15 @@ class AndroidSecureStore(context: Context) : SecureStore {
         } catch (e: FileNotFoundException) {
             return@withContext null
         }
+        if (data.size < IV_SIZE + TAG_BITS / 8) throw UnreadableVault()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
-        cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
+        try {
+            cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
+        } catch (e: AEADBadTagException) {
+            // Wrong key (the Keystore entry was lost and key() made a new one) or damaged bytes: never readable again.
+            throw UnreadableVault(e)
+        }
     }
 
     override suspend fun write(bytes: ByteArray) = withContext(Dispatchers.IO) {

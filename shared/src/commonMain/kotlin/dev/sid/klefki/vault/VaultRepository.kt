@@ -21,8 +21,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** [UnsupportedVersion]: saved by a newer app (schema `version` above [VaultCodec.CURRENT_VERSION]); locked like [Corrupt]. */
-enum class LoadResult { Ok, Empty, Corrupt, UnsupportedVersion }
+/**
+ * [Unavailable]: the store failed to read, in a way that may pass (Keystore or IO); loading again may open it.
+ * [Corrupt]: the bytes can never be read (decryption or decode failed).
+ * [UnsupportedVersion]: saved by a newer app (schema `version` above [VaultCodec.CURRENT_VERSION]).
+ * All three keep the vault locked and the file untouched.
+ */
+enum class LoadResult { Ok, Empty, Unavailable, Corrupt, UnsupportedVersion }
 
 sealed interface AddResult {
     data class Added(val account: Account) : AddResult
@@ -36,7 +41,8 @@ data class ImportResult(val added: Int, val skippedDuplicates: Int)
  * Encrypted vault state. [clock] returns the current time in epoch SECONDS.
  *
  * Mutations throw [IllegalStateException] when the vault is not writable (before [load] or after
- * [LoadResult.Corrupt] / [LoadResult.UnsupportedVersion]; [restore] is the only way out of Corrupt) and [IllegalArgumentException]
+ * [LoadResult.Unavailable] / [LoadResult.Corrupt] / [LoadResult.UnsupportedVersion]; another [load] or [restore] gets out
+ * of the first two) and [IllegalArgumentException]
  * on invalid input.
  */
 class VaultRepository(private val store: SecureStore, private val clock: () -> Long) {
@@ -54,20 +60,25 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             store.read()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: UnreadableVault) {
             return lock(LoadResult.Corrupt)
+        } catch (e: Exception) {
+            return lock(LoadResult.Unavailable)
         }
         if (bytes == null) {
-            state.value = Vault()
-            writable = true
+            open(Vault())
             return LoadResult.Empty
         }
         val decoded = VaultCodec.decode(bytes).getOrElse {
             return lock(if (it is VaultError.UnsupportedVersion) LoadResult.UnsupportedVersion else LoadResult.Corrupt)
         }
-        state.value = decoded
-        writable = true
+        open(decoded)
         LoadResult.Ok
+    }
+
+    private fun open(v: Vault) {
+        state.value = v
+        writable = true
     }
 
     // The unreadable file stays untouched: every mutation is refused until an explicit recovery action exists.
@@ -86,9 +97,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     /**
      * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
-     * Works from Ok, Empty or Corrupt; call only after the user confirms, since it overwrites the stored data.
-     * Throws [IllegalArgumentException] (nothing written) for a vault newer than [VaultCodec.CURRENT_VERSION], which
-     * the next [load] would refuse; accounts whose secret or parameters cannot generate a code are dropped.
+     * Works from Ok, Empty, Unavailable or Corrupt; call only after the user confirms, since it overwrites the stored
+     * data. Throws [IllegalArgumentException] (nothing written) for a vault newer than [VaultCodec.CURRENT_VERSION],
+     * which the next [load] would refuse; accounts whose secret or parameters cannot generate a code are dropped.
      * The file keeps its own stamps (accounts, groups, order, settings), so after a later cloud merge an old file
      * never beats a newer edit made on another phone; only [VaultMerge.restoreVersion] re-stamps with the current time.
      */

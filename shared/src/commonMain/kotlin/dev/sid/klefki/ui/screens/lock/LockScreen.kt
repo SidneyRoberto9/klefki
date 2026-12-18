@@ -63,6 +63,11 @@ fun LockScreen(app: AppState) {
                 )
                 when (val current = ui) {
                     LockUi.NoCredential -> Message("Defina um bloqueio de tela no Android para proteger os códigos.")
+                    LockUi.Unavailable -> Banner(
+                        "Não foi possível ler as contas agora. Tente de novo em instantes. Nada foi apagado.",
+                        Modifier.padding(top = KlefkiSpacing.s2),
+                        tone = BannerTone.Warn,
+                    )
                     LockUi.Corrupt -> Banner(
                         "Não foi possível abrir as contas deste aparelho. Nada foi apagado.",
                         Modifier.padding(top = KlefkiSpacing.s2),
@@ -87,8 +92,14 @@ fun LockScreen(app: AppState) {
                 Button("Abrir ajustes de segurança", state::openSecuritySettings, width = ButtonWidth.Full, icon = IconName.Settings)
                 Button("Continuar sem bloqueio", state::continueWithoutLock, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
             }
+            // Ler de novo vem primeiro quando a falha pode passar; com o arquivo ilegível, restaurar vem primeiro.
+            LockUi.Unavailable -> BottomActionBar {
+                Button("Tentar de novo", state::retry, width = ButtonWidth.Full, icon = IconName.Refresh)
+                Button("Importar backup", state::importBackup, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
+            }
             LockUi.Corrupt -> BottomActionBar {
                 Button("Importar backup", state::importBackup, width = ButtonWidth.Full, icon = IconName.FileUp)
+                Button("Tentar de novo", state::retry, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
             }
             LockUi.Prompting, LockUi.UnsupportedVersion -> Unit
         }

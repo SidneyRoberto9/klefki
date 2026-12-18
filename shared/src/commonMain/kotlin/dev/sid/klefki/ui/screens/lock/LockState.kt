@@ -16,6 +16,7 @@ sealed interface LockUi {
     data object Canceled : LockUi
     data object NoCredential : LockUi
     data class Failed(val message: String) : LockUi
+    data object Unavailable : LockUi
     data object Corrupt : LockUi
     data object UnsupportedVersion : LockUi
 }
@@ -25,9 +26,10 @@ private const val SUBTITLE = "Use a digital ou o PIN do aparelho"
 
 /**
  * Desbloqueio: a biometria / PIN do aparelho abre o cofre. O cofre só é lido depois (é aqui que `repo.load()` roda),
- * então um arquivo ilegível aparece como [LockUi.Corrupt] sem nunca ser gravado. [onOpen] troca a pilha por Códigos;
- * [onImport] leva para a tela de importar backup (único caminho para sair de Corrupt). Um cofre gravado por um app mais
- * novo vira [LockUi.UnsupportedVersion]: só "Atualize o app", sem oferecer substituir o arquivo.
+ * então um arquivo ilegível aparece como [LockUi.Corrupt] (ou [LockUi.Unavailable], se a leitura falhou de um jeito
+ * que pode passar) sem nunca ser gravado. [onOpen] troca a pilha por Códigos; [retry] lê de novo; [onImport] leva para a
+ * tela de importar backup (o `.totp` ou as 12 palavras da nuvem). Um cofre gravado por um app mais novo vira
+ * [LockUi.UnsupportedVersion]: só "Atualize o app", sem oferecer substituir o arquivo.
  */
 class LockState(
     private val repo: VaultRepository,
@@ -77,6 +79,12 @@ class LockState(
 
     fun importBackup() = onImport()
 
+    /** "Tentar de novo" em [LockUi.Unavailable] e [LockUi.Corrupt]: lê o cofre de novo, sem pedir a biometria outra vez. */
+    fun retry() {
+        if ((_ui.value != LockUi.Unavailable && _ui.value != LockUi.Corrupt) || prompting) return
+        job = scope.launch { open() }
+    }
+
     /** O app foi para o segundo plano: derruba o prompt aberto e volta ao estado inicial. */
     internal fun reset() {
         job?.cancel()
@@ -86,6 +94,7 @@ class LockState(
 
     private suspend fun open() {
         val blocked = when (repo.load()) {
+            LoadResult.Unavailable -> LockUi.Unavailable
             LoadResult.Corrupt -> LockUi.Corrupt
             LoadResult.UnsupportedVersion -> LockUi.UnsupportedVersion
             LoadResult.Ok, LoadResult.Empty -> null

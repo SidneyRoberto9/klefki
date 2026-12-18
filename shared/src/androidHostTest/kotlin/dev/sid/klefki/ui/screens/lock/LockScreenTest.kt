@@ -147,9 +147,28 @@ class LockScreenTest {
         setContent { Phone { LockScreen(f.app) } }
         waitForIdle()
         onNodeWithText("Não foi possível abrir as contas deste aparelho. Nada foi apagado.").assertExists()
+        onNodeWithText("Tentar de novo").assertExists()
         capture("lock-corrupt")
         onNodeWithText("Importar backup").performClick()
         assertEquals(Route.Import, f.app.route.value)
+        assertEquals(0, f.platform.secureStore.writes)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aReadFailureSaysToTryAgainAndTryAgainOpens() = runComposeUiTest {
+        val store = FakeSecureStore().apply { readError = Exception("Keystore indisponível") }
+        val f = Fixture(store = store)
+        setContent { Phone { LockScreen(f.app) } }
+        waitForIdle()
+        onNodeWithText("Não foi possível ler as contas agora. Tente de novo em instantes. Nada foi apagado.").assertExists()
+        onNodeWithText("Importar backup").assertExists()
+        capture("lock-unavailable")
+
+        store.readError = null
+        onNodeWithText("Tentar de novo").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
         assertEquals(0, f.platform.secureStore.writes)
         f.scope.cancel()
     }

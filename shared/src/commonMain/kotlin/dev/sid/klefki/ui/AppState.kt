@@ -205,9 +205,9 @@ class AppState(
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */
     fun consumeUnlockFade(): Boolean = fadeCodes.also { fadeCodes = false }
 
-    // Com o bloqueio no topo só a importação de um cofre ilegível (Corrupt) navega: um toque que chega depois do
-    // bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele. Dali em diante
-    // o topo já é a Importação, que segue livre (inclusive para Ler QR).
+    // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um toque que chega
+    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele. Dali em
+    // diante o topo já é a Importação, que segue livre (inclusive para Ler QR e Restaurar da nuvem).
     private fun List<Route>.allows(r: Route) = last() != Route.Lock || (r == Route.Import && !repo.writable)
 
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */

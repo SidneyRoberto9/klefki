@@ -139,6 +139,41 @@ class LockStateTest {
         assertEquals(0, s.platform.secureStore.writes)
     }
 
+    // DATA-001: a read that fails once is Unavailable; "Tentar de novo" reads again (no new prompt) and opens.
+    @Test
+    fun aReadFailureIsUnavailableAndTryAgainOpensOnceTheStoreReads() = runTest {
+        val store = dev.sid.klefki.testing.FakeSecureStore().apply { readError = Exception("Keystore indisponível") }
+        val s = setup(FakePlatform(secureStore = store))
+        s.lock.unlock()
+        runCurrent()
+        assertEquals(LockUi.Unavailable, s.lock.ui.value)
+        assertEquals(listOf(Route.Lock), s.app.stack.value)
+
+        s.lock.retry()
+        runCurrent()
+        assertEquals(LockUi.Unavailable, s.lock.ui.value)
+
+        store.readError = null
+        s.lock.retry()
+        runCurrent()
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+        assertEquals(1, s.platform.biometric.prompts.size)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun tryAgainFromCorruptReadsAgain() = runTest {
+        val store = dev.sid.klefki.testing.FakeSecureStore("isto não é json".encodeToByteArray())
+        val s = setup(FakePlatform(secureStore = store))
+        s.lock.unlock()
+        runCurrent()
+        assertEquals(LockUi.Corrupt, s.lock.ui.value)
+        store.bytes = null
+        s.lock.retry()
+        runCurrent()
+        assertEquals(listOf(Route.Codes), s.app.stack.value)
+    }
+
     @Test
     fun unlockWhileAPromptIsOpenDoesNotPromptTwice() = runTest {
         val s = setup()
