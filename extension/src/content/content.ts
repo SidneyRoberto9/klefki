@@ -22,6 +22,7 @@ let requested = false; // a request was sent for this field's appearance (reset 
 let lastRequestAt = -Infinity;
 let focused: HTMLInputElement | null = null; // last eligible input the user focused: the target when no field was detected
 let lastFill: string | null = null; // what we last typed: only that, or an empty field, may be replaced
+let armed: string | null = null; // nonce of the request the background started for this page: a fill must carry it
 
 // A page must not be able to churn the phone: at most one request per 10 s per page, even if the field is removed and
 // re-added in a loop. ponytail: no "click the chip to ask again" override, the chip is pointer-events:none.
@@ -53,7 +54,9 @@ const showChip = (to: OtpField, state: "detected" | "filled" | "other") => {
 };
 
 const scan = () => {
-  const found = findOtpField(document);
+  // A hidden tab neither looks nor asks (`visibilitychange` scans again); a page without inputs has nothing to find.
+  if (!visible()) return field;
+  const found = document.querySelector("input") ? findOtpField(document) : null;
   const gone = !found && field;
   field = found;
   if (reported !== !!found) {
@@ -75,6 +78,7 @@ const scan = () => {
       // The chip shows only if the background accepted the request (not when unpaired, or on a non-http origin).
       void send({ type: "request", origin: location.origin }).then((r: RequestReply | undefined) => {
         if (r?.ok && field) showChip(field, "detected");
+        else if (r && !r.ok && r.error === "busy") requested = false; // another tab has the phone; ask again later, at most every 10 s
       });
     }
   }
@@ -82,11 +86,13 @@ const scan = () => {
   return field;
 };
 
-const onFill = (code: string, origin: string): boolean => {
+const onFill = (code: string, origin: string, nonce: string): boolean => {
   // Pure re-detect if the page re-rendered: a fill must not emit field/request/cancel messages.
   const target = (field && els(field).every((e) => e.isConnected) ? field : findOtpField(document)) ?? focusedField(document, focused);
   if (!target) return false;
-  const r = applyFill(target, code, origin, location.origin, lastFill);
+  const expected = armed;
+  armed = null; // one request, one fill
+  const r = applyFill(target, code, origin, location.origin, lastFill, nonce, expected);
   if (r.filled) {
     lastFill = code;
     showChip(target, "filled");
@@ -97,8 +103,13 @@ const onFill = (code: string, origin: string): boolean => {
 
 chrome.runtime.onMessage.addListener((msg: ToContent, sender: { id?: string }, reply: (r: FillReply) => void) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (msg?.type === "fill") reply({ filled: onFill(String(msg.code), String(msg.origin)) });
-  else if (msg?.type === "cancelled") hideChip(); // `requested` stays true: a cancel must not trigger a new request
+  if (msg?.type === "arm") armed = String(msg.nonce);
+  else if (msg?.type === "fill") reply({ filled: onFill(String(msg.code), String(msg.origin), String(msg.nonce)) });
+  else if (msg?.type === "cancelled") {
+    // `requested` stays true: a cancel must not trigger a new request
+    armed = null;
+    hideChip();
+  }
 });
 
 document.addEventListener("focusin", (e) => {
@@ -106,10 +117,16 @@ document.addEventListener("focusin", (e) => {
   if (t.tagName === "INPUT" && eligible(t)) focused = t;
 });
 
-document.addEventListener("visibilitychange", () => visible() && scan());
+// Coming back to the tab: tell the background again (a restarted service worker forgot which tabs have a field).
+document.addEventListener("visibilitychange", () => {
+  if (!visible()) return;
+  reported = null;
+  scan();
+});
 
 // SPA login flows render the OTP step late, so keep watching, throttled. Our own chip is ignored.
 new MutationObserver((records) => {
+  if (!visible()) return;
   if (records.every((r) => r.target === chip.host)) return;
   schedule(300);
 }).observe(document.documentElement, {

@@ -88,7 +88,7 @@ test("applyFill: a request from another origin writes nothing and says why", () 
   const doc = page(`<input id="x">`);
   const el = doc.getElementById("x") as HTMLInputElement;
   const log = watch(doc, el);
-  const r = applyFill(el, "482913", "https://evil.example", "https://bank.example", null);
+  const r = applyFill(el, "482913", "https://evil.example", "https://bank.example", null, "n", "n");
   assert.deepEqual(r, { filled: false, reason: "origin" });
   assert.equal(el.value, "");
   assert.deepEqual(log, []);
@@ -97,10 +97,10 @@ test("applyFill: a request from another origin writes nothing and says why", () 
 test("applyFill: same origin fills; a field the user typed in is refused as blocked", () => {
   const doc = page(`<input id="x">`);
   const el = doc.getElementById("x") as HTMLInputElement;
-  assert.deepEqual(applyFill(el, "482913", "https://bank.example", "https://bank.example", null), { filled: true });
+  assert.deepEqual(applyFill(el, "482913", "https://bank.example", "https://bank.example", null, "n", "n"), { filled: true });
   assert.equal(el.value, "482913");
   el.value = "99";
-  assert.deepEqual(applyFill(el, "111111", "https://bank.example", "https://bank.example", "482913"), { filled: false, reason: "blocked" });
+  assert.deepEqual(applyFill(el, "111111", "https://bank.example", "https://bank.example", "482913", "n", "n"), { filled: false, reason: "blocked" });
   assert.equal(el.value, "99");
 });
 
@@ -113,4 +113,14 @@ test("focusedField: the last focused input is the fallback target, under the sam
   const gone = doc.getElementById("a") as HTMLInputElement;
   gone.remove();
   assert.equal(focusedField(doc, gone) === null, true);
+});
+
+test("applyFill: a nonce other than the armed one writes nothing", () => {
+  const document = page(`<input id="a" maxlength="6">`);
+  const el = document.getElementById("a") as HTMLInputElement;
+  const here = "https://bank.example";
+  assert.deepEqual(applyFill(el, "482913", here, here, null, "other", "armed"), { filled: false, reason: "nonce" });
+  assert.deepEqual(applyFill(el, "482913", here, here, null, "any", null), { filled: false, reason: "nonce" });
+  assert.equal(el.value, "");
+  assert.deepEqual(applyFill(el, "482913", here, here, null, "armed", "armed"), { filled: true });
 });

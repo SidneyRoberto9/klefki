@@ -47,13 +47,23 @@ export function fill(target: OtpField, code: string, previous: string | null = n
 export const focusedField = (doc: Document, last: HTMLInputElement | null): HTMLInputElement | null =>
   [doc.activeElement, last].find((el): el is HTMLInputElement => el?.tagName === "INPUT" && el.isConnected && eligible(el as HTMLInputElement)) ?? null;
 
-export type FillResult = { filled: true } | { filled: false; reason: "origin" | "blocked" };
+export type FillResult = { filled: true } | { filled: false; reason: "nonce" | "origin" | "blocked" };
 
 /**
  * The content script's answer to a `fill` message. The background already checked the origin; this is the second lock:
- * a request made for another origin writes nothing. "blocked" = the field holds user input, or cannot take the code.
+ * a request made for another origin writes nothing. So does a fill whose nonce is not the one the background armed this
+ * page with (an old request, or a page that was never asked). "blocked" = the field holds user input, or cannot take the code.
  */
-export function applyFill(target: OtpField, code: string, origin: string, here: string, previous: string | null): FillResult {
+export function applyFill(
+  target: OtpField,
+  code: string,
+  origin: string,
+  here: string,
+  previous: string | null,
+  nonce: string,
+  armed: string | null,
+): FillResult {
+  if (armed === null || nonce !== armed) return { filled: false, reason: "nonce" };
   if (origin !== here) return { filled: false, reason: "origin" };
   return fill(target, code, previous) ? { filled: true } : { filled: false, reason: "blocked" };
 }
