@@ -39,7 +39,8 @@ const first = (t: OtpField) => (Array.isArray(t) ? t[0] : t);
 const last = (t: OtpField) => (Array.isArray(t) ? t[t.length - 1] : t);
 
 export function createChip(doc: Document, uiCss: string) {
-  const host = doc.createElement("klefki-chip");
+  // A plain div, no tag of its own: a page cannot ask "is the extension installed and paired?" with one selector.
+  const host = doc.createElement("div");
   const root = host.attachShadow({ mode: "closed" });
   const styleEl = doc.createElement("style");
   styleEl.textContent = css(tokensFrom(uiCss));
