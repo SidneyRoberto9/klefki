@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "node --max-old-space-size=1024 --test test/*.test.ts",
+    "coverage": "node --max-old-space-size=1024 --test --experimental-test-coverage test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "vectors": "node scripts/make-vectors.mjs",
     "build": "node scripts/build.mjs",
