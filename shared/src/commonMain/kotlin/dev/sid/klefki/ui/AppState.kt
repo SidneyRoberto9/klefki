@@ -3,6 +3,7 @@ package dev.sid.klefki.ui
 import androidx.compose.ui.geometry.Rect
 import dev.sid.klefki.cloud.CloudSync
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
@@ -32,6 +33,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.plus
+
+/** O recado quando o sistema não conseguiu confirmar a pessoa (falha do sensor, não um cancelamento). */
+internal const val AUTH_FAILED = "Não foi possível confirmar que é você."
 
 /** Maior ausência que um fluxo externo (ver [AppState.external]) segura sem bloquear: a maior opção de "Bloquear após". */
 private val EXTERNAL_HOLD_MAX = 5.minutes
@@ -115,6 +119,7 @@ class AppState(
         if (!regeneratingCode.compareAndSet(false, true)) return
         scope.launch {
             try {
+                if (!confirmCloudAction("Gerar código novo", "Confirme que é você para trocar o código de recuperação.")) return@launch
                 cloud.regenerate()
                 push(Route.CloudCode)
             } catch (e: CancellationException) {
@@ -180,6 +185,22 @@ class AppState(
         } finally {
             externalFlows--
         }
+    }
+
+    /**
+     * Pede a digital (ou o PIN) antes de uma ação sensível. Sem bloqueio de tela no aparelho não há o que confirmar
+     * ([AuthResult.NoDeviceCredential] segue como sucesso): negar tiraria do usuário o próprio backup.
+     */
+    suspend fun reauthenticate(title: String, subtitle: String): AuthResult {
+        val auth = external { platform.biometric.authenticate(title, subtitle) }
+        return if (auth == AuthResult.NoDeviceCredential) AuthResult.Success else auth
+    }
+
+    /** [reauthenticate] para as ações da nuvem: true = pode seguir; uma falha do sistema vira recado, cancelar fica em silêncio. */
+    suspend fun confirmCloudAction(title: String, subtitle: String): Boolean {
+        val auth = reauthenticate(title, subtitle)
+        if (auth is AuthResult.Error) cloudUi.notice.value = AUTH_FAILED
+        return auth == AuthResult.Success
     }
 
     /** Volta para a tela de bloqueio e esquece o que a tela de códigos mostrava (busca, linha copiada, aviso de grupo). */

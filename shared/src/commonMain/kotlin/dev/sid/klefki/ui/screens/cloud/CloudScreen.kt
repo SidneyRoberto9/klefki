@@ -213,6 +213,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                         busy = true
                         failure = null
                         try {
+                            if (!app.confirmCloudAction("Criar a nuvem de novo", "Confirme que é você para criar a nuvem de novo.")) return@launch
                             app.cloud.recreate()
                         } catch (e: CancellationException) {
                             throw e
@@ -262,6 +263,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                             scope.launch {
                                 failure = null
                                 try {
+                                    if (!app.confirmCloudAction("Desativar nuvem", "Confirme que é você para desativar a nuvem.")) return@launch
                                     app.cloud.disable()
                                 } catch (e: CancellationException) {
                                     throw e

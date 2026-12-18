@@ -137,17 +137,28 @@ class BackupStateTest {
         val s = Setup(this).load("GitHub")
         val export = ExportState(s.app)
 
-        listOf(AuthResult.Canceled, AuthResult.Error("falhou")).forEach {
-            s.platform.biometric.result = it
-            export.export(PASSWORD)
-            assertEquals(ExportUi.Form(null), export.ui.value)
-        }
-        s.platform.biometric.result = AuthResult.NoDeviceCredential
+        s.platform.biometric.result = AuthResult.Canceled
         export.export(PASSWORD)
-        assertEquals(ExportUi.Form("Configure um bloqueio de tela para exportar o backup."), export.ui.value)
+        assertEquals(ExportUi.Form(null), export.ui.value)
+
+        s.platform.biometric.result = AuthResult.Error("sensor bloqueado")
+        export.export(PASSWORD)
+        assertEquals(ExportUi.Form("Não foi possível confirmar que é você."), export.ui.value)
 
         assertTrue(s.platform.files.saved.isEmpty())
         assertNull(s.app.repo.vault.value.settings.lastBackupAt)
+    }
+
+    @Test
+    fun aDeviceWithoutScreenLockStillExports() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.biometric.result = AuthResult.NoDeviceCredential
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertIs<ExportUi.Saved>(export.ui.value)
+        assertEquals(1, s.platform.files.saved.size)
     }
 
     @Test

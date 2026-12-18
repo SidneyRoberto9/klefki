@@ -26,7 +26,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import dev.sid.klefki.cloud.CloudException
 import dev.sid.klefki.cloud.RecoveryCode
-import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.Banner
@@ -48,7 +47,7 @@ import kotlinx.coroutines.launch
 
 private const val AUTH_TITLE = "Ativar nuvem"
 private const val AUTH_SUBTITLE = "Confirme que é você para mostrar as 12 palavras."
-private const val NO_SCREEN_LOCK = "Configure um bloqueio de tela para ativar a nuvem."
+private val RECREATE_AUTH = "Criar a nuvem de novo" to "Confirme que é você para criar a nuvem de novo."
 private const val INTRO = "Digite as palavras pedidas, do jeito que anotou. Assim você sabe que o código guardado está certo antes de precisar dele."
 
 // Ativar a nuvem (frames 6.12 e 6.13): mostra as 12 palavras, pede 3 delas (sorteadas) e só então envia a primeira cópia.
@@ -68,9 +67,7 @@ fun ActivateCloudScreen(app: AppState) {
         failed = false
         try {
             // As palavras (novas ou as da raiz guardada ao desativar) só saem depois da confirmação, como em "Ver código".
-            val auth = app.external { app.platform.biometric.authenticate(AUTH_TITLE, AUTH_SUBTITLE) }
-            if (auth != AuthResult.Success) {
-                if (auth == AuthResult.NoDeviceCredential) app.cloudUi.notice.value = NO_SCREEN_LOCK
+            if (!app.confirmCloudAction(AUTH_TITLE, AUTH_SUBTITLE)) {
                 app.pop()
                 return@LaunchedEffect
             }
@@ -126,11 +123,12 @@ private fun Confirm(
     fun wrong(n: Int) = typedWord(n).let { it.isNotEmpty() && !words[n - 1].startsWith(it) }
     val allRight = asked.all { typedWord(it) == words[it - 1] }
 
-    fun send(action: suspend () -> Unit) {
+    fun send(gate: Pair<String, String>? = null, action: suspend () -> Unit) {
         scope.launch {
             onSending(true)
             error = null
             try {
+                if (gate != null && !app.confirmCloudAction(gate.first, gate.second)) return@launch
                 action()
                 app.cloudUi.notice.value = "Nuvem ativa. Primeira cópia salva."
                 app.popTo(Route.Cloud)
@@ -209,7 +207,7 @@ private fun Confirm(
             RecreateDialog(
                 onConfirm = {
                     confirmRecreate = false
-                    send { app.cloud.recreate() }
+                    send(RECREATE_AUTH) { app.cloud.recreate() }
                 },
                 onDismiss = { confirmRecreate = false },
             )

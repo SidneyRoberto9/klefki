@@ -182,15 +182,145 @@ class CloudScreensTest {
         assertFalse(has("Já guardei"))
         assertEquals(null, f.cloud)
 
-        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        f.platform.biometric.result = AuthResult.Error("sensor bloqueado")
         onNodeWithText("Ativar nuvem").performClick()
-        waitForText("Configure um bloqueio de tela para ativar a nuvem.")
+        waitForText("Não foi possível confirmar que é você.")
         assertFalse(has("Já guardei"))
         assertEquals(null, f.cloud)
 
         f.platform.biometric.result = AuthResult.Success
         onNodeWithText("Ativar nuvem").performClick()
         waitForText("Já guardei")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aDeviceWithoutScreenLockStillShowsTheWords() = runComposeUiTest {
+        val f = Fixture(Route.Cloud)
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        show(f)
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        f.words.forEach { assertTrue(has(it), "palavra $it") }
+        f.scope.cancel()
+    }
+
+    @Test
+    fun viewingTheCodeOnADeviceWithoutScreenLockShowsTheWords() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        f.platform.screenSecurity.setBlockScreenshots(false)
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        show(f)
+        onNodeWithText("Ver código de recuperação").performClick()
+        waitForText("Código de recuperação")
+        f.words.forEach { assertTrue(has(it), "palavra $it") }
+        f.scope.cancel()
+    }
+
+    @Test
+    fun regeneratingTheCodeNeedsBiometricSuccess() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        f.platform.screenSecurity.setBlockScreenshots(false)
+        show(f)
+        val root = f.cloud!!.rootB64
+
+        listOf(AuthResult.Canceled, AuthResult.Error("sensor bloqueado")).forEach {
+            f.platform.biometric.result = it
+            onNodeWithText("Gerar código novo").performClick()
+            waitForText("Gerar código novo?")
+            onNodeWithText("Gerar novo").performClick()
+            waitForIdle()
+            assertEquals(root, f.cloud!!.rootB64)
+            assertTrue(f.platform.cloud.deleteCalls.isEmpty())
+        }
+        waitForText("Não foi possível confirmar que é você.")
+
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        onNodeWithText("Gerar código novo").performClick()
+        waitForText("Gerar código novo?")
+        onNodeWithText("Gerar novo").performClick()
+        waitForText("Código de recuperação")
+        assertNotEquals(root, f.cloud!!.rootB64)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun disablingTheCloudNeedsBiometricSuccess() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        onNodeWithText("Desativar").performClick()
+        waitForIdle()
+        assertTrue(f.cloud!!.enabled)
+        assertEquals("Desativar nuvem", f.platform.biometric.prompts.single().first)
+
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        onNodeWithText("Desativar").performClick()
+        waitForText("Ativar nuvem")
+        assertFalse(f.cloud!!.enabled)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun recreatingTheVaultNeedsBiometricSuccess() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.cloud.vaults.clear()
+        f.app.cloud.onUnlocked()
+        waitForText("O cofre não existe mais na nuvem.")
+
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForIdle()
+        assertEquals(0, f.platform.cloud.vaults.size)
+        assertEquals("Criar a nuvem de novo", f.platform.biometric.prompts.single().first)
+
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForText("Salvo agora")
+        assertEquals(1, f.platform.cloud.vaults.size)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun recreatingFromTheActivationScreenNeedsBiometricSuccess() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        runBlocking { f.app.cloud.disable() }
+        f.platform.cloud.vaults.clear()
+        show(f)
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        val words = f.words
+        onNodeWithText("Já guardei").performClick()
+        waitForText("Confirmar código")
+        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        waitForIdle()
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Não foi possível ativar. O cofre não existe mais na nuvem.")
+
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForIdle()
+        assertEquals(0, f.platform.cloud.vaults.size)
+        assertFalse(f.cloud!!.enabled)
+
+        f.platform.biometric.result = AuthResult.Success
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+        waitForText("Nuvem ativa. Primeira cópia salva.")
+        assertEquals(1, f.platform.cloud.vaults.size)
         f.scope.cancel()
     }
 
