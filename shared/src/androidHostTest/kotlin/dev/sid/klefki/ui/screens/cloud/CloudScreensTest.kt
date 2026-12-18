@@ -171,6 +171,51 @@ class CloudScreensTest {
     }
 
     @Test
+    fun activationShowsNoWordsWithoutBiometricSuccess() = runComposeUiTest {
+        val f = Fixture(Route.Cloud)
+        show(f)
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Ativar nuvem")
+        waitForIdle()
+        assertEquals("Ativar nuvem", f.platform.biometric.prompts.single().first)
+        assertFalse(has("Já guardei"))
+        assertEquals(null, f.cloud)
+
+        f.platform.biometric.result = AuthResult.NoDeviceCredential
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Configure um bloqueio de tela para ativar a nuvem.")
+        assertFalse(has("Já guardei"))
+        assertEquals(null, f.cloud)
+
+        f.platform.biometric.result = AuthResult.Success
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun reactivatingAfterDisablingAlsoAsksForBiometricsBeforeTheKeptWords() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        val words = f.words
+        runBlocking { f.app.cloud.disable() }
+        show(f)
+
+        f.platform.biometric.result = AuthResult.Canceled
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.biometric.prompts.size)
+        words.forEach { assertFalse(has(it), "palavra $it") }
+        assertFalse(has("Já guardei"))
+
+        f.platform.biometric.result = AuthResult.Success
+        onNodeWithText("Ativar nuvem").performClick()
+        waitForText("Já guardei")
+        words.forEach { assertTrue(has(it), "palavra $it") }
+        f.scope.cancel()
+    }
+
+    @Test
     fun aFailedPreparationIsToldAndCanBeTriedAgain() = runComposeUiTest {
         val f = Fixture(Route.Cloud)
         f.platform.secureStore.failWrites = true

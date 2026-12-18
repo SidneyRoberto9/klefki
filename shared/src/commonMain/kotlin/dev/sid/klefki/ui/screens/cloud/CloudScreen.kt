@@ -70,6 +70,7 @@ fun CloudScreen(app: AppState, onPrevious: () -> Unit = {}) {
 
 @Composable
 private fun Off(app: AppState) {
+    val notice by app.cloudUi.notice.collectAsState()
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         TopBar("Nuvem", onBack = { app.pop() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -92,6 +93,7 @@ private fun Off(app: AppState) {
             ListItem("Um passo atrás", supporting = "A versão anterior fica guardada, se algo sumir", icon = { KIcon(IconName.History) })
             ListItem("Celular novo", supporting = "Restaure tudo digitando as 12 palavras", icon = { KIcon(IconName.Smartphone) })
         }
+        Notice(notice) { app.cloudUi.notice.value = null }
         Footer {
             BasicText(
                 "Servidor: ${app.cloudUi.server}",
