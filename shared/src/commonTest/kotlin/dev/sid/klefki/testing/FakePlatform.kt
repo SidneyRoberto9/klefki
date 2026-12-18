@@ -25,7 +25,13 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
     /** Quando não nulo, a gravação espera por ele (um disco lento: a tela fica "salvando"). */
     var gate: CompletableDeferred<Unit>? = null
 
-    override suspend fun read() = bytes
+    /** Quando não nulo, a leitura lança esta exceção (Keystore indisponível, chave perdida, IO). */
+    var readError: Exception? = null
+
+    override suspend fun read(): ByteArray? {
+        readError?.let { throw it }
+        return bytes
+    }
 
     /** true = a gravação falha (disco cheio). */
     var failWrites = false

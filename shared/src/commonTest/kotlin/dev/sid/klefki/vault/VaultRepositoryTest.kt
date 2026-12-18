@@ -338,6 +338,30 @@ class VaultRepositoryTest {
         assertTrue(bytes.contentEquals(store.bytes))
     }
 
+    // DATA-001, current behavior (the next task inverts it): a store that throws on read (Keystore or IO failure,
+    // possibly transient) is reported as Corrupt, the same as a file that really is damaged.
+    @Test
+    fun currentBehaviorAReadFailureIsCorrupt() = runTest {
+        val store = FakeSecureStore(VaultCodec.encode(Vault())).apply { readError = Exception("Keystore indisponível") }
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        assertFalse(r.writable)
+        assertEquals(0, store.writes)
+    }
+
+    // DATA-001, current behavior (the next task inverts it): restoring over a Corrupt vault overwrites the unreadable
+    // bytes and keeps no copy of them anywhere.
+    @Test
+    fun currentBehaviorRestoringOverCorruptKeepsNoCopyOfTheUnreadableBytes() = runTest {
+        val unreadable = "isto não é json".encodeToByteArray()
+        val store = FakeSecureStore(unreadable)
+        val r = repo(store)
+        assertEquals(LoadResult.Corrupt, r.load())
+        r.restore(Vault())
+        assertEquals(1, store.writes)
+        assertFalse(unreadable.contentEquals(store.bytes))
+    }
+
     @Test
     fun importMarksRepeatedInsteadOfDuplicating() = runTest {
         val store = FakeSecureStore()
