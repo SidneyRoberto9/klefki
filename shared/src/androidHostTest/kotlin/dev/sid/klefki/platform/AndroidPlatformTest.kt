@@ -109,7 +109,7 @@ class AndroidPlatformTest {
         val big = Uri.parse("content://probe.docs/document/big")
         shadowOf(context.contentResolver).registerInputStream(big, ByteArrayInputStream(ByteArray(5 * 1024 * 1024 + 1)))
 
-        assertFailsWith<IOException> { runBlocking { files.read(big) } }
+        assertFailsWith<FileTooLargeException> { runBlocking { files.read(big) } }
         assertFailsWith<IOException> { runBlocking { files.read(Uri.parse("content://probe.docs/document/unreadable")) } }
     }
 

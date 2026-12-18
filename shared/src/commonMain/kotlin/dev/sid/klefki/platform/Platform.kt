@@ -87,6 +87,9 @@ interface LocalPrefs {
 /** A file the user picked: its display name and content. */
 class PickedFile(val name: String, val bytes: ByteArray)
 
+/** [Files.open] refused a file over [maxBytes]; it says nothing about the file's format. */
+class FileTooLargeException(val maxBytes: Int) : Exception("The chosen file is over $maxBytes bytes.")
+
 interface Files {
     /** True when the file was written; false when the user canceled the picker. Throws when the write fails. */
     suspend fun save(suggestedName: String, mime: String, bytes: ByteArray): Boolean
@@ -94,7 +97,7 @@ interface Files {
     /** Reads back, through the file API, what the last successful [save] wrote. Throws when it cannot be read. */
     suspend fun readSaved(): ByteArray
 
-    /** The picked file; null when the user canceled. Throws when the chosen file cannot be read (no access, or too large). */
+    /** The picked file; null when the user canceled. Throws [FileTooLargeException] when it is over the size limit, and any other exception when it cannot be read (no access). */
     suspend fun open(mimes: List<String>): PickedFile?
 }
 

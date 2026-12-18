@@ -11,6 +11,7 @@ import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.AuthResult
+import dev.sid.klefki.platform.FileTooLargeException
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.ui.AUTH_FAILED
 import dev.sid.klefki.ui.AppState
@@ -159,6 +160,8 @@ sealed interface ImportUi {
 
 private const val ANY_FILE = "*/*"
 private const val RESTORE_FAILED = "Não foi possível restaurar o backup."
+private const val BYTES_PER_MB = 1024 * 1024
+private const val CANNOT_OPEN = "Não foi possível abrir o arquivo. Tente de novo ou escolha outro."
 private const val IMPORT_FAILED = "Não foi possível salvar as contas."
 
 /**
@@ -201,13 +204,16 @@ class ImportState(private val app: AppState) {
         }
     }
 
-    // null: o usuário cancelou, ou o arquivo não pôde ser lido (aí a tela já mostra o motivo).
+    // null: o usuário cancelou, ou o arquivo não pôde ser lido (aí a tela já mostra o motivo, que não é o formato).
     private suspend fun choose(): PickedFile? = try {
         app.external { app.platform.files.open(listOf(ANY_FILE)) }
     } catch (e: CancellationException) {
         throw e
+    } catch (e: FileTooLargeException) {
+        _ui.value = ImportUi.Invalid("O arquivo é grande demais. O limite é de ${e.maxBytes / BYTES_PER_MB} MB.", null)
+        null
     } catch (e: Exception) {
-        _ui.value = ImportUi.Invalid(BackupError.NotBackup().message.orEmpty(), null)
+        _ui.value = ImportUi.Invalid(CANNOT_OPEN, null)
         null
     }
 

@@ -116,10 +116,10 @@ class AndroidFiles(private val activity: FragmentActivity) : Files, AutoCloseabl
         return read(uri)
     }
 
-    /** Throws [IOException] when the file has no stream or is over [MAX_OPEN_BYTES]: that is not the same as the user canceling. */
+    /** Throws [IOException] when the file has no stream and [FileTooLargeException] when it is over [MAX_OPEN_BYTES]: neither is the user canceling. */
     internal suspend fun read(uri: Uri): PickedFile = withContext(Dispatchers.IO) {
         val stream = activity.contentResolver.openInputStream(uri) ?: throw IOException("No input stream for the chosen file.")
-        val bytes = stream.use { it.readCapped(MAX_OPEN_BYTES) } ?: throw IOException("The chosen file is too large.")
+        val bytes = stream.use { it.readCapped(MAX_OPEN_BYTES) } ?: throw FileTooLargeException(MAX_OPEN_BYTES)
         PickedFile(displayName(uri), bytes)
     }
 

@@ -18,6 +18,7 @@ import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.FileTooLargeException
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
@@ -191,11 +192,11 @@ class ImportScreenTest {
     @Test
     fun aFileThatCannotBeReadShowsTheReasonWithoutTheFileCard() = runComposeUiTest {
         val f = Fixture(Route.Import, listOf("Existente" to "x"))
-        f.platform.files.openError = Exception("grande demais")
+        f.platform.files.openError = FileTooLargeException(5 * 1024 * 1024)
         show(f)
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Escolher outro arquivo")
-        onNodeWithText("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.").assertExists()
+        onNodeWithText("O arquivo é grande demais. O limite é de 5 MB.").assertExists()
         onNodeWithText("Tamanho").assertDoesNotExist()
         f.scope.cancel()
     }

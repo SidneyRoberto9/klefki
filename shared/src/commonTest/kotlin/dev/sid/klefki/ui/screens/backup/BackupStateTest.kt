@@ -11,6 +11,7 @@ import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.AuthResult
+import dev.sid.klefki.platform.FileTooLargeException
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
@@ -335,17 +336,29 @@ class BackupStateTest {
     }
 
     @Test
-    fun aFileThatCannotBeReadIsInvalidWithoutAFile() = runTest {
+    fun aFileOverTheLimitSaysItIsTooLargeNotThatTheFormatIsWrong() = runTest {
         val s = Setup(this, start = Route.Import).load("Existente")
-        s.platform.files.openError = Exception("grande demais")
+        s.platform.files.openError = FileTooLargeException(5 * 1024 * 1024)
         val import = ImportState(s.app)
+        val tooLarge = ImportUi.Invalid("O arquivo é grande demais. O limite é de 5 MB.", null)
 
         import.pick(ImportKind.Klefki)
-        assertEquals(ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", null), import.ui.value)
+        assertEquals(tooLarge, import.ui.value)
 
         import.back()
         import.pick(ImportKind.Aegis)
-        assertEquals(ImportUi.Invalid("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", null), import.ui.value)
+        assertEquals(tooLarge, import.ui.value)
+    }
+
+    @Test
+    fun aFileTheSystemCannotOpenSaysSoWithoutBlamingTheFormat() = runTest {
+        val s = Setup(this, start = Route.Import).load("Existente")
+        s.platform.files.openError = Exception("sem acesso")
+        val import = ImportState(s.app)
+
+        import.pick(ImportKind.Klefki)
+
+        assertEquals(ImportUi.Invalid("Não foi possível abrir o arquivo. Tente de novo ou escolha outro.", null), import.ui.value)
     }
 
     @Test
