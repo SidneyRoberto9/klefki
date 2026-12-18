@@ -13,7 +13,7 @@ import dev.sid.klefki.vault.AndroidSecureStore
 import dev.sid.klefki.vault.SecureStore
 
 /** Create in `Activity.onCreate`: camera and file services register ActivityResult launchers. */
-class AndroidPlatform(activity: FragmentActivity) : Platform {
+class AndroidPlatform(activity: FragmentActivity) : Platform, AutoCloseable {
     override val secureStore: SecureStore = AndroidSecureStore(activity.applicationContext)
     override val biometric: Biometric = AndroidBiometric(activity)
     override val clipboard: Clipboard = AndroidClipboard(activity.applicationContext)
@@ -27,6 +27,13 @@ class AndroidPlatform(activity: FragmentActivity) : Platform {
     private val http = HttpClient(OkHttp)
     override val relay: RelayClient = KtorRelayClient(http)
     override val cloud: CloudClient = KtorCloudClient(http)
+
+    /** Frees the HTTP client and the files helper scope; call when the Activity is really finishing. */
+    override fun close() {
+        http.close()
+        (files as AndroidFiles).close()
+    }
+
     override val deviceName: String =
         Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: Build.MODEL

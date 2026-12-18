@@ -20,11 +20,13 @@ class MainActivity : FragmentActivity() {
     private val visible = MutableStateFlow(false)
     private val reduceMotion = mutableStateOf(false)
 
+    private lateinit var platform: AndroidPlatform
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // O app é só escuro e as telas já tratam os insets: barras transparentes com ícones claros em qualquer versão.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
-        val platform = AndroidPlatform(this)
+        platform = AndroidPlatform(this)
         // Sem miniatura em Recentes mesmo quando a pessoa desliga o FLAG_SECURE nos ajustes.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
         // Antes do setContent: o Voltar na raiz manda o app para o fundo em vez de encerrar a Activity (Android 8-11 perderia a limpeza da área de transferência).
@@ -48,6 +50,12 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         visible.value = false
         super.onStop()
+    }
+
+    // Só fechar de verdade: uma recriação por mudança de configuração cria outra plataforma.
+    override fun onDestroy() {
+        if (isFinishing) platform.close()
+        super.onDestroy()
     }
 
     // A limpeza da área de transferência só funciona com a janela em foco (Android 10+), então o app
