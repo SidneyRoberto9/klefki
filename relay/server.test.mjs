@@ -80,9 +80,21 @@ test('rate limit per IP, bypassed per forwarded IP when trusted', async (t) => {
 
   const b = await start(t, { ratePerMin: 3, trustProxy: true })
   for (let i = 0; i < 6; i++) {
-    const res = await get(b.base, CH, 'req', 0, { headers: { 'x-forwarded-for': `10.0.0.${i}, 1.1.1.1` } })
+    const res = await get(b.base, CH, 'req', 0, { headers: { 'x-forwarded-for': `1.1.1.${i}` } })
     assert.equal(res.status, 204)
   }
+})
+
+test('behind a trusted proxy the rightmost forwarded entry is the client; the forged left side changes nothing', async (t) => {
+  const { base } = await start(t, { ratePerMin: 3, trustProxy: true })
+  const statuses = []
+  for (let i = 0; i < 6; i++) {
+    const res = await get(base, CH, 'req', 0, { headers: { 'x-forwarded-for': `10.0.0.${i}, 1.1.1.1` } })
+    statuses.push(res.status)
+  }
+  assert.deepEqual(statuses, [204, 204, 204, 429, 429, 429])
+  const other = await get(base, CH, 'req', 0, { headers: { 'x-forwarded-for': '10.0.0.0, 2.2.2.2' } })
+  assert.equal(other.status, 204)
 })
 
 test('maxEntries: a second channel gets 503', async (t) => {
@@ -140,4 +152,56 @@ test('wait=1 on an empty slot returns 204 after about 1 s and leaves no listener
   assert.equal(res.status, 204)
   assert.ok(elapsed >= 900 && elapsed < 1500)
   assert.equal(server.stats().listeners, 0)
+})
+
+test('one IP cannot hold more than maxEntriesPerIp slots; freeing one makes room', async (t) => {
+  const { base } = await start(t, { maxEntriesPerIp: 2, maxEntries: 10 })
+  assert.equal((await put(base, CH, 'req', { blob: 'a' })).status, 204)
+  assert.equal((await put(base, CH, 'res', { blob: 'a' })).status, 204)
+  assert.equal((await put(base, CH, 'res', { blob: 'b' })).status, 204)
+  assert.equal((await put(base, CH, 'pair', { blob: 'a' })).status, 429)
+  assert.equal((await fetch(`${base}/v1/c/${CH}/req`, { method: 'DELETE' })).status, 204)
+  assert.equal((await put(base, CH, 'pair', { blob: 'a' })).status, 204)
+})
+
+test('expired slots stop counting against the IP', async (t) => {
+  const { base, clock } = await start(t, { maxEntriesPerIp: 1 })
+  assert.equal((await put(base, CH, 'req', { blob: 'a' })).status, 204)
+  assert.equal((await put(base, CH2, 'req', { blob: 'a' })).status, 429)
+  clock.t += 61_000
+  assert.equal((await put(base, CH2, 'req', { blob: 'a' })).status, 204)
+})
+
+test('one IP cannot hold more than maxWaitsPerIp long polls; a finished one frees the place', async (t) => {
+  const { base, server } = await start(t, { maxWaitsPerIp: 2 })
+  const first = get(base, CH, 'req', 25)
+  const second = get(base, CH, 'res', 25)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(server.stats().listeners, 2)
+  assert.equal((await get(base, CH, 'pair', 25)).status, 429)
+  await put(base, CH, 'req', { blob: 'x' })
+  assert.equal((await first).status, 200)
+  await new Promise((r) => setTimeout(r, 50))
+  const third = get(base, CH, 'pair', 1)
+  assert.equal((await third).status, 204)
+  await put(base, CH, 'res', { blob: 'y' })
+  assert.equal((await second).status, 200)
+})
+
+test('maxConnections caps open sockets', async (t) => {
+  const { server } = await start(t, { maxConnections: 1 })
+  assert.equal(server.maxConnections, 1)
+  const port = server.address().port
+  const open = () => new Promise((resolve) => {
+    const s = net.connect(port, '127.0.0.1')
+    s.on('connect', () => resolve(s))
+  })
+  const a = await open()
+  t.after(() => a.destroy())
+  const b = await open()
+  const closed = await new Promise((resolve) => {
+    b.on('close', () => resolve(true))
+    setTimeout(() => resolve(false), 1000)
+  })
+  assert.ok(closed)
 })

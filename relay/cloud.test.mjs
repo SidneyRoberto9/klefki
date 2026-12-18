@@ -183,16 +183,67 @@ test('MAX_VAULTS reached is 507', { skip }, async (t) => {
   assert.equal((await put(base, a, 1)).status, 200)
 })
 
-test('retention keeps only the newest and the previous version', { skip }, async (t) => {
+test('retention keeps the last 10 versions by default and the previous one stays reachable', { skip }, async (t) => {
   const { base } = await start(t)
   const v = newVault(t)
   assert.equal((await put(base, v, 0)).status, 200)
   assert.deepEqual(await versionsOf(base, v), [1])
   assert.equal((await put(base, v, 1)).status, 200)
   assert.deepEqual(await versionsOf(base, v), [2, 1])
-  assert.equal((await put(base, v, 2)).status, 200)
-  assert.equal((await put(base, v, 3)).status, 200)
-  assert.deepEqual(await versionsOf(base, v), [4, 3])
+  for (let i = 2; i < 12; i++) assert.equal((await put(base, v, i, `blob${i + 1}`)).status, 200)
+  assert.deepEqual(await versionsOf(base, v), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3])
+  const previous = await (await get(base, v, '/versions/11')).json()
+  assert.equal(previous.blob, 'blob11')
+  assert.equal((await get(base, v, '/versions/2')).status, 404)
+})
+
+test('keepVersions sets how many versions are kept, never fewer than two', { skip }, async (t) => {
+  const v = newVault(t)
+  const three = await start(t, { keepVersions: 3 })
+  for (let i = 0; i < 5; i++) assert.equal((await put(three.base, v, i)).status, 200)
+  assert.deepEqual(await versionsOf(three.base, v), [5, 4, 3])
+  const one = await start(t, { keepVersions: 1 })
+  assert.equal((await put(one.base, v, 5)).status, 200)
+  assert.deepEqual(await versionsOf(one.base, v), [6, 5])
+})
+
+test('migrate adds the access column to a live table and keeps its rows', { skip }, async (t) => {
+  const pg = (await import('pg')).default
+  const c = new pg.Client({ connectionString: url, options: '-c search_path=klefki_mig_test' })
+  await pool.query('DROP SCHEMA IF EXISTS klefki_mig_test CASCADE')
+  await pool.query('CREATE SCHEMA klefki_mig_test')
+  await c.connect()
+  t.after(async () => {
+    await c.end()
+    await pool.query('DROP SCHEMA klefki_mig_test CASCADE')
+  })
+  await c.query(`
+    CREATE TABLE vaults (id text PRIMARY KEY, token_hash bytea NOT NULL, delete_hash bytea NOT NULL, version int NOT NULL, created_at timestamptz NOT NULL);
+    CREATE TABLE versions (vault_id text REFERENCES vaults ON DELETE CASCADE, version int, blob text NOT NULL, created_at timestamptz NOT NULL, PRIMARY KEY (vault_id, version));
+    INSERT INTO vaults VALUES ('old', '\\x01', '\\x02', 2, '2025-01-01');
+    INSERT INTO versions VALUES ('old', 1, 'one', '2025-01-01'), ('old', 2, 'two', '2025-01-02')`)
+  await migrate(c)
+  await migrate(c)
+  const { rows } = await c.query('SELECT version, last_access_at FROM vaults WHERE id = $1', ['old'])
+  assert.equal(rows[0].version, 2)
+  assert.ok(Math.abs(rows[0].last_access_at.getTime() - Date.now()) < 60_000, 'existing vaults start their expiry clock at migration')
+  assert.equal((await c.query('SELECT 1 FROM versions')).rowCount, 2)
+})
+
+test('a vault not accessed for the expiry period is swept; an accessed one stays', { skip }, async (t) => {
+  const { base, clock } = await start(t, { expireDays: 400, sweepMs: 20 })
+  const idle = newVault(t)
+  const used = newVault(t)
+  assert.equal((await put(base, idle, 0)).status, 200)
+  assert.equal((await put(base, used, 0)).status, 200)
+  clock.t += 300 * DAY
+  assert.equal((await get(base, used)).status, 200)
+  clock.t += 101 * DAY
+  const gone = async (v) => (await pool.query('SELECT 1 FROM vaults WHERE id = $1', [v.id])).rowCount === 0
+  for (let i = 0; i < 50 && !(await gone(idle)); i++) await new Promise((r) => setTimeout(r, 20))
+  assert.ok(await gone(idle))
+  assert.equal((await pool.query('SELECT 1 FROM versions WHERE vault_id = $1', [idle.id])).rowCount, 0)
+  assert.ok(!(await gone(used)))
 })
 
 test('without a database the vault routes answer 503 and the channel routes still work', async (t) => {

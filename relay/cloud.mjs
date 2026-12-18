@@ -13,8 +13,11 @@ const NEW_VAULTS_PER_IP = 5
 const hash = (token) => crypto.createHash('sha256').update(token).digest()
 const same = (a, b) => crypto.timingSafeEqual(a, b)
 
+// Additive and idempotent: it only creates what is missing and never rewrites rows. One multi-statement
+// query is one transaction, and the advisory lock makes two instances starting together run it one after the other.
 export const migrate = (db) =>
   db.query(`
+    SELECT pg_advisory_xact_lock(7210001);
     CREATE TABLE IF NOT EXISTS vaults (
       id text PRIMARY KEY,
       token_hash bytea NOT NULL,
@@ -28,12 +31,28 @@ export const migrate = (db) =>
       blob text NOT NULL,
       created_at timestamptz NOT NULL,
       PRIMARY KEY (vault_id, version)
-    )`)
+    );
+    ALTER TABLE vaults ADD COLUMN IF NOT EXISTS last_access_at timestamptz NOT NULL DEFAULT now()`)
 
-// Keep only the newest version and the one before it (versions are written as current + 1, so they are contiguous).
-const prune = (c, id, newest) => c.query('DELETE FROM versions WHERE vault_id = $1 AND version < $2', [id, newest - 1])
+// Keep the newest `keep` versions (versions are written as current + 1, so they are contiguous).
+const prune = (c, id, newest, keep) =>
+  c.query('DELETE FROM versions WHERE vault_id = $1 AND version <= $2', [id, newest - keep])
 
-export function createCloud({ db, maxVaults = 500, now = Date.now }) {
+// Vaults nobody wrote or read for `days` days (the cascade removes their versions).
+export const expireVaults = async (db, days, t) =>
+  (await db.query('DELETE FROM vaults WHERE last_access_at < $1', [new Date(t - days * DAY)])).rowCount
+
+export function createCloud({ db, maxVaults = 500, keepVersions = 10, now = Date.now }) {
+  const keep = Math.max(2, Math.floor(keepVersions) || 10) // two at least: the "previous version" must exist
+
+  // Reads count as access, but at most one write a day per vault.
+  const touch = (id) =>
+    db.query('UPDATE vaults SET last_access_at = $2 WHERE id = $1 AND last_access_at < $3', [
+      id,
+      new Date(now()),
+      new Date(now() - DAY),
+    ])
+
   // ponytail: in memory, resets on restart; move to a table if restarts become a way around the quotas.
   const created = new Map() // ip -> creation times (ms)
   const writes = new Map() // vault id -> write times (ms), last hour
@@ -133,8 +152,8 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
 
       const next = v.version + 1
       await c.query('INSERT INTO versions (vault_id, version, blob, created_at) VALUES ($1, $2, $3, $4)', [id, next, blob, at])
-      await c.query('UPDATE vaults SET version = $2 WHERE id = $1', [id, next])
-      await prune(c, id, next)
+      await c.query('UPDATE vaults SET version = $2, last_access_at = $3 WHERE id = $1', [id, next, at])
+      await prune(c, id, next, keep)
 
       await finish('COMMIT', 200, { version: next })
       recent.push(t)
@@ -152,6 +171,7 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
     const { rows } = await db.query('SELECT token_hash, version FROM vaults WHERE id = $1', [id])
     if (!rows[0]) return send(res, 404)
     if (!same(hash(token), rows[0].token_hash)) return send(res, 401)
+    await touch(id)
     const found = await db.query(
       'SELECT version, blob, created_at FROM versions WHERE vault_id = $1 AND version = $2',
       [id, n ?? rows[0].version],
@@ -165,6 +185,7 @@ export function createCloud({ db, maxVaults = 500, now = Date.now }) {
     const { rows } = await db.query('SELECT token_hash FROM vaults WHERE id = $1', [id])
     if (!rows[0]) return send(res, 404)
     if (!same(hash(token), rows[0].token_hash)) return send(res, 401)
+    await touch(id)
     const found = await db.query('SELECT version, created_at FROM versions WHERE vault_id = $1 ORDER BY version DESC', [id])
     json(send, res, 200, { versions: found.rows.map((r) => ({ version: r.version, createdAt: r.created_at.getTime() })) })
   }
