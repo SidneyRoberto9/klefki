@@ -1,6 +1,6 @@
 import http from 'node:http'
 import { fileURLToPath } from 'node:url'
-import { createCloud, migrate } from './cloud.mjs'
+import { createCloud, expireDaysOf, expireVaults, keepVersionsOf, migrate } from './cloud.mjs'
 
 const CHANNEL = /^[A-Za-z0-9_-]{22}$/
 const SLOTS = new Set(['pair', 'req', 'res'])
@@ -16,35 +16,60 @@ const CORS = {
 export function createRelay({
   ttlMs = 60_000,
   maxEntries = 10_000,
+  maxEntriesPerIp = 200,
+  maxWaitsPerIp = 100,
+  maxConnections = 2000,
   ratePerMin = 120,
   trustProxy = false,
   now = Date.now,
   db,
   maxVaults,
+  keepVersions: keepOpt,
+  expireDays: expireOpt,
+  sweepMs = 3_600_000,
   migrateOnStart = false,
   retryMs = 30_000,
 } = {}) {
+  const keepVersions = keepVersionsOf(keepOpt)
+  const expireDays = expireDaysOf(expireOpt)
   // With migrateOnStart the vault routes answer 503 until the tables exist; a database that is down never stops pairing.
-  let cloud = db && !migrateOnStart ? createCloud({ db, maxVaults, now }) : null
+  let cloud = db && !migrateOnStart ? createCloud({ db, maxVaults, keepVersions, now }) : null
   let retry
   const prepare = () =>
     migrate(db).then(
       () => {
-        cloud = createCloud({ db, maxVaults, now })
+        cloud = createCloud({ db, maxVaults, keepVersions, now })
       },
       (err) => {
         console.error('migrate error', err?.code ?? err?.name)
         retry = setTimeout(prepare, retryMs)
       },
     )
-  const entries = new Map() // "channel/slot" -> { blob, exp }
+  const entries = new Map() // "channel/slot" -> { blob, exp, ip }
+  const entriesByIp = new Map() // ip -> live entries it owns (expired ones until they are noticed)
+  const waitsByIp = new Map() // ip -> open long polls
   const waiters = new Map() // "channel/slot" -> Set<{ res, timer }>
   const hits = new Map() // ip -> { count, start }
+
+  const count = (map, ip, by) => map.set(ip, (map.get(ip) ?? 0) + by)
+
+  const drop = (key) => {
+    const e = entries.get(key)
+    if (!e) return
+    entries.delete(key)
+    count(entriesByIp, e.ip, -1)
+  }
+
+  // ponytail: full scan, only when a cap is hit or every 10 s; fine at 10k entries.
+  const purge = () => {
+    const t = now()
+    for (const [k, e] of entries) if (e.exp <= t) drop(k)
+  }
 
   const live = (key) => {
     const e = entries.get(key)
     if (e && e.exp <= now()) {
-      entries.delete(key)
+      drop(key)
       return undefined
     }
     return e
@@ -92,7 +117,8 @@ export function createRelay({
     if (req.method === 'OPTIONS') return send(res, 204)
     if (pathname === '/healthz') return send(res, 200, 'ok', 'text/plain')
 
-    const fwd = trustProxy && req.headers['x-forwarded-for']?.split(',')[0].trim()
+    // The trusted proxy appends the address it saw; anything to the left is whatever the client sent.
+    const fwd = trustProxy && req.headers['x-forwarded-for']?.split(',').at(-1).trim()
     const ip = fwd || req.socket.remoteAddress
     if (limited(ip)) return send(res, 429)
 
@@ -105,7 +131,7 @@ export function createRelay({
     const key = `${m[1]}/${m[2]}`
 
     if (req.method === 'DELETE') {
-      entries.delete(key)
+      drop(key)
       return send(res, 204)
     }
 
@@ -118,8 +144,15 @@ export function createRelay({
           return send(res, 400)
         }
         if (typeof blob !== 'string' || !BLOB.test(blob)) return send(res, 400)
+        const own = live(key)?.ip === ip
+        if (!own && (entriesByIp.get(ip) ?? 0) >= maxEntriesPerIp) {
+          purge()
+          if ((entriesByIp.get(ip) ?? 0) >= maxEntriesPerIp) return send(res, 429)
+        }
         if (!live(key) && entries.size >= maxEntries) return send(res, 503)
-        entries.set(key, { blob, exp: now() + ttlMs })
+        drop(key)
+        entries.set(key, { blob, exp: now() + ttlMs, ip })
+        count(entriesByIp, ip, 1)
         const set = waiters.get(key)
         if (set) {
           waiters.delete(key)
@@ -137,8 +170,13 @@ export function createRelay({
       if (e) return sendBlob(res, e.blob)
       const wait = Math.min(MAX_WAIT, Math.max(0, Math.floor(Number(new URLSearchParams(query).get('wait')) || 0)))
       if (!wait) return send(res, 204)
+      if ((waitsByIp.get(ip) ?? 0) >= maxWaitsPerIp) return send(res, 429)
+      count(waitsByIp, ip, 1)
       const w = { res }
       const leave = () => {
+        if (w.left) return
+        w.left = true
+        count(waitsByIp, ip, -1)
         clearTimeout(w.timer)
         const set = waiters.get(key)
         set?.delete(w)
@@ -166,19 +204,26 @@ export function createRelay({
       else res.destroy()
     }
   })
+  server.maxConnections = maxConnections
 
-  // ponytail: full scan every 10 s; fine at 10k entries.
   const sweep = setInterval(() => {
     const t = now()
-    for (const [k, e] of entries) if (e.exp <= t) entries.delete(k)
+    purge()
     for (const [ip, h] of hits) if (t - h.start >= 60_000) hits.delete(ip)
+    for (const [ip, n] of entriesByIp) if (n <= 0) entriesByIp.delete(ip)
+    for (const [ip, n] of waitsByIp) if (n <= 0) waitsByIp.delete(ip)
   }, 10_000)
   sweep.unref()
+  const expire = setInterval(() => {
+    if (cloud) expireVaults(db, expireDays, now()).catch((err) => console.error('expire error', err?.code ?? err?.name))
+  }, sweepMs)
+  expire.unref()
   if (db && migrateOnStart) prepare()
 
   const close = server.close.bind(server)
   server.close = (cb) => {
     clearInterval(sweep)
+    clearInterval(expire)
     clearTimeout(retry)
     for (const set of waiters.values()) {
       for (const w of set) {
@@ -209,7 +254,18 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     db = new pg.Pool({ connectionString: process.env.DATABASE_URL })
     db.on('error', (err) => console.error('db error', err.code ?? err.name))
   }
-  const maxVaults = Number(process.env.MAX_VAULTS) || undefined
-  createRelay({ trustProxy: process.env.TRUST_PROXY === '1', db, maxVaults, migrateOnStart: true }).listen(port)
+  const num = (name) => Number(process.env[name]) || undefined
+  const strict = (name) => (process.env[name] === undefined ? undefined : Number(process.env[name])) // bad values reach the validators and warn
+  createRelay({
+    trustProxy: process.env.TRUST_PROXY === '1',
+    db,
+    maxVaults: num('MAX_VAULTS'),
+    keepVersions: strict('CLOUD_KEEP_VERSIONS'),
+    expireDays: strict('CLOUD_EXPIRE_DAYS'),
+    maxEntriesPerIp: num('MAX_ENTRIES_PER_IP'),
+    maxWaitsPerIp: num('MAX_WAITS_PER_IP'),
+    maxConnections: num('MAX_CONNECTIONS'),
+    migrateOnStart: true,
+  }).listen(port)
   process.on('SIGTERM', () => process.exit(0))
 }
