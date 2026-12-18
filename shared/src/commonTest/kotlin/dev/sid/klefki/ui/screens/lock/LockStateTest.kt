@@ -311,6 +311,7 @@ class LockStateTest {
         runCurrent()
         s.app.repo.add(ParsedAccount("X", "y", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"))))
         runCurrent()
+        s.now = 45
         s.app.codes.copy(s.app.repo.vault.value.accounts.single().id)
         val code = s.platform.clipboard.copied.single()
 

@@ -120,6 +120,23 @@ class AccountStateTest {
     }
 
     @Test
+    fun twoDeletionsInARowAreBothUndoable() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        s.add("C", "c")
+        val (a, b) = s.accounts()
+        s.account.delete(a.id)
+        s.account.delete(b.id)
+        assertEquals(b, s.account.deleted.value?.account)
+        s.account.undoDelete(s.account.deleted.value!!)
+        assertEquals(a, s.account.deleted.value?.account)
+        s.account.undoDelete(s.account.deleted.value!!)
+        assertNull(s.account.deleted.value)
+        assertEquals(listOf("A", "B", "C"), s.accounts().map { it.issuer })
+    }
+
+    @Test
     fun deletingAnAccountWithAnInvalidSecretWorks() = runTest {
         val s = Setup(this)
         val broken = Account("bad", "DigitalOcean", "sid", null, "1!?", HashAlgorithm.SHA1, 6, 30, null, 1L)

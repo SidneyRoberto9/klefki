@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
+import dev.sid.klefki.ui.components.DiscardDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +62,7 @@ private val ALGORITHMS = listOf(HashAlgorithm.SHA1, HashAlgorithm.SHA256, HashAl
 
 // Digitar chave (frames 3.3 e 3.5). A chave é validada enquanto se digita, mas o motivo só aparece depois que o
 // campo perde o foco (ou depois de colar), para não acusar erro a quem ainda está digitando.
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun EnterKeyScreen(app: AppState) {
     var form by remember { mutableStateOf(EnterKeyForm()) }
@@ -68,6 +72,10 @@ fun EnterKeyScreen(app: AppState) {
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var duplicate by remember { mutableStateOf<Pair<ParsedAccount, Account>?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val dirty = form != EnterKeyForm()
+    val back: () -> Unit = { if (dirty && !saving) confirmDiscard = true else app.pop() }
+    BackHandler(enabled = dirty && !saving && !confirmDiscard && duplicate == null, onBack = back)
     val scroll = rememberScrollState()
     val firstField = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
@@ -94,7 +102,7 @@ fun EnterKeyScreen(app: AppState) {
         Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
             TopBar(
                 title = "Digitar chave",
-                onBack = { app.pop() },
+                onBack = back,
                 scrolled = scroll.value > 0,
                 actions = { IconButton(IconName.Scan, "Ler QR", { app.replace(Route.ScanQr) }) },
             )
@@ -144,6 +152,7 @@ fun EnterKeyScreen(app: AppState) {
                 )
             }
         }
+        if (confirmDiscard) DiscardDialog(onKeep = { confirmDiscard = false }, onDiscard = { app.pop() })
         duplicate?.let { (p, existing) ->
             DuplicateDialog(p, existing, app, onDismiss = { duplicate = null }, onFailed = {
                 duplicate = null

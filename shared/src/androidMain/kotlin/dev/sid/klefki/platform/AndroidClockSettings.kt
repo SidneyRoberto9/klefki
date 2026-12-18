@@ -16,4 +16,11 @@ class AndroidClockSettings(private val context: Context) : ClockSettings {
     }
 
     override fun utcOffsetSeconds(epochSeconds: Long): Int = TimeZone.getDefault().getOffset(epochSeconds * 1000) / 1000
+
+    override fun autoTimeEnabled(): Boolean? =
+        when (Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME, -1)) {
+            0 -> false
+            1 -> true
+            else -> null
+        }
 }

@@ -22,6 +22,7 @@ class AndroidPlatform(activity: FragmentActivity) : Platform {
     override val networkTime: NetworkTime = AndroidNetworkTime()
     override val clockSettings: ClockSettings = AndroidClockSettings(activity.applicationContext)
     override val files: Files = AndroidFiles(activity)
+    override val localPrefs: LocalPrefs = AndroidLocalPrefs(activity.applicationContext)
     override val screenSecurity: ScreenSecurity = AndroidScreenSecurity(activity)
     private val http = HttpClient(OkHttp)
     override val relay: RelayClient = KtorRelayClient(http)

@@ -105,6 +105,8 @@ fun CodesScreen(state: CodesState, app: AppState) {
     val deleting by app.account.deleting.collectAsState()
     val route = app.route.collectAsState().value
     val warn by app.cloud.showWarning.collectAsState()
+    val backupReminder by state.backupReminder.collectAsState()
+    val clockWarning by state.clockWarning.collectAsState()
     val actingAccount = (route as? Route.AccountActions)?.id
     val actingGroup = (route as? Route.GroupActions)?.id
     val groupScope = rememberCoroutineScope()
@@ -129,6 +131,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
             toast = null
         }
     }
+    LaunchedEffect(state) { state.checkClock() }
     LaunchedEffect(notice) {
         if (notice != null) {
             delay(SNACKBAR_MILLIS)
@@ -180,7 +183,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
             } else {
                 TopBar(title = "Códigos", scrolled = listState.canScrollBackward, actions = {
                     if (!firstRun) IconButton(IconName.Search, "Buscar", state::openSearch)
-                    IconButton(IconName.MoreVertical, "Configurações", { app.push(Route.Settings) })
+                    IconButton(IconName.Settings, "Ajustes", { app.push(Route.Settings) })
                 })
             }
             // Mudanças sem envio há 3 dias (frame 1.1): "Ver" abre Ajustes › Nuvem; some quando um envio dá certo.
@@ -191,6 +194,26 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     tone = BannerTone.Info,
                     actionLabel = "Ver",
                     onAction = { app.push(Route.Cloud) },
+                )
+            }
+            // Relógio errado recusa todos os códigos (TOTP-002): fica preso, sem dispensa; "Ajustar" abre data e hora do sistema.
+            clockWarning?.takeIf { !firstRun && !searching }?.let {
+                Banner(
+                    it,
+                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s2),
+                    actionLabel = "Ajustar",
+                    onAction = state::openDateSettings,
+                )
+            }
+            // Sem nuvem e sem backup há 30 dias (BACKUP-004): convite dispensável por 30 dias.
+            if (backupReminder && !searching) {
+                Banner(
+                    "Suas contas estão só neste aparelho. Ative a nuvem ou salve um backup para não perdê-las.",
+                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s2),
+                    tone = BannerTone.Info,
+                    actionLabel = "Fazer backup",
+                    onAction = { app.push(Route.Cloud) },
+                    onDismiss = state::dismissBackupReminder,
                 )
             }
             when {

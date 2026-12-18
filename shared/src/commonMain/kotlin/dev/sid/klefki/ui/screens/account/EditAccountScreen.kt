@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
+import dev.sid.klefki.ui.components.DiscardDialog
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import kotlinx.coroutines.launch
 
 // Editar conta (frames 4.2 e 4.5): serviço, conta e apelido; o segredo e os parâmetros vêm do QR e não mudam.
 // Salvar fica na barra de cima, desligado sem nome de serviço ou sem mudanças. Excluir conta pede confirmação.
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun EditAccountScreen(id: String, app: AppState) {
     val vault by app.repo.vault.collectAsState()
@@ -60,6 +64,10 @@ fun EditAccountScreen(id: String, app: AppState) {
     var saving by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val dirty = form != EditForm(account)
+    val back: () -> Unit = { if (dirty) confirmDiscard = true else app.pop() }
+    BackHandler(enabled = dirty && !confirmDiscard && !confirmDelete, onBack = back)
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     fun save() {
@@ -74,7 +82,7 @@ fun EditAccountScreen(id: String, app: AppState) {
         Column(Modifier.fillMaxSize().background(KlefkiColors.ground).imePadding()) {
             TopBar(
                 title = "Editar conta",
-                onBack = { app.pop() },
+                onBack = back,
                 scrolled = scroll.value > 0,
                 actions = {
                     Box(Modifier.padding(end = KlefkiSpacing.s2)) {
@@ -153,6 +161,7 @@ fun EditAccountScreen(id: String, app: AppState) {
                 )
             }
         }
+        if (confirmDiscard) DiscardDialog(onKeep = { confirmDiscard = false }, onDiscard = { app.pop() })
         if (confirmDelete) DeleteAccountDialog(account, app, onDismiss = { confirmDelete = false })
     }
 }

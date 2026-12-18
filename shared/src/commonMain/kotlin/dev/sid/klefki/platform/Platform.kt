@@ -15,6 +15,7 @@ interface Platform {
     val networkTime: NetworkTime
     val clockSettings: ClockSettings
     val files: Files
+    val localPrefs: LocalPrefs
     val screenSecurity: ScreenSecurity
     val relay: RelayClient
     val cloud: CloudClient
@@ -71,6 +72,16 @@ interface ClockSettings {
 
     /** Local time zone offset from UTC at [epochSeconds], in seconds. */
     fun utcOffsetSeconds(epochSeconds: Long): Int
+
+    /** Whether the system sets the time automatically (Settings.Global.AUTO_TIME); null when unknown. */
+    fun autoTimeEnabled(): Boolean?
+}
+
+/** Small device-local numbers that must not travel in the synced vault (reminder dismissals). */
+interface LocalPrefs {
+    fun getLong(key: String): Long?
+
+    fun putLong(key: String, value: Long)
 }
 
 /** A file the user picked: its display name and content. */

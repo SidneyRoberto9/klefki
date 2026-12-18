@@ -50,6 +50,9 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     /** Recado "Conta X excluída" com Desfazer; vive aqui para sobreviver à volta à lista (ela pode nem estar composta). */
     val deleted = MutableStateFlow<DeletedAccount?>(null)
 
+    // Exclusões anteriores ainda desfazíveis: ao desfazer a última, a anterior volta a ser oferecida.
+    private val earlier = ArrayDeque<DeletedAccount>()
+
     /** Conta sendo excluída: a lista usa isto para escolher a saída de 200 ms da linha. */
     val deleting = MutableStateFlow<String?>(null)
 
@@ -81,6 +84,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         try {
             delay(DELETE_LEAD_MILLIS)
             repo.delete(id)
+            deleted.value?.let { earlier.addLast(it) }
             deleted.value = DeletedAccount(account, index)
         } finally {
             deleting.value = null
@@ -92,7 +96,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
 
     suspend fun undoDelete(notice: DeletedAccount): Boolean = attempt {
         repo.undelete(notice.account, notice.index)
-        if (deleted.value == notice) deleted.value = null
+        if (deleted.value == notice) deleted.value = earlier.removeLastOrNull()
     }
 
     /**
@@ -128,6 +132,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         platform.biometric.authenticate("Ver segredo do ${account.displayName}", "Confirme com a digital ou o PIN")
 
     fun clear() {
+        earlier.clear()
         deleted.value = null
     }
 }

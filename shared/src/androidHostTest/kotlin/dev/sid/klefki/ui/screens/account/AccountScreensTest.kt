@@ -284,6 +284,22 @@ class AccountScreensTest {
     }
 
     @Test
+    fun backOnAnEditedAccountAsksBeforeDiscarding() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EditAccount(f.id("GitHub")))
+        show(f)
+        onNode(hasFieldLabel("Apelido")).performTextInput("Pessoal")
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        onNodeWithText("Descartar o que digitou?").assertExists()
+        assertEquals(Route.EditAccount(f.id("GitHub")), f.app.route.value)
+        onNodeWithText("Descartar").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
     fun anEmptyServiceNameTurnsSaveOffAndSaysWhy() = runComposeUiTest {
         val f = Fixture()
         f.open(Route.EditAccount(f.id("GitHub")))
