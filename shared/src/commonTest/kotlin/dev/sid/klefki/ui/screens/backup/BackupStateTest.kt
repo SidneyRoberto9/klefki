@@ -553,6 +553,9 @@ class BackupStateTest {
         import.readPasted("   ")
         assertEquals(ImportUi.Paste("Nenhuma conta TOTP encontrada."), import.ui.value)
 
+        import.readPasted("nada disso\nnem isso")
+        assertEquals(ImportUi.Paste("Não foi possível ler a linha 1."), import.ui.value)
+
         import.readPasted("otpauth://totp/GitHub:sid?secret=JBSWY3DPEHPK3PXP&issuer=GitHub")
         assertEquals(ImportKind.OtpAuth, assertIs<ImportUi.Preview>(import.ui.value).kind)
     }

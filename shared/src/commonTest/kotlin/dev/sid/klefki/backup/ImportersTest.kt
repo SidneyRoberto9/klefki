@@ -125,6 +125,20 @@ class ImportersTest {
     }
 
     @Test
+    fun aPasteWithNoOtpAuthLineAtAllStillFailsOnTheFirstUnreadableLine() = runTest {
+        val e = read(ImportSource.OtpAuthList("\n\nlixo\noutra coisa")).exceptionOrNull()
+        assertEquals(ImportError.BadLine(3), e)
+        assertEquals("Não foi possível ler a linha 3.", e?.message)
+    }
+
+    @Test
+    fun aRecognizedListWhoseEntriesAreAllUnsupportedStillGivesTheReport() = runTest {
+        val report = read(ImportSource.OtpAuthList("otpauth://hotp/H:h?secret=JBSWY3DPEHPK3PXP\nlixo")).getOrThrow()
+        assertEquals(emptyList(), report.accounts)
+        assertEquals(listOf(Skipped("H · h", "HOTP não é suportado"), Skipped("Linha 2", "formato não reconhecido")), report.skipped)
+    }
+
+    @Test
     fun aMixedOtpAuthListImportsTheValidLinesAndReportsTheRest() = runTest {
         val ok = "otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP&issuer=Acme"
         val hotp = "otpauth://hotp/Beta:bob?secret=JBSWY3DPEHPK3PXP&counter=1"

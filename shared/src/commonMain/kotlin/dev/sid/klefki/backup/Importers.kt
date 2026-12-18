@@ -20,6 +20,7 @@ sealed class ImportError(message: String) : Exception(message) {
     data object EncryptedAegis : ImportError("Exporte do Aegis sem senha e tente de novo.")
     data object Encrypted2fas : ImportError("Exporte do 2FAS sem senha e tente de novo.")
     data object UnknownJson : ImportError("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.")
+    data class BadLine(val lineNumber: Int) : ImportError("Não foi possível ler a linha $lineNumber.")
     data object BadMigration : ImportError("Não foi possível ler o QR de exportação do Google Authenticator.")
     data object Empty : ImportError("Nenhuma conta TOTP encontrada.")
 }
@@ -111,9 +112,12 @@ object Importers {
 
     private fun otpAuthList(text: String): ImportReport {
         val out = ReportBuilder()
+        var recognized = false
+        var firstBad = 0
         text.lines().withIndex().forEach { (i, raw) ->
             val line = raw.trim { it.isWhitespace() || it == '﻿' }
             if (line.isEmpty()) return@forEach
+            if (line.startsWith("otpauth://", ignoreCase = true)) recognized = true else if (firstBad == 0) firstBad = i + 1
             val path = line.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
             val label = GoogleMigration.percentDecode(path).replaceFirst(":", " · ").trim().ifEmpty { "Linha ${i + 1}" }
             out.take(label) {
@@ -135,6 +139,8 @@ object Importers {
                 }
             }
         }
+        // Nenhuma linha é otpauth://: não é um formato conhecido, então o erro de antes continua (não uma prévia vazia).
+        if (!recognized && firstBad > 0) throw ImportError.BadLine(firstBad)
         return out.build()
     }
 
