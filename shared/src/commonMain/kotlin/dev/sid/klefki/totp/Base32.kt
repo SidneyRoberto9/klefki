@@ -3,8 +3,17 @@ package dev.sid.klefki.totp
 object Base32 {
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
+    /**
+     * Tira espaços, hífens e caracteres de largura zero (U+200B..U+200D, U+FEFF) e põe só a..z em maiúsculas:
+     * `uppercaseChar()` transformaria `ı` em `I` e `ſ` em `S`, que passariam por letras Base32.
+     */
+    fun normalize(text: String): String = text
+        .filterNot { it.isWhitespace() || it == '-' || it in '\u200B'..'\u200D' || it == '\uFEFF' }
+        .map { if (it in 'a'..'z') it - 32 else it }
+        .joinToString("")
+
     fun decode(text: String): ByteArray {
-        val clean = text.filterNot { it.isWhitespace() || it == '-' }.trimEnd('=').map { it.uppercaseChar() }.joinToString("")
+        val clean = normalize(text).trimEnd('=')
         val out = ArrayList<Byte>(clean.length * 5 / 8)
         var buffer = 0
         var bits = 0
