@@ -3,6 +3,7 @@ package dev.sid.klefki.backup
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.syncable
 import dev.sid.klefki.vault.VaultCodec
+import dev.sid.klefki.vault.VaultError
 import dev.whyoleg.cryptography.BinarySize.Companion.bits
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.DelicateCryptographyApi
@@ -23,7 +24,7 @@ sealed class BackupError(message: String, cause: Throwable? = null) : Exception(
     class NotBackup(cause: Throwable? = null) :
         BackupError("Não foi possível ler o arquivo. Formatos aceitos: .totp e .json.", cause)
 
-    class UnsupportedVersion : BackupError("Não foi possível abrir um backup de versão mais nova.")
+    class UnsupportedVersion : BackupError("Este backup foi feito por uma versão mais nova do Klefki. Atualize o app para abri-lo.")
 }
 
 @Serializable
@@ -119,7 +120,9 @@ object BackupFile {
         } catch (e: Exception) {
             return Result.failure(BackupError.WrongPassword(e))
         }
-        val vault = VaultCodec.decode(plain).getOrElse { return Result.failure(BackupError.NotBackup(it)) }
+        val vault = VaultCodec.decode(plain).getOrElse {
+            return Result.failure(if (it is VaultError.UnsupportedVersion) BackupError.UnsupportedVersion() else BackupError.NotBackup(it))
+        }
         return Result.success(vault.syncable())
     }
 

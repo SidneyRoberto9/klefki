@@ -6,6 +6,8 @@ import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.vault.VaultCodec
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -102,5 +104,22 @@ class BackupFileTest {
         )
         val back = BackupFile.read(BackupFile.write(vault.copy(accounts = listOf(account)), "p"), "p").getOrThrow()
         assertEquals(listOf("https://github.com"), back.accounts.single().sites)
+    }
+
+    @Test
+    fun aBackupWhoseInnerVaultIsNewerIsUnsupportedVersionNotNotBackup() = runTest {
+        val bytes = BackupFile.writeUnfiltered("""{"version":2,"pinned":["a1"]}""".encodeToByteArray(), "p")
+        val error = BackupFile.read(bytes, "p").exceptionOrNull()
+        assertIs<BackupError.UnsupportedVersion>(error)
+        assertEquals("Este backup foi feito por uma versão mais nova do Klefki. Atualize o app para abri-lo.", error.message)
+    }
+
+    // Golden: the envelope keys of backup format v1, as v0.3.1 writes them; the payload inside is the vault, pinned in
+    // VaultCodecTest. A new envelope key means a new `v` (docs/compatibilidade.md).
+    @Test
+    fun theEnvelopeKeysOfFormatV1AreFixed() = runTest {
+        val envelope = Json.parseToJsonElement(BackupFile.write(vault, "p").decodeToString()).jsonObject
+        assertEquals(listOf("format", "v", "kdf", "iter", "salt", "iv", "ct"), envelope.keys.toList())
+        assertEquals("1", envelope["v"].toString())
     }
 }
