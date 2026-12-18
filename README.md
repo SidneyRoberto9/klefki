@@ -56,8 +56,20 @@ name. The whole thing is open source.
   several phones are merged, never overwritten.
 - **Accounts linked to sites.** A site you confirmed once is remembered on the account, so any computer finds it.
 - **Private by default.** Screenshots of the app are blocked, copied codes are marked sensitive and cleared from the
-  clipboard, and there are no ads, accounts or analytics.
+  clipboard, and Klefki has no ads, accounts or analytics of its own. The QR scanner uses Google ML Kit, which
+  ships its own metrics transport: see [PRIVACY.md](PRIVACY.md) for exactly what leaves your phone.
 - **Works in Chrome, Edge and Firefox.**
+
+### Supported codes
+
+TOTP (RFC 6238) with 6 or 8 digits, a 30 or 60 second period, and SHA-1, SHA-256 or SHA-512. HOTP and Steam Guard
+codes are not supported: an otpauth link with other digits or periods is refused, and HOTP entries are skipped on
+import.
+
+### Which APK
+
+Each release has one APK per architecture. Most phones need `arm64-v8a`; older 32-bit phones need `armeabi-v7a`;
+`x86_64` is for the emulator. Check the files against `SHA256SUMS.txt`.
 
 The interface is in Brazilian Portuguese.
 
@@ -111,6 +123,15 @@ filling anything. The full protocol, with test vectors shared by the app and the
 
 - **iPhone app**, from the same shared code.
 
+## Privacy
+
+What leaves the device, what never does, and how long the relay keeps it: [PRIVACY.md](PRIVACY.md).
+
+## Building
+
+Build and test commands for the Android app, the extension and the relay are in [docs/BUILDING.md](docs/BUILDING.md).
+The release procedure is in [docs/RELEASING.md](docs/RELEASING.md) and the history in [CHANGELOG.md](CHANGELOG.md).
+
 ## Security
 
 Found a vulnerability? Please report it privately, as described in [SECURITY.md](SECURITY.md).
@@ -119,5 +140,7 @@ Found a vulnerability? Please report it privately, as described in [SECURITY.md]
 
 [AGPL-3.0-or-later](LICENSE). Anyone who distributes Klefki, or runs a modified version of it as a service, must
 publish their source under the same license.
+
+Third-party licenses are listed in [NOTICE](NOTICE).
 
 Klefki is the name of a Pokémon, a trademark of Nintendo and Game Freak. This project is not affiliated with them.

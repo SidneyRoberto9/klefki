@@ -1,0 +1,52 @@
+# Como publicar uma versão
+
+Uma versão é uma tag `vX.Y.Z` na `main`. O workflow `.github/workflows/release.yml` faz o resto.
+
+## Antes da tag
+
+1. A `main` está verde no CI (app, extensão e relay).
+2. Mova as entradas de "Unreleased" do [CHANGELOG.md](../CHANGELOG.md) para a nova versão, com a data.
+3. **Se a versão muda o relay** (rotas, retenção, limites), faça o deploy do relay primeiro e confira `/healthz`
+   (deve responder `ok`). Os clientes novos podem depender do relay novo; o relay novo sempre atende os clientes antigos. O relay
+   publicado roda no Coolify, construído do `relay/Dockerfile`, com `DATABASE_URL` do Postgres do mesmo projeto.
+
+## Cortar a versão
+
+```bash
+git tag -a v0.4.0 -m "v0.4.0"
+git push origin v0.4.0
+```
+
+O workflow, ao ver a tag:
+
+1. deriva a versão da tag (precisa ser `X.Y.Z`, senão falha);
+2. roda `:shared:testAndroidHostTest` e `npm test` da extensão;
+3. decodifica o keystore, gera os APKs assinados (`arm64-v8a`, `armeabi-v7a`, `x86_64`) e confere o certificado SHA-256
+   contra `EXPECTED_CERT_SHA256`; qualquer divergência falha o job;
+4. gera as extensões de Chrome e Firefox com a versão no manifesto;
+5. cria a release no GitHub com os APKs, os zips e `SHA256SUMS.txt`, com notas geradas (`--generate-notes`).
+
+Para só testar o build sem publicar, rode o workflow à mão (`workflow_dispatch`) informando a versão, sem o `v`: os
+arquivos ficam como artefato do job e nenhuma release é criada.
+
+## Segredos do repositório
+
+Só os nomes; os valores ficam em `Settings > Secrets and variables > Actions` e nunca entram no repositório.
+
+| Nome | Para quê |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | O keystore de release (PKCS12), em base64. |
+| `ANDROID_KEYSTORE_PASSWORD` | Senha do keystore. |
+| `ANDROID_KEY_ALIAS` | Alias da chave de assinatura. |
+| `ANDROID_KEY_PASSWORD` | Senha da chave. |
+
+O certificado esperado está em `EXPECTED_CERT_SHA256` no workflow. Trocar o keystore muda o certificado e impede que os
+aparelhos atualizem o app por cima: só faça com decisão explícita e atualize essa constante.
+
+## Depois
+
+- Confira na página da release os 3 APKs, os 2 zips e `SHA256SUMS.txt`, e baixe um APK para ver a assinatura
+  (`apksigner verify --print-certs`).
+- Instale a versão num aparelho real e siga os itens que a mudança toca em
+  [validacao-em-aparelho.md](validacao-em-aparelho.md).
+- A distribuição hoje é só pelo GitHub Releases. Antes de enviar a qualquer loja, revise o [PRIVACY.md](../PRIVACY.md).

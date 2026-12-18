@@ -1,0 +1,59 @@
+Klefki
+Copyright (C) the Klefki authors
+Licensed under the GNU Affero General Public License v3.0 or later (see LICENSE).
+
+This file lists the third-party software and assets Klefki uses. Names and licenses
+only; versions are pinned in gradle/libs.versions.toml, extension/package-lock.json
+and relay/package-lock.json. This is a good-faith list, not legal advice.
+
+== Assets bundled in the Android app ==
+
+JetBrains Mono (font)            SIL Open Font License 1.1   shared/src/commonMain/composeResources/files/OFL.txt
+Lucide (icons, via lucide-static) ISC                         shared/src/commonMain/composeResources/files/LUCIDE-LICENSE.txt
+Simple Icons (brand logos)       CC0 1.0                     see "Trademarks" below
+
+== Android app and shared code (gradle/libs.versions.toml) ==
+
+Kotlin, kotlinx.coroutines, kotlinx.serialization       Apache-2.0
+Compose Multiplatform (runtime, foundation, resources,
+  ui-backhandler)                                       Apache-2.0
+AndroidX (activity, fragment, biometric, CameraX)       Apache-2.0
+cryptography-kotlin (dev.whyoleg.cryptography)          Apache-2.0
+Ktor client (core, okhttp, darwin)                      Apache-2.0
+QRose (io.github.alexzhirkevich:qrose)                  MIT
+Google ML Kit barcode scanning (com.google.mlkit)       ML Kit Terms of Service (proprietary SDK, not open source)
+  - brings Google Datatransport (Apache-2.0) and
+    Google Play services libraries (their own terms)
+Android Gradle Plugin                                   Apache-2.0
+
+Test only: Robolectric (MIT), Roborazzi (Apache-2.0), AndroidX Compose UI test and
+AndroidX Test (Apache-2.0).
+
+The ML Kit SDK is not covered by the AGPL. It sends usage metrics to Google; see PRIVACY.md.
+
+== Browser extension (extension/package.json) ==
+
+The popup bundles uqr (renders the pairing QR code). The rest is the project's own code
+built with esbuild. All of these are devDependencies:
+
+esbuild                MIT
+TypeScript             Apache-2.0
+@types/node            MIT
+linkedom               ISC
+uqr                    MIT  (bundled into the extension)
+
+== Relay (relay/package.json) ==
+
+pg (node-postgres)     MIT
+The Docker image is based on node:24-alpine (Node.js: MIT; Alpine Linux: various open source licenses).
+
+== Trademarks ==
+
+The brand logos shown next to accounts (GitHub, Google, Cloudflare, AWS, Bitwarden,
+Discord, DigitalOcean, Proton) come from Simple Icons (https://simpleicons.org), whose
+icon files are released under CC0 1.0. The marks themselves are trademarks of their
+respective owners. Klefki is not affiliated with, endorsed by or sponsored by any of
+them; the logos are used only to help you recognize your own accounts.
+
+Klefki is the name of a Pokemon, a trademark of Nintendo and Game Freak. This project
+is not affiliated with them.
