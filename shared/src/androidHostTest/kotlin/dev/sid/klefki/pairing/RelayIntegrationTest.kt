@@ -132,4 +132,62 @@ class RelayIntegrationTest {
         assertNull(relay.get(relayUrl, channel, Slot.REQ, 0))
         assertTrue(handler.pending().isEmpty())
     }
+
+    private fun deadRelayUrl() = "http://127.0.0.1:${ServerSocket(0).use { it.localPort }}"
+
+    private fun <T> withStatusServer(status: Int, block: (String) -> T): T {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            ex.sendResponseHeaders(status, -1)
+            ex.close()
+        }
+        server.start()
+        try {
+            return block("http://127.0.0.1:${server.address.port}")
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun relayDownSurfacesNetworkErrorsNotRelayException() = runBlocking<Unit> {
+        val dead = deadRelayUrl()
+        assertFailsWith<java.io.IOException> { relay.get(dead, channel, Slot.REQ, 0) }
+        assertFailsWith<java.io.IOException> { relay.put(dead, channel, Slot.REQ, "x") }
+        assertFailsWith<java.io.IOException> { relay.delete(dead, channel, Slot.REQ) }
+    }
+
+    @Test
+    fun serverErrorsBecomeRelayExceptionWithTheStatus() = runBlocking<Unit> {
+        for (status in listOf(500, 502, 503)) {
+            withStatusServer(status) { url ->
+                runBlocking {
+                    assertEquals(status, assertFailsWith<RelayException> { relay.get(url, channel, Slot.REQ, 0) }.status)
+                    assertEquals(status, assertFailsWith<RelayException> { relay.put(url, channel, Slot.REQ, "x") }.status)
+                    assertEquals(status, assertFailsWith<RelayException> { relay.delete(url, channel, Slot.REQ) }.status)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun pendingAndSendDegradeGracefullyWhenTheRelayIsDown() = runBlocking<Unit> {
+        val repo = VaultRepository(FakeSecureStore()) { 1L }
+        repo.load()
+        val key = PairingCrypto.deriveSessionKey(PairingCrypto.generateKeyPair(), PairingCrypto.generateKeyPair().publicB64, channel)
+        val account = dev.sid.klefki.model.Account("a1", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, null, 0)
+        repo.restore(Vault(accounts = listOf(account)))
+        val handler = RequestHandler(repo, relay, System::currentTimeMillis)
+
+        repo.addComputer(dev.sid.klefki.model.Computer(channel, "Chrome", relayUrl, b64u.encode(key), 1L))
+        val req = Messages.json.encodeToString(RequestMsg.serializer(), RequestMsg("req", "id1", "https://github.com", System.currentTimeMillis()))
+        relay.put(relayUrl, channel, Slot.REQ, PairingCrypto.seal(key, channel, Slot.REQ, req))
+        val pending = handler.pending().single()
+
+        val dead = deadRelayUrl()
+        repo.removeComputer(channel)
+        repo.addComputer(dev.sid.klefki.model.Computer(channel, "Chrome", dead, b64u.encode(key), 1L))
+        assertTrue(handler.pending().isEmpty())
+        assertEquals(SendResult.Failed("relay"), handler.send(pending.copy(computer = pending.computer.copy(relay = dead)), account))
+    }
 }
