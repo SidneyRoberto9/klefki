@@ -28,6 +28,7 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
+import dev.sid.klefki.ui.screens.codes.BACKUP_REMINDER_KEY
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.capture
 import dev.sid.klefki.ui.screens.codes.CodesScreen
@@ -65,7 +66,8 @@ private val LOOSE = listOf(Acc("Bitwarden", "sid@proton.me"), Acc("Proton", "sid
 
 private class Fixture(vararg lists: List<Acc>) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val platform = FakePlatform()
+    // O lembrete de backup tem testes próprios: aqui já vem dispensado para não ocupar a tela.
+    val platform = FakePlatform().also { it.localPrefs.putLong(BACKUP_REMINDER_KEY, 12L) }
     val app = AppState(platform, { 12L }, scope, start = Route.Codes)
 
     init {

@@ -2,6 +2,7 @@ package dev.sid.klefki.ui.screens.codes
 
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
@@ -11,7 +12,9 @@ import dev.sid.klefki.ui.components.COPIED_MILLIS
 import dev.sid.klefki.ui.screens.groups.GroupSuggestion
 import dev.sid.klefki.ui.screens.groups.groupSuggestion
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -28,6 +31,8 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 sealed interface CodesItem {
     val key: String
@@ -90,6 +95,7 @@ class CodesState(
     private val cache = HashMap<String, Cached>()
     private val toasts = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private var copyJob: Job? = null
+    private var waitJob: Job? = null
     private var clearJob: Job? = null
     private var pendingClear: PendingClear? = null
 
@@ -145,6 +151,48 @@ class CodesState(
         out
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // A dispensa fica nas preferências locais, não no cofre: o cofre é sincronizado e tem formato fixo.
+    private val reminderDismissedAt = MutableStateFlow(platform.localPrefs.getLong(BACKUP_REMINDER_KEY))
+
+    /** Lembrete de backup (BACKUP-004): vale enquanto não há nuvem nem backup recente e não foi dispensado. */
+    val backupReminder: StateFlow<Boolean> = combine(repo.vault, reminderDismissedAt) { vault, dismissed ->
+        backupReminderDue(vault, dismissed, clock())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), false)
+
+    fun dismissBackupReminder() {
+        val now = clock()
+        platform.localPrefs.putLong(BACKUP_REMINDER_KEY, now)
+        reminderDismissedAt.value = now
+    }
+
+    /** Texto do aviso de relógio (TOTP-002), ou null quando o relógio está bem ou não foi possível medir. */
+    val clockWarning = MutableStateFlow<String?>(null)
+
+    // Fora da thread principal: a leitura da hora de rede passa pelo sistema. Antes do Android 13 não há hora de rede;
+    // então vale o ajuste "hora automática" do sistema.
+    suspend fun checkClock() {
+        val offset = withContext(Dispatchers.Default) {
+            try {
+                platform.networkTime.offsetSeconds()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+        clockWarning.value = when {
+            offset != null && abs(offset) > CLOCK_WARN_SECONDS -> {
+                val side = if (offset > 0) "atrasado" else "adiantado"
+                "O relógio do aparelho está $side em ${abs(offset)} s. Os códigos podem ser recusados."
+            }
+            offset == null && !platform.isAndroid13OrNewer && platform.clockSettings.autoTimeEnabled() == false ->
+                "A hora automática está desligada. Se o relógio errar, os códigos serão recusados."
+            else -> null
+        }
+    }
+
+    fun openDateSettings() = platform.clockSettings.openDateSettings()
+
     val suggestion: StateFlow<GroupSuggestion?> =
         repo.vault.map(::groupSuggestion).stateIn(scope, SharingStarted.Eagerly, groupSuggestion(repo.vault.value))
 
@@ -172,12 +220,27 @@ class CodesState(
         hidden.value = true
         closeSearch()
         copyJob?.cancel()
+        waitJob?.cancel()
         copiedId.value = null
         pendingToast.value = null
         reveal.value = null
     }
 
     fun copy(id: String) {
+        val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
+        waitJob?.cancel()
+        val left = secondsLeft(account, clock())
+        if (account.periodSeconds > 0 && left <= COPY_WAIT_SECONDS) {
+            waitJob = scope.launch {
+                delay(left * 1_000L - millis() % 1_000)
+                copyNow(id)
+            }
+            return
+        }
+        copyNow(id)
+    }
+
+    private fun copyNow(id: String) {
         val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
         val now = clock()
         val code = runCatching { Totp.code(account.params(), now) }.getOrNull() ?: return
@@ -249,6 +312,19 @@ class CodesState(
 
     private class PendingClear(val code: String, val deadline: Long)
 }
+
+internal fun backupReminderDue(vault: Vault, dismissedAt: Long?, now: Long): Boolean {
+    if (vault.accounts.isEmpty() || vault.cloud?.enabled == true) return false
+    fun recent(at: Long?) = at != null && now - at < REMINDER_SECONDS
+    return !recent(vault.settings.lastBackupAt) && !recent(dismissedAt)
+}
+
+internal const val BACKUP_REMINDER_KEY = "backupReminderDismissedAt"
+private const val REMINDER_SECONDS = 30 * 86_400L
+private const val CLOCK_WARN_SECONDS = 30
+
+// Com tão pouco tempo no código o serviço o recusaria: espera a virada e copia o próximo.
+private const val COPY_WAIT_SECONDS = 3
 
 private fun Account.matches(needle: String) =
     issuer.fold().contains(needle) || label.fold().contains(needle) || nickname.orEmpty().fold().contains(needle)

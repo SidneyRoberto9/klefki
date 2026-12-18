@@ -1,6 +1,9 @@
 package dev.sid.klefki.ui.screens.codes
 
 import dev.sid.klefki.model.Account
+import dev.sid.klefki.model.CloudConfig
+import dev.sid.klefki.model.params
+import dev.sid.klefki.totp.Totp
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.testing.FakePlatform
@@ -20,6 +23,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -52,6 +56,8 @@ class CodesStateTest {
         }
 
         fun rows() = state.items.value.filterIsInstance<CodesItem.Row>()
+
+        fun code(at: Long) = Totp.code(rows().single().account.params(), at)
     }
 
     private suspend fun TestScope.setup(android13: Boolean = true) = Setup(this, android13).also {
@@ -100,9 +106,10 @@ class CodesStateTest {
     fun copyPutsTheCodeOnTheClipboardAndMarksTheRowFor1200ms() = runTest {
         val s = setup()
         s.add("GitHub", "sid")
+        s.now = 45
         s.state.copy(s.rows().single().account.id)
         runCurrent()
-        assertEquals(listOf("287082"), s.platform.clipboard.copied)
+        assertEquals(listOf(s.code(45)), s.platform.clipboard.copied)
         assertTrue(s.rows().single().copied)
 
         advanceTimeBy(1_199)
@@ -116,6 +123,7 @@ class CodesStateTest {
     fun snackbarOnlyBeforeAndroid13() = runTest {
         val old = setup(android13 = false)
         old.add("GitHub", "sid")
+        old.now = 45
         val seen = mutableListOf<String>()
         old.state.snackbars.onEach { seen += it }.launchIn(backgroundScope)
         runCurrent()
@@ -125,6 +133,7 @@ class CodesStateTest {
 
         val new = setup(android13 = true)
         new.add("GitHub", "sid")
+        new.now = 45
         val none = mutableListOf<String>()
         new.state.snackbars.onEach { none += it }.launchIn(backgroundScope)
         runCurrent()
@@ -137,18 +146,20 @@ class CodesStateTest {
     fun clipboardIsClearedAfterTheConfiguredTimeOnlyWhileTheWindowHasFocus() = runTest {
         val s = setup()
         s.add("GitHub", "sid")
+        s.now = 45
         s.state.copy(s.rows().single().account.id)
         advanceTimeBy(29_999)
         assertTrue(s.platform.clipboard.cleared.isEmpty())
         advanceTimeBy(1)
         runCurrent()
-        assertEquals(listOf("287082"), s.platform.clipboard.cleared)
+        assertEquals(listOf(s.code(45)), s.platform.clipboard.cleared)
     }
 
     @Test
     fun clearDueWhileUnfocusedHappensWhenFocusReturns() = runTest {
         val s = setup()
         s.add("GitHub", "sid")
+        s.now = 45
         s.state.copy(s.rows().single().account.id)
         s.focused.value = false
         runCurrent()
@@ -159,7 +170,7 @@ class CodesStateTest {
 
         s.focused.value = true
         runCurrent()
-        assertEquals(listOf("287082"), s.platform.clipboard.cleared)
+        assertEquals(listOf(s.code(45)), s.platform.clipboard.cleared)
     }
 
     @Test
@@ -249,6 +260,7 @@ class CodesStateTest {
     fun focusLostAndRegainedBeforeTheDeadlineDoesNotClearEarly() = runTest {
         val s = setup()
         s.add("GitHub", "sid")
+        s.now = 45
         s.state.copy(s.rows().single().account.id)
         s.focused.value = false
         runCurrent()
@@ -262,13 +274,14 @@ class CodesStateTest {
         assertTrue(s.platform.clipboard.cleared.isEmpty())
         advanceTimeBy(1)
         runCurrent()
-        assertEquals(listOf("287082"), s.platform.clipboard.cleared)
+        assertEquals(listOf(s.code(45)), s.platform.clipboard.cleared)
     }
 
     @Test
     fun disablingTheClearDelayDropsThePendingClear() = runTest {
         val s = setup()
         s.add("GitHub", "sid")
+        s.now = 45
         s.state.copy(s.rows().single().account.id)
         s.repo.updateSettings { it.copy(clipboardClearSeconds = 0) }
         s.state.copy(s.rows().single().account.id)
@@ -313,5 +326,91 @@ class CodesStateTest {
         advanceTimeBy(10_000)
         assertEquals(0, reads)
         assertTrue(state.items.value.isEmpty())
+    }
+
+    @Test
+    fun backupReminderShowsWithAccountsNoCloudAndNoBackupUntilDismissed() = runTest {
+        val s = setup()
+        backgroundScope.launch { s.state.backupReminder.collect {} }
+        assertFalse(s.state.backupReminder.value)
+        s.add("GitHub", "sid")
+        assertTrue(s.state.backupReminder.value)
+        s.state.dismissBackupReminder()
+        runCurrent()
+        assertFalse(s.state.backupReminder.value)
+        assertEquals(59L, s.platform.localPrefs.values.values.single())
+    }
+
+    @Test
+    fun backupReminderRulesAndThirtyDayWindows() {
+        val day = 86_400L
+        val withAccount = Vault(accounts = listOf(Account("a", "A", "a", null, RFC_SECRET, HashAlgorithm.SHA1, 6, 30, null, 1L)))
+        val now = 100 * day
+        fun due(v: Vault, dismissed: Long? = null) = backupReminderDue(v, dismissed, now)
+        fun backedUp(at: Long) = withAccount.copy(settings = withAccount.settings.copy(lastBackupAt = at))
+        assertFalse(due(Vault()))
+        assertTrue(due(withAccount))
+        assertFalse(due(backedUp(now - 29 * day)))
+        assertTrue(due(backedUp(now - 30 * day)))
+        assertFalse(due(withAccount, dismissed = now - 29 * day))
+        assertTrue(due(withAccount, dismissed = now - 30 * day))
+        assertFalse(due(withAccount.copy(cloud = CloudConfig("r", "https://x"))))
+        assertTrue(due(withAccount.copy(cloud = CloudConfig("r", "https://x", enabled = false))))
+    }
+
+    @Test
+    fun clockWarningShowsOnlyBeyondThirtySecondsOfOffset() = runTest {
+        val s = setup()
+        s.platform.networkTime.offset = 30
+        s.state.checkClock()
+        assertNull(s.state.clockWarning.value)
+        s.platform.networkTime.offset = 40
+        s.state.checkClock()
+        assertTrue(s.state.clockWarning.value!!.contains("40 s"))
+        s.platform.networkTime.offset = -40
+        s.state.checkClock()
+        assertTrue(s.state.clockWarning.value!!.contains("adiantado"))
+        s.platform.networkTime.offset = 3
+        s.state.checkClock()
+        assertNull(s.state.clockWarning.value)
+    }
+
+    @Test
+    fun clockWarningBeforeAndroid13FollowsAutomaticTime() = runTest {
+        val old = setup(android13 = false)
+        old.platform.clockSettings.autoTime = false
+        old.state.checkClock()
+        assertTrue(old.state.clockWarning.value != null)
+        old.platform.clockSettings.autoTime = true
+        old.state.checkClock()
+        assertNull(old.state.clockWarning.value)
+        val modern = setup()
+        modern.platform.clockSettings.autoTime = false
+        modern.state.checkClock()
+        assertNull(modern.state.clockWarning.value)
+    }
+
+    @Test
+    fun copyWithThreeSecondsLeftWaitsForTheNextPeriodAndCopiesTheNextCode() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.now = 27
+        s.state.copy(s.rows().single().account.id)
+        runCurrent()
+        assertTrue(s.platform.clipboard.copied.isEmpty())
+        s.now = 30
+        advanceTimeBy(3_000)
+        runCurrent()
+        assertEquals(listOf(Totp.code(s.rows().single().account.params(), 30)), s.platform.clipboard.copied)
+        assertTrue(s.platform.clipboard.copied.single() != Totp.code(s.rows().single().account.params(), 27))
+    }
+
+    @Test
+    fun copyWithMoreThanThreeSecondsLeftIsImmediate() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.now = 26
+        s.state.copy(s.rows().single().account.id)
+        assertEquals(1, s.platform.clipboard.copied.size)
     }
 }

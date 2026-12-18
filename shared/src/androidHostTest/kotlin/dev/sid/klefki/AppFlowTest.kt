@@ -53,7 +53,8 @@ class AppFlowTest {
 
         // Copiar: seis dígitos na área de transferência, marcados como sensíveis pela Platform.
         onNodeWithText("GitHub").performClick()
-        waitForIdle()
+        // Perto da virada do período a cópia espera até 3 s pelo próximo código.
+        waitUntil(timeoutMillis = 5_000) { platform.clipboard.copied.isNotEmpty() }
         assertTrue(Regex("\\d{6}").matches(platform.clipboard.copied.single()))
 
         // Editar o apelido.
@@ -66,7 +67,7 @@ class AppFlowTest {
         waitForText("Pessoal · sid")
 
         // Exportar o backup pelos Ajustes.
-        onNodeWithContentDescription("Configurações").performClick()
+        onNodeWithContentDescription("Ajustes").performClick()
         waitForText("Exportar backup")
         onNodeWithText("Exportar backup").performClick()
         waitForText("Confirmar senha")

@@ -67,10 +67,11 @@ private val SERVICES = listOf(
     "npm" to "sidneyroberto9",
 )
 
-private class Fixture(accounts: List<Pair<String, String>>, now: Long, android13: Boolean = true) {
+// O lembrete de backup tem testes próprios: sem [reminder] ele já vem dispensado e não ocupa a tela.
+private class Fixture(accounts: List<Pair<String, String>>, now: Long, android13: Boolean = true, reminder: Boolean = false) {
     var now = now
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val platform = FakePlatform(isAndroid13OrNewer = android13)
+    val platform = FakePlatform(isAndroid13OrNewer = android13).also { if (!reminder) it.localPrefs.putLong(BACKUP_REMINDER_KEY, 12L) }
     val app = AppState(platform, { this.now }, scope, start = Route.Codes)
 
     init {
@@ -124,6 +125,32 @@ class CodesScreenTest {
         onNodeWithText("Códigos").assertExists()
         assertEquals(SERVICES.size, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
         capture("codes-1-1-default")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun backupReminderOffersBackupAndDismissingHidesIt() = runComposeUiTest {
+        val f = Fixture(SERVICES, NORMAL, reminder = true)
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        waitForIdle()
+        onNodeWithText("Suas contas estão só neste aparelho. Ative a nuvem ou salve um backup para não perdê-las.").assertExists()
+        onNodeWithText("Fazer backup").performClick()
+        assertEquals(Route.Cloud, f.app.route.value)
+        onNodeWithContentDescription("Dispensar aviso").performClick()
+        waitForIdle()
+        onNodeWithText("Fazer backup").assertDoesNotExist()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun clockBannerShowsWhenTheNetworkOffsetIsFortySeconds() = runComposeUiTest {
+        val f = Fixture(SERVICES, NORMAL)
+        f.platform.networkTime.offset = 40
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        waitForIdle()
+        onNodeWithText("O relógio do aparelho está atrasado em 40 s. Os códigos podem ser recusados.").assertExists()
+        onNodeWithText("Ajustar").performClick()
+        assertEquals(1, f.platform.clockSettings.opened)
         f.scope.cancel()
     }
 
