@@ -39,7 +39,7 @@ fun Switch(
     val shape = RoundedCornerShape(KlefkiShapes.control)
     val travel by animateDpAsState(if (on) 20.dp else 0.dp, if (LocalReduceMotion.current) tween(0) else tween(160))
     val trackColor = if (on) KlefkiColors.accent else KlefkiColors.surface2
-    val trackBorder = if (on) KlefkiColors.accent else KlefkiColors.lineHover
+    val trackBorder = if (on) KlefkiColors.accent else KlefkiColors.controlBorder
     val knobColor = when {
         !enabled -> KlefkiColors.inkFaint
         on -> KlefkiColors.onAccent

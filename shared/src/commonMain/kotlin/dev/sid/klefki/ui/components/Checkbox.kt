@@ -55,7 +55,7 @@ fun Checkbox(
                     when {
                         !enabled -> Modifier.dashedBorder(KlefkiColors.inkFaint, KlefkiShapes.track, 1.5.dp)
                         on -> Modifier.border(1.5.dp, KlefkiColors.accent, shape)
-                        else -> Modifier.border(1.5.dp, KlefkiColors.lineHover, shape)
+                        else -> Modifier.border(1.5.dp, KlefkiColors.controlBorder, shape)
                     },
                 ),
             contentAlignment = Alignment.Center,

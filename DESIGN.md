@@ -25,9 +25,9 @@ cadeado 3D, ícones genéricos no lugar do logo do serviço, texto pequeno, sair
 
 ## Marca
 Fonte do design system: tokens do Whismur (`/home/sid/www/linux/whismur/src/tokens.json`, espelhados
-nos canvases Doop `VMfOKaN7Bp` e `Mj1Tmb-fT6` do Pawmi). Nenhuma cor nova fora dessa lista. Regra 60-30-10:
+nos canvases Doop `VMfOKaN7Bp` e `Mj1Tmb-fT6` do Pawmi). Nenhuma cor nova fora dessa lista (única exceção: o contorno de controle, abaixo). Regra 60-30-10:
 - 60% fundo: `#0F1011` (ground), `#16171A` (surface).
-- 30% estrutura: `#1F2125` (surface-2), `#2B2E33` (linhas), `#41454C` (linha em hover), `#A2A6AD` (texto secundário),
+- 30% estrutura: `#1F2125` (surface-2), `#2B2E33` (linhas), `#41454C` (linha em hover), `#6F747B` (contorno de controle: campo, chave desligada, caixa, rádio e segmentos; ≥ 3:1 sobre ground, surface e surface-2, WCAG 1.4.11; testado em `ControlBorderContrastTest`), `#A2A6AD` (texto secundário),
   `#8A8F97` (texto apagado: placeholder e desabilitado; valor atual de `whismur/src/tokens.json`), `#E8E9EB` (tinta).
 - 10% acento: `#A970FF` só em estado ativo (ação primária, foco, seleção, código copiado); `#2A2142` como fundo suave;
   `#BC8FFF` em hover/pressionado; `#0F1011` sobre o acento.
@@ -108,6 +108,7 @@ nos canvases Doop `VMfOKaN7Bp` e `Mj1Tmb-fT6` do Pawmi). Nenhuma cor nova fora d
 - 2026-12-16 — Código de recuperação é um campo só, multilinha (TextField `variant=words`), com colar e contagem "N de 24 palavras"; erros dizem a posição ("A palavra 7 não está na lista") e são checados no celular antes da rede. Mais leve que 24 caixas e aceita colar o arquivo inteiro. Sem par iOS: só a biometria muda (FaceIdPrompt).
 - 2026-12-16 — Aviso "Mudanças não salvas na nuvem desde …" na lista de códigos só depois de 3 dias sem envio, como Banner info com "Ver" (abre Ajustes › Nuvem); some no próximo envio. Depois de restaurar de arquivo com a nuvem desligada, um diálogo oferece "Criar nuvem" ou "Tenho código"; voltar conta como "agora não" e não pergunta de novo. Entradas "Restaurar da nuvem" em 1.3 (botão ghost) e 6.3 (primeira origem).
 - 2026-12-16 — Pedido do usuário depois de ver as telas: a nuvem guarda só a última versão e a anterior (para não acumular espaço), e o código de recuperação passa a 12 palavras (128 bits: na prática a mesma segurança, metade do trabalho). Sai a lista de versões (6.15 vira "Versão anterior", aberta direto da linha em 6.14, que fica desabilitada até o segundo envio); a confirmação pede as palavras 3, 7 e 10; o campo conta "N de 12 palavras". Substitui as menções a 24 palavras e às posições 4, 11, 19 nas duas entradas acima.
+- 2026-12-18 — Auditoria (A11Y-002, UI-001/002): token `control-border` `#6F747B` (única cor nova; `line` 1,2:1 não serve de contorno de controle), conteúdo limitado a 560 dp de largura e centralizado, botões e segmentos com altura mínima de 48 dp e até 2 linhas, Reordenar com botões visíveis "Mover para cima/baixo" além da alça.
 
 ## Perguntas abertas
 - AccountRow sem código e com ícone de envio foi montado com overrides nas folhas do pedido (8.x): virar variante `state=request` do componente se for usado de novo.

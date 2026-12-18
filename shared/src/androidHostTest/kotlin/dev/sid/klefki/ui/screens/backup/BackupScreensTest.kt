@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.backup
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,8 +101,8 @@ class ExportScreenTest {
     }
 
     private fun ComposeUiTest.type(password: String, confirm: String) {
-        onNodeWithContentDescription("Senha").performTextInput(password)
-        onNodeWithContentDescription("Confirmar senha").performTextInput(confirm)
+        onNode(hasFieldLabel("Senha")).performTextInput(password)
+        onNode(hasFieldLabel("Confirmar senha")).performTextInput(confirm)
         waitForIdle()
     }
 

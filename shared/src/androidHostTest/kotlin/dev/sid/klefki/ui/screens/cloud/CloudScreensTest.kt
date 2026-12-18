@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.cloud
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -157,13 +158,13 @@ class CloudScreensTest {
 
         // Uma palavra errada não avança: o erro fica na linha dela e nada vai ao servidor.
         val (a, b, c) = asked
-        onNodeWithContentDescription("Palavra $a").performTextInput(words[a - 1].dropLast(1) + "x")
+        onNode(hasFieldLabel("Palavra $a")).performTextInput(words[a - 1].dropLast(1) + "x")
         waitForIdle()
         onNodeWithText("Não é a palavra $a. Confira no que você anotou.").assertExists()
         onNodeWithText("Ativar nuvem").assertIsNotEnabled()
-        onNodeWithContentDescription("Palavra $a").performTextReplacement(words[a - 1])
-        onNodeWithContentDescription("Palavra $b").performTextInput(words[b - 1])
-        onNodeWithContentDescription("Palavra $c").performTextInput(" " + words[c - 1].uppercase())
+        onNode(hasFieldLabel("Palavra $a")).performTextReplacement(words[a - 1])
+        onNode(hasFieldLabel("Palavra $b")).performTextInput(words[b - 1])
+        onNode(hasFieldLabel("Palavra $c")).performTextInput(" " + words[c - 1].uppercase())
         waitForIdle()
         onNodeWithText("Ativar nuvem").assertIsEnabled()
         assertEquals(0, f.platform.cloud.calls)
@@ -302,7 +303,7 @@ class CloudScreensTest {
         val words = f.words
         onNodeWithText("Já guardei").performClick()
         waitForText("Confirmar código")
-        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        (1..12).filter { has("Palavra $it") }.forEach { onNode(hasFieldLabel("Palavra $it")).performTextInput(words[it - 1]) }
         waitForIdle()
         onNodeWithText("Ativar nuvem").performClick()
         waitForText("Não foi possível ativar. O cofre não existe mais na nuvem.")
@@ -379,7 +380,7 @@ class CloudScreensTest {
         val words = f.words
         onNodeWithText("Já guardei").performClick()
         waitForText("Confirmar código")
-        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        (1..12).filter { has("Palavra $it") }.forEach { onNode(hasFieldLabel("Palavra $it")).performTextInput(words[it - 1]) }
         waitForIdle()
 
         f.platform.cloud.failWith = IOException("sem rede")
@@ -559,7 +560,7 @@ class CloudScreensTest {
         val words = f.words
         onNodeWithText("Já guardei").performClick()
         waitForText("Confirmar código")
-        (1..12).filter { has("Palavra $it") }.forEach { onNodeWithContentDescription("Palavra $it").performTextInput(words[it - 1]) }
+        (1..12).filter { has("Palavra $it") }.forEach { onNode(hasFieldLabel("Palavra $it")).performTextInput(words[it - 1]) }
         waitForIdle()
         onNodeWithText("Ativar nuvem").performClick()
         waitForText("Não foi possível ativar. O cofre não existe mais na nuvem.")

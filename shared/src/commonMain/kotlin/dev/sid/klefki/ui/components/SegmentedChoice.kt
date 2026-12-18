@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -22,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
@@ -43,9 +47,10 @@ fun SegmentedChoice(
         Row(
             Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Min)
                 .clip(shape)
                 .background(KlefkiColors.surface)
-                .border(1.dp, KlefkiColors.line, shape)
+                .border(1.dp, KlefkiColors.controlBorder, shape)
                 .padding(1.dp)
                 .clip(RoundedCornerShape(KlefkiShapes.control - 1.dp))
                 .selectableGroup(),
@@ -56,7 +61,8 @@ fun SegmentedChoice(
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(KlefkiSpacing.touch)
+                        .fillMaxHeight()
+                        .heightIn(min = KlefkiSpacing.touch)
                         .background(if (active) KlefkiColors.accentSoft else KlefkiColors.surface)
                         .then(if (active) Modifier.border(1.dp, KlefkiColors.accent, RectangleShape) else Modifier)
                         .drawBehind {
@@ -65,7 +71,7 @@ fun SegmentedChoice(
                             }
                         }
                         .selectable(active, role = Role.RadioButton, onClick = { onSelect(index) })
-                        .padding(horizontal = KlefkiSpacing.s2),
+                        .padding(horizontal = KlefkiSpacing.s2, vertical = KlefkiSpacing.s2),
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
@@ -73,8 +79,9 @@ fun SegmentedChoice(
                         style = KlefkiType.md.copy(
                             color = if (active) KlefkiColors.accent else KlefkiColors.inkDim,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
                         ),
-                        maxLines = 1,
+                        maxLines = 2,
                     )
                 }
             }

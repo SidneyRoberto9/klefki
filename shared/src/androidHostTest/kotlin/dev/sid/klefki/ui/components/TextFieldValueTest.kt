@@ -41,7 +41,7 @@ class TextFieldValueTest {
         setContent { KlefkiTheme { TextField(value, { value = it }, "Nome") } }
         value = "novo texto"
         waitForIdle()
-        onNode(hasSetTextAction()).assertTextEquals("novo texto")
+        onNode(hasSetTextAction()).assertTextEquals("Nome", "novo texto")
         onNode(hasSetTextAction()).performTextInput("!")
         assertEquals("novo texto!", value)
     }
@@ -53,7 +53,7 @@ class TextFieldValueTest {
         setContent { KlefkiTheme { TextField(value, { calls++; value = it.uppercase() }, "Nome") } }
         onNode(hasSetTextAction()).performTextInput("ab")
         assertEquals("AB", value)
-        onNode(hasSetTextAction()).assertTextEquals("AB")
+        onNode(hasSetTextAction()).assertTextEquals("Nome", "AB")
         assertEquals(true, calls < 5)
     }
 
@@ -80,7 +80,7 @@ class TextFieldValueTest {
         setContent { KlefkiTheme { TextField(value, { }, "Nome") } }
         onNode(hasSetTextAction()).performTextInput("x")
         waitForIdle()
-        onNode(hasSetTextAction()).assertTextEquals("fixo")
+        onNode(hasSetTextAction()).assertTextEquals("Nome", "fixo")
         assertEquals("fixo", value)
     }
 }

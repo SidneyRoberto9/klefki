@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
@@ -60,7 +59,8 @@ import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.components.BottomActionBar
 import dev.sid.klefki.ui.components.Button
 import dev.sid.klefki.ui.components.ButtonWidth
-import dev.sid.klefki.ui.components.CodeDigits
+import dev.sid.klefki.ui.components.IconButton
+import dev.sid.klefki.ui.components.IconButtonState
 import dev.sid.klefki.ui.components.IconName
 import dev.sid.klefki.ui.components.KIcon
 import dev.sid.klefki.ui.components.SectionLabel
@@ -203,7 +203,7 @@ fun ReorderScreen(app: AppState) {
     Column(Modifier.fillMaxSize().background(KlefkiColors.ground)) {
         TopBar(title = "Reordenar", onBack = { app.pop() }, scrolled = listState.canScrollBackward)
         BasicText(
-            "Arraste pela alça. Códigos ficam ocultos.",
+            "Arraste pela alça ou use as setas. Códigos ficam ocultos.",
             Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2),
             style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
         )
@@ -362,20 +362,23 @@ private fun ReorderRow(
                         )
                     }
                 }
-                // O código fica oculto mas ocupa o lugar de sempre: título e e-mail cortam como na lista.
-                Row(
-                    Modifier.alpha(0f).clearAndSetSemantics {},
-                    horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CodeDigits("000000", long = account.digits > 6)
-                    Box(Modifier.size(20.dp))
+                // Alternativa visível ao arrasto (WCAG 2.5.7); o último espaço é da alça, que fica sobreposta no canto.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        IconName.ChevronUp, "Mover para cima", { onMove(-1) },
+                        state = if (index > 0) IconButtonState.Rest else IconButtonState.Disabled,
+                    )
+                    IconButton(
+                        IconName.ChevronDown, "Mover para baixo", { onMove(1) },
+                        state = if (index < count - 1) IconButtonState.Rest else IconButtonState.Disabled,
+                    )
+                    Box(Modifier.size(KlefkiSpacing.touch))
                 }
             }
             Box(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = KlefkiSpacing.s2, end = KlefkiSpacing.s1)
+                    .align(Alignment.CenterEnd)
+                    .padding(end = KlefkiSpacing.s1)
                     .size(KlefkiSpacing.touch)
                     .testTag("reorder-handle")
                     .semantics { contentDescription = "Arrastar para reordenar" }

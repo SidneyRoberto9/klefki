@@ -33,9 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
@@ -164,7 +165,7 @@ fun TextField(
     val borderColor = when {
         error -> KlefkiColors.danger
         highlighted || state == TextFieldState.Copied -> KlefkiColors.accent
-        else -> KlefkiColors.line
+        else -> KlefkiColors.controlBorder
     }
     val boxBackground = when {
         state == TextFieldState.Copied -> KlefkiColors.accentSoft
@@ -184,7 +185,12 @@ fun TextField(
         else -> VisualTransformation.None
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
-        BasicText(label, style = KlefkiType.sm.copy(color = if (disabled) KlefkiColors.inkFaint else KlefkiColors.inkDim))
+        // O rótulo visível sai da árvore de acessibilidade: o campo o carrega na própria semântica (rótulo + valor + erro num nó só).
+        BasicText(
+            label,
+            Modifier.clearAndSetSemantics {},
+            style = KlefkiType.sm.copy(color = if (disabled) KlefkiColors.inkFaint else KlefkiColors.inkDim),
+        )
         Row(
             Modifier
                 .fillMaxWidth()
@@ -210,7 +216,7 @@ fun TextField(
                 modifier = Modifier
                     .weight(1f)
                     .semantics {
-                        contentDescription = label
+                        text = AnnotatedString(label)
                         if (error && helper.isNotEmpty()) error(helper)
                     },
                 enabled = !disabled,

@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.cloud
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
@@ -82,7 +83,7 @@ class CloudRestoreScreensTest {
     }
 
     private fun ComposeUiTest.typeWords(words: List<String>) {
-        onNodeWithContentDescription("Código de recuperação").performTextInput(words.joinToString(" "))
+        onNode(hasFieldLabel("Código de recuperação")).performTextInput(words.joinToString(" "))
         waitForIdle()
     }
 
@@ -357,7 +358,7 @@ class CloudRestoreScreensTest {
         waitForIdle()
         onNodeWithText("Backup do Klefki").performClick()
         waitForText("Senha do backup")
-        onNodeWithContentDescription("Senha").performTextInput(PASSWORD)
+        onNode(hasFieldLabel("Senha")).performTextInput(PASSWORD)
         onNodeWithText("Abrir").performClick()
         waitForText("Importação concluída")
         onNodeWithText("Ver contas").performClick()

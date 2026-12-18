@@ -20,6 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,7 +72,9 @@ fun RequestSheet(state: RequestState) {
             is Sending -> {
                 AccountLine(current.account)
                 Column(
-                    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = KlefkiSpacing.s4),
+                    Modifier
+                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                        .padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = KlefkiSpacing.s4),
                     verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
                 ) {
                     BasicText("Enviando para o ${current.req.computer.name.substringBefore(" · ")}…", style = KlefkiType.sm.copy(color = KlefkiColors.inkDim))
@@ -165,7 +170,7 @@ private fun Note(text: String) = BasicText(
 
 @Composable
 private fun Status(icon: IconName, tint: Color, title: String, body: String, bottom: Dp) = Row(
-    Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = bottom),
+    Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s3, bottom = bottom),
     horizontalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
 ) {
     KIcon(icon, tint = tint)

@@ -1,5 +1,6 @@
 package dev.sid.klefki.ui.screens.account
 
+import dev.sid.klefki.ui.hasFieldLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -267,7 +269,7 @@ class AccountScreensTest {
         onNodeWithText("TOTP · 30 s · 6 dígitos · SHA-1. Vêm do QR e não mudam.").assertExists()
         capture("account-4-5-edit-unchanged")
 
-        onNodeWithContentDescription("Apelido").performTextInput("Pessoal")
+        onNode(hasFieldLabel("Apelido")).performTextInput("Pessoal")
         waitForIdle()
         onNodeWithText("Salvar").assertIsEnabled()
         capture("account-4-2-edit")
@@ -286,7 +288,7 @@ class AccountScreensTest {
         val f = Fixture()
         f.open(Route.EditAccount(f.id("GitHub")))
         show(f)
-        onNodeWithContentDescription("Serviço").performTextReplacement("")
+        onNode(hasFieldLabel("Serviço")).performTextReplacement("")
         waitForIdle()
         onNodeWithText("Dê um nome ao serviço.").assertExists()
         onNodeWithText("Nome do serviço").assertExists()
@@ -319,7 +321,7 @@ class AccountScreensTest {
         f.open(Route.EditAccount("bad"))
         show(f)
         onNodeWithText("Editar conta").assertExists()
-        onNodeWithContentDescription("Apelido").performTextInput("x")
+        onNode(hasFieldLabel("Apelido")).performTextInput("x")
         waitForIdle()
         onNodeWithText("Salvar").performClick()
         waitForIdle()
@@ -474,7 +476,7 @@ class AccountScreensTest {
         f.open(Route.Reorder)
         show(f)
         waitForIdle()
-        onNodeWithText("Arraste pela alça. Códigos ficam ocultos.").assertExists()
+        onNodeWithText("Arraste pela alça ou use as setas. Códigos ficam ocultos.").assertExists()
         handles().assertCountEquals(6)
         capture("account-4-4-reorder-rest")
 
@@ -510,6 +512,21 @@ class AccountScreensTest {
         waitForIdle()
         assertEquals("GitHub", f.accounts.first().issuer)
         assertNull(onAllNodesWithTag("reorder-row")[5].customAction("Mover para baixo"))
+        f.scope.cancel()
+    }
+
+    @Test
+    fun eachRowHasVisibleMoveUpAndDownButtonsThatReorder() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.Reorder)
+        show(f)
+        waitForIdle()
+        onAllNodesWithContentDescription("Mover para baixo")[0].performClick()
+        waitForIdle()
+        assertEquals(listOf("Google", "GitHub", "Cloudflare", "AWS", "Bitwarden", "Discord"), f.accounts.map { it.issuer })
+        onAllNodesWithContentDescription("Mover para cima")[1].performClick()
+        waitForIdle()
+        assertEquals("GitHub", f.accounts.first().issuer)
         f.scope.cancel()
     }
 
