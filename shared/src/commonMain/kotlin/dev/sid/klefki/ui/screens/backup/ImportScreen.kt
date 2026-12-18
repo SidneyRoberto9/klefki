@@ -160,16 +160,15 @@ private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) 
             }
         }
         SectionLabel("origem")
-        // Com o cofre ilegível só o backup do Klefki entra (ele pede a confirmação de substituir antes de gravar).
-        if (!recovering) {
-            ListItem(
-                "Restaurar da nuvem",
-                supporting = "Com as 12 palavras do código",
-                onClick = onCloud,
-                icon = { KIcon(IconName.Cloud) },
-                trailing = { KIcon(IconName.ChevronRight) },
-            )
-        }
+        // Com o cofre ilegível só entra o que restaura o cofre inteiro: a nuvem e o backup do Klefki (este pede a
+        // confirmação de substituir antes de gravar). Os bytes ilegíveis ficam guardados à parte antes da troca.
+        ListItem(
+            "Restaurar da nuvem",
+            supporting = "Com as 12 palavras do código",
+            onClick = onCloud,
+            icon = { KIcon(IconName.Cloud) },
+            trailing = { KIcon(IconName.ChevronRight) },
+        )
         ImportKind.entries.filter { !recovering || it == ImportKind.Klefki }.forEach { kind ->
             ListItem(
                 kind.label,

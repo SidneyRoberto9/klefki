@@ -23,6 +23,7 @@ import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.testing.FakeCloudClient
 import dev.sid.klefki.testing.FakePlatform
+import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
@@ -108,6 +109,30 @@ class CloudRestoreScreensTest {
         capture("cloud-6-16-palavra")
         assertEquals(calls, shared.calls)
         f.scope.cancel()
+    }
+
+    // DATA-001: with the vault unreadable the import screen leads to the cloud, and the 12 words open the codes.
+    @Test
+    fun restoreFromAnUnreadableVaultLandsOnTheCodes() = runComposeUiTest {
+        val shared = FakeCloudClient()
+        val words = otherPhone(shared, 1, 2)
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = AppState(FakePlatform(cloud = shared, secureStore = store), { NOW }, scope, start = Route.Lock)
+        runBlocking { app.repo.load() }
+        app.push(Route.Import)
+        setContent { Phone { AppRoutes(app) } }
+        waitForIdle()
+        onNodeWithText("Restaurar da nuvem").performClick()
+        waitForIdle()
+        onNodeWithText("Não foi possível abrir as contas deste aparelho. As da nuvem entram no lugar delas.").assertExists()
+        typeWords(words)
+        onNodeWithText("Restaurar").performClick()
+        waitForText("Serviço 1")
+        assertEquals(Route.Codes, app.route.value)
+        assertEquals(setOf("Serviço 1", "Serviço 2"), app.repo.vault.value.accounts.map { it.issuer }.toSet())
+        assertEquals(1, store.quarantined.size)
+        scope.cancel()
     }
 
     @Test

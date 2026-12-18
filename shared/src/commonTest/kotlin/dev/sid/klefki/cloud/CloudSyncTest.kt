@@ -10,6 +10,7 @@ import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -396,6 +397,27 @@ class CloudSyncTest {
         assertEquals(emptyList(), server.deleteCalls)
         assertEquals(emptyList(), a.cloud.pendingDeletes)
         assertTrue(keys.vaultId in server.vaults)
+    }
+
+    // DATA-001: with the vault unreadable the 12 words still bring the accounts back, link the cloud and keep the
+    // unreadable bytes in quarantine.
+    @Test
+    fun restoreFromWordsRecoversAnUnreadableVault() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val garbage = "isto não é json".encodeToByteArray()
+        val store = FakeSecureStore(garbage)
+        val repo = VaultRepository(store) { now() }
+        assertEquals(LoadResult.Corrupt, repo.load())
+        val b = Phone(repo, CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() }))
+
+        b.sync.restore(words)
+        assertTrue(b.repo.writable)
+        assertEquals(listOf("GitHub"), b.issuers)
+        assertEquals(a.cloud.rootB64, b.cloud.rootB64)
+        assertTrue(b.cloud.enabled)
+        assertTrue(garbage.contentEquals(store.quarantined.single()))
     }
 
     @Test

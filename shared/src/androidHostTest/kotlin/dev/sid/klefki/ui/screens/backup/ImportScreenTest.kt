@@ -220,7 +220,7 @@ class ImportScreenTest {
     }
 
     @Test
-    fun aCorruptVaultOffersOnlyTheKlefkiBackupAndConfirmsBeforeReplacing() = runComposeUiTest {
+    fun aCorruptVaultOffersTheCloudAndTheKlefkiBackupAndConfirmsBeforeReplacing() = runComposeUiTest {
         val platform = FakePlatform(secureStore = FakeSecureStore("isto não é json".encodeToByteArray()))
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val app = AppState(platform, { 52_367L }, scope, start = Route.Lock)
@@ -231,6 +231,7 @@ class ImportScreenTest {
         waitForIdle()
         onNodeWithText("Google Authenticator").assertDoesNotExist()
         onNodeWithText("Aegis / 2FAS").assertDoesNotExist()
+        onNodeWithText("Restaurar da nuvem").assertExists()
         capture("import-corrupt")
 
         openBackup()
@@ -243,6 +244,7 @@ class ImportScreenTest {
         waitForText("Serviço 1")
         assertEquals(Route.Codes, app.route.value)
         onNodeWithText("Serviço 2").assertExists()
+        assertEquals("isto não é json", platform.secureStore.quarantined.single().decodeToString())
         scope.cancel()
     }
 

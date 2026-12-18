@@ -147,8 +147,8 @@ private const val IMPORT_FAILED = "Não foi possível salvar as contas."
 /**
  * Importar (frames 6.3 e 6.5). Vive só enquanto a tela vive e nunca guarda a senha: ela entra por [openBackup].
  * Os seletores de arquivo rodam em [AppState.external]. [recovering] = o cofre não pôde ser lido e só o backup do
- * Klefki, aplicado com `restore` depois da confirmação, sai disso. Contas vindas de um QR de migração
- * ([AppState.pendingImport]) são consumidas aqui e abrem direto a prévia.
+ * Klefki (aplicado com `restore` depois da confirmação) ou a nuvem (tela própria) saem disso. Contas vindas de um QR
+ * de migração ([AppState.pendingImport]) são consumidas aqui e abrem direto a prévia.
  */
 class ImportState(private val app: AppState) {
     private val repo = app.repo

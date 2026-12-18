@@ -59,6 +59,8 @@ fun RestoreCloudScreen(app: AppState) {
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<RestoreFailure?>(null) }
     var switching by remember { mutableStateOf(false) }
+    // Cofre ilegível (vindo da importação, por cima do bloqueio): a nuvem entra no lugar dele e abre os códigos.
+    val recovering = remember { !app.repo.writable }
     val check = remember(text) { state.checkWords(text) }
     val ready = check.ready && !busy
 
@@ -72,7 +74,14 @@ fun RestoreCloudScreen(app: AppState) {
                 app.cloud.restore(RecoveryCode.parse(text))
                 val after = app.repo.vault.value.accounts.map { it.id }
                 app.codes.pendingToast.value = state.restoredText(after.size, after.count { it !in before })
-                app.popTo(Route.Codes)
+                if (!recovering) {
+                    app.popTo(Route.Codes)
+                } else if (app.route.value == Route.CloudRestore) {
+                    // Bloquear enquanto restaurava derrubou esta tela: não reabre os códigos por cima do bloqueio.
+                    // FLAG_SECURE nasce ligado; o ajuste que veio da nuvem passa a valer, como depois de desbloquear.
+                    app.platform.screenSecurity.setBlockScreenshots(app.repo.vault.value.settings.blockScreenshots)
+                    app.openCodes()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -97,7 +106,10 @@ fun RestoreCloudScreen(app: AppState) {
                 when (val f = failure) {
                     RestoreFailure.Offline -> Banner("Sem conexão. As palavras continuam aqui; tente quando a rede voltar.", tone = BannerTone.Info)
                     is RestoreFailure.Reason -> Banner(f.text, tone = BannerTone.Danger)
-                    null -> if (!busy && check.error == null) Banner("As contas deste celular continuam. As da nuvem entram junto.", tone = BannerTone.Info)
+                    null -> when {
+                        recovering -> Banner("Não foi possível abrir as contas deste aparelho. As da nuvem entram no lugar delas.", tone = BannerTone.Warn)
+                        !busy && check.error == null -> Banner("As contas deste celular continuam. As da nuvem entram junto.", tone = BannerTone.Info)
+                    }
                 }
                 TextField(
                     text,
