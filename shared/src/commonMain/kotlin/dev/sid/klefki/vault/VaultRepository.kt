@@ -55,6 +55,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
 
     val vault: StateFlow<Vault> = state.asStateFlow()
 
+    /** Why the stored vault is locked ([LoadResult.Unavailable], [LoadResult.Corrupt] or [LoadResult.UnsupportedVersion]); null once it is usable. */
+    private var locked: LoadResult? = null
+
     suspend fun load(): LoadResult = mutex.withLock {
         val bytes = try {
             store.read()
@@ -79,12 +82,14 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     private fun open(v: Vault) {
         state.value = v
         writable = true
+        locked = null
     }
 
     // The unreadable file stays untouched: every mutation is refused until an explicit recovery action exists.
     private fun lock(result: LoadResult): LoadResult {
         state.value = Vault()
         writable = false
+        locked = result
         return result
     }
 
@@ -98,8 +103,10 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
     /**
      * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
      * Works from Ok, Empty, Unavailable or Corrupt; call only after the user confirms, since it overwrites the stored
-     * data. Throws [IllegalArgumentException] (nothing written) for a vault newer than [VaultCodec.CURRENT_VERSION],
-     * which the next [load] would refuse; accounts whose secret or parameters cannot generate a code are dropped.
+     * data. Over an unreadable vault the stored bytes are first copied with [SecureStore.quarantine]; if that fails,
+     * nothing is written. Throws [IllegalArgumentException] (nothing written) for a vault newer than
+     * [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or parameters cannot
+     * generate a code are dropped.
      * The file keeps its own stamps (accounts, groups, order, settings), so after a later cloud merge an old file
      * never beats a newer edit made on another phone; only [VaultMerge.restoreVersion] re-stamps with the current time.
      */
@@ -112,8 +119,10 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,
         )
+        if (locked != null) store.quarantine()
         commit(clean)
         writable = true
+        locked = null
     }
 
     private fun tombstone(deleted: Map<String, Long>, id: String, now: Long) =

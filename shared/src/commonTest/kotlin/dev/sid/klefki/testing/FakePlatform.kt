@@ -36,6 +36,17 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
     /** true = a gravação falha (disco cheio). */
     var failWrites = false
 
+    /** Cópias guardadas por [quarantine], da mais antiga à mais nova. */
+    val quarantined = mutableListOf<ByteArray>()
+
+    /** true = a quarentena falha. */
+    var failQuarantine = false
+
+    override suspend fun quarantine() {
+        if (failQuarantine) error("Não foi possível guardar a cópia.")
+        bytes?.let { quarantined += it.copyOf() }
+    }
+
     override suspend fun write(bytes: ByteArray) {
         gate?.await()
         if (failWrites) error("Não foi possível gravar.")

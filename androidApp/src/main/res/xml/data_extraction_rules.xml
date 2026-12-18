@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- O cofre cifrado não sai do aparelho: nem para o backup na nuvem, nem para a transferência entre aparelhos (Android 12+).
-     As cópias ".new" e ".bak" são as que o AtomicFile deixa durante uma gravação. -->
+     As cópias ".new" e ".bak" são as que o AtomicFile deixa durante uma gravação. As cópias de um cofre ilegível
+     ("vault.bin.unreadable-*") ficam em no_backup (Context.noBackupFilesDir), que o Android nunca copia. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="vault.bin" />

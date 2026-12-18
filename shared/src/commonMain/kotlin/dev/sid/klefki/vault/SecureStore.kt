@@ -9,6 +9,12 @@ interface SecureStore {
 
     /** Must replace the stored bytes atomically (temp file + rename). */
     suspend fun write(bytes: ByteArray)
+
+    /**
+     * Copies the stored bytes, exactly as they are on disk, to a new file that no backup or device transfer takes,
+     * keeping only the newest few copies. Does nothing when nothing is stored.
+     */
+    suspend fun quarantine()
 }
 
 /** The stored bytes exist but can never be decrypted (wrong key, damaged file): retrying will not help. */

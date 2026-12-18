@@ -16,7 +16,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Vault file layout: IV(12) || AES-256-GCM(json). The AES key never leaves the Android Keystore. */
-class AndroidSecureStore(context: Context) : SecureStore {
+class AndroidSecureStore(private val context: Context, private val now: () -> Long = System::currentTimeMillis) : SecureStore {
     private val file = File(context.filesDir, "vault.bin")
     private val atomicFile = AtomicFile(file)
 
@@ -51,6 +51,21 @@ class AndroidSecureStore(context: Context) : SecureStore {
         }
     }
 
+    // no_backup: Android never puts it in cloud backup nor in device transfer, whatever data_extraction_rules says.
+    override suspend fun quarantine() = withContext(Dispatchers.IO) {
+        val data = try {
+            atomicFile.readFully()
+        } catch (e: FileNotFoundException) {
+            return@withContext
+        }
+        val dir = context.noBackupFilesDir
+        File(dir, "$QUARANTINE_PREFIX${now()}").writeBytes(data)
+        dir.listFiles { f -> f.name.startsWith(QUARANTINE_PREFIX) }.orEmpty()
+            .sortedByDescending { it.name.removePrefix(QUARANTINE_PREFIX).toLongOrNull() ?: 0 }
+            .drop(QUARANTINE_KEEP)
+            .forEach { it.delete() }
+    }
+
     // ponytail: chave sem setUserAuthenticationRequired; trocar por chave presa à biometria se o modelo de ameaça pedir.
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -71,5 +86,7 @@ class AndroidSecureStore(context: Context) : SecureStore {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
         const val TAG_BITS = 128
+        const val QUARANTINE_PREFIX = "vault.bin.unreadable-"
+        const val QUARANTINE_KEEP = 3
     }
 }

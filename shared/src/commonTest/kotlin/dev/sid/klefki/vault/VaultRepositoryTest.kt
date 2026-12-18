@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -28,6 +29,8 @@ private class SlowAckStore(var bytes: ByteArray? = null) : SecureStore {
     val written = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     override suspend fun read() = bytes
+
+    override suspend fun quarantine() = Unit
 
     override suspend fun write(bytes: ByteArray) {
         this.bytes = bytes
@@ -361,17 +364,37 @@ class VaultRepositoryTest {
         assertEquals(LoadResult.Corrupt, repo(store).load())
     }
 
-    // DATA-001, current behavior (the next task inverts it): restoring over a Corrupt vault overwrites the unreadable
-    // bytes and keeps no copy of them anywhere.
+    // DATA-001: restoring over an unreadable vault first keeps its bytes in quarantine; a later restore over the now
+    // readable vault keeps nothing more.
     @Test
-    fun currentBehaviorRestoringOverCorruptKeepsNoCopyOfTheUnreadableBytes() = runTest {
+    fun restoringOverCorruptQuarantinesTheUnreadableBytesFirst() = runTest {
         val unreadable = "isto não é json".encodeToByteArray()
         val store = FakeSecureStore(unreadable)
         val r = repo(store)
         assertEquals(LoadResult.Corrupt, r.load())
         r.restore(Vault())
         assertEquals(1, store.writes)
-        assertFalse(unreadable.contentEquals(store.bytes))
+        assertEquals(1, store.quarantined.size)
+        assertTrue(unreadable.contentEquals(store.quarantined.single()))
+
+        r.restore(Vault())
+        assertEquals(1, store.quarantined.size)
+    }
+
+    @Test
+    fun restoringOverUnavailableQuarantinesAndAFailedQuarantineWritesNothing() = runTest {
+        val store = FakeSecureStore("cofre".encodeToByteArray()).apply { readError = Exception("IO") }
+        val r = repo(store)
+        assertEquals(LoadResult.Unavailable, r.load())
+        store.failQuarantine = true
+        assertFails { r.restore(Vault()) }
+        assertEquals(0, store.writes)
+        assertFalse(r.writable)
+
+        store.failQuarantine = false
+        r.restore(Vault())
+        assertEquals(1, store.quarantined.size)
+        assertTrue(r.writable)
     }
 
     @Test

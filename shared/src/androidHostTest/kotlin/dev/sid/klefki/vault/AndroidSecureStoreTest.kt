@@ -7,12 +7,29 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 // The Keystore does not exist in Robolectric: only the paths that never reach it are tested here.
 @RunWith(AndroidJUnit4::class)
 class AndroidSecureStoreTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
+
+    // DATA-001: the copy goes to noBackupFilesDir, which neither cloud backup nor device transfer ever takes, and
+    // only the three newest copies are kept.
+    @Test
+    fun quarantineCopiesTheFileOutsideAnyBackupAndKeepsTheThreeNewest() = runBlocking {
+        val vault = File(context.filesDir, "vault.bin").apply { writeBytes(byteArrayOf(9, 8, 7)) }
+        var now = 1_000L
+        val store = AndroidSecureStore(context) { now++ }
+        repeat(4) { store.quarantine() }
+
+        val kept = context.noBackupFilesDir.listFiles()!!.map { it.name }.sorted()
+        assertEquals(listOf("vault.bin.unreadable-1001", "vault.bin.unreadable-1002", "vault.bin.unreadable-1003"), kept)
+        kept.forEach { assertContentEquals(byteArrayOf(9, 8, 7), File(context.noBackupFilesDir, it).readBytes()) }
+        assertContentEquals(byteArrayOf(9, 8, 7), vault.readBytes())
+    }
 
     @Test
     fun aFileTooShortToHoldAVaultIsUnreadable() = runBlocking {
