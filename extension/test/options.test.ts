@@ -6,6 +6,7 @@ import { parseHTML } from "linkedom";
 const { document, window } = parseHTML(readFileSync(new URL("../src/options/options.html", import.meta.url), "utf8"));
 const sent: { type: string }[] = [];
 let sure = false;
+let device: string | null = "Pixel 8";
 Object.assign(globalThis, {
   document,
   window,
@@ -15,7 +16,8 @@ Object.assign(globalThis, {
       getManifest: () => ({ version: "9.8.7" }),
       sendMessage: async (m: { type: string; url?: string }) => {
         sent.push(m);
-        if (m.type === "state") return { device: "Pixel 8", relay: "https://relay.test" };
+        if (m.type === "unpair") device = null;
+        if (m.type === "state") return { device, relay: "https://relay.test" };
         if (m.type === "relay:set") return { ok: true, relay: m.url };
       },
     },
@@ -56,4 +58,9 @@ test("forgetting the pairing asks first and says where it is revoked", async () 
   $("forget").click();
   await settle();
   assert.equal(sent.filter((m) => m.type === "unpair").length, 1);
+});
+
+test("with nothing paired the unpair note and the button are gone", () => {
+  assert.equal($("unpair-note").textContent, "");
+  assert.equal($("forget").hidden, true);
 });

@@ -10,7 +10,6 @@ const msg = $("relay-msg");
 const paired = $("paired");
 const forget = $<HTMLButtonElement>("forget");
 
-$("unpair-note").textContent = UNPAIR_NOTE;
 $("version").textContent = `Versão ${chrome.runtime.getManifest().version}`;
 
 const say = (text: string, invalid: boolean) => {
@@ -24,6 +23,7 @@ const load = async () => {
   input.value = s.relay;
   paired.textContent = s.device ? `${s.device}, pareado` : "Nenhum celular pareado.";
   forget.hidden = !s.device;
+  $("unpair-note").textContent = s.device ? UNPAIR_NOTE : "";
 };
 
 forget.addEventListener("click", async () => {
