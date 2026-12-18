@@ -104,13 +104,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * Replaces the whole vault (accounts with their ids, groups, settings) and makes it writable again.
      * Works from Ok, Empty, Unavailable or Corrupt; call only after the user confirms, since it overwrites the stored
      * data. Over an unreadable vault the stored bytes are first copied with [SecureStore.quarantine]; if that fails,
-     * nothing is written. Throws [IllegalArgumentException] (nothing written) for a vault newer than
-     * [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or parameters cannot
-     * generate a code are dropped.
+     * nothing is written. Throws [IllegalStateException] (nothing written) over [LoadResult.UnsupportedVersion]: that
+     * file is readable by a newer app and must never be replaced. Throws [IllegalArgumentException] (nothing written)
+     * for a vault newer than [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or
+     * parameters cannot generate a code are dropped.
      * The file keeps its own stamps (accounts, groups, order, settings), so after a later cloud merge an old file
      * never beats a newer edit made on another phone; only [VaultMerge.restoreVersion] re-stamps with the current time.
      */
     suspend fun restore(v: Vault) = mutex.withLock {
+        check(locked != LoadResult.UnsupportedVersion) { "Atualize o app antes de restaurar: as contas deste aparelho são de uma versão mais nova." }
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
         val clean = v.copy(

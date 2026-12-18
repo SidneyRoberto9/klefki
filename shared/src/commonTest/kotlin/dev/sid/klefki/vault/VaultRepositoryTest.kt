@@ -398,6 +398,18 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun restoreIsRefusedOverAVaultFromANewerApp() = runTest {
+        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val store = FakeSecureStore(bytes)
+        val r = repo(store)
+        assertEquals(LoadResult.UnsupportedVersion, r.load())
+        assertFailsWith<IllegalStateException> { r.restore(Vault()) }
+        assertEquals(0, store.writes)
+        assertTrue(bytes.contentEquals(store.bytes))
+        assertFalse(r.writable)
+    }
+
+    @Test
     fun importMarksRepeatedInsteadOfDuplicating() = runTest {
         val store = FakeSecureStore()
         val r = repo(store)
