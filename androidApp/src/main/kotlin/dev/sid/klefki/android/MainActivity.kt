@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.mutableStateOf
 import androidx.fragment.app.FragmentActivity
 import dev.sid.klefki.App
 import dev.sid.klefki.platform.AndroidPlatform
@@ -16,17 +17,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : FragmentActivity() {
     private val windowFocused = MutableStateFlow(true)
     private val visible = MutableStateFlow(false)
+    private val reduceMotion = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // O app é só escuro e as telas já tratam os insets: barras transparentes com ícones claros em qualquer versão.
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val platform = AndroidPlatform(this)
-        // "Remover animações" do Android zera a escala de duração das animações.
-        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         // Antes do setContent: o Voltar na raiz manda o app para o fundo em vez de encerrar a Activity (Android 8-11 perderia a limpeza da área de transferência).
         moveTaskToBackOnRootBack()
-        setContent { App(platform, windowFocused, visible, reduceMotion, ElapsedRealtimeTimeSource) }
+        setContent { App(platform, windowFocused, visible, reduceMotion.value, ElapsedRealtimeTimeSource) }
+    }
+
+    // "Remover animações" do Android zera a escala de duração das animações. Relido a cada retorno à tela, porque a pessoa pode
+    // mudar o ajuste e voltar sem recriar a Activity (configChanges).
+    override fun onResume() {
+        super.onResume()
+        reduceMotion.value = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 
     // O relógio dos códigos só anda com a Activity pelo menos STARTED.
