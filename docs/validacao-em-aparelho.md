@@ -37,6 +37,18 @@ Pelo menos um aparelho Pixel (Android puro), um Samsung e um Xiaomi ou Motorola.
 - [ ] Cofre corrompido (com `adb run-as`, altere um byte do `vault.bin` num build de depuração): o app mostra a mensagem de
   cofre ilegível e oferece importar um backup, sem apagar o arquivo antes da escolha.
 - [ ] Depois de importar o backup ou restaurar da nuvem, as contas voltam e os códigos conferem com os de outro app.
+- [ ] Falha passageira na leitura (por exemplo, abrir o app logo depois de uma atualização do sistema): o app mostra "Não
+  foi possível ler as contas agora" com "Tentar de novo", e o botão abre o cofre quando a leitura volta a funcionar.
+  Anote no relatório a exceção que o Keystore lançou (logcat), para confirmar quais falhas são passageiras.
+- [ ] Chave do Keystore ausente (num build de depuração, apague a entrada `klefki_vault` com `adb shell` ou reinstale
+  mantendo os dados): a leitura não cria chave nova; o app mostra o cofre ilegível, e "Tentar de novo" continua lendo o
+  mesmo arquivo.
+- [ ] Byte alterado no `vault.bin`: a falha aparece como `AEADBadTagException` (cofre ilegível), não como falha
+  passageira.
+- [ ] Depois de restaurar a partir do cofre ilegível, existe `no_backup/vault.bin.unreadable-<hora>` com o tamanho do
+  arquivo antigo (`adb shell run-as dev.sid.klefki ls -l no_backup`), e no máximo 3 cópias ficam guardadas.
+- [ ] Transferência entre aparelhos (Android 12+) depois de uma restauração: as cópias `vault.bin.unreadable-*` não vão
+  para o aparelho novo.
 
 ## 4. Limpeza da área de transferência
 
