@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,7 +123,15 @@ fun ImportScreen(app: AppState) {
                     },
                     onCancel = { state.back() },
                 )
-                else -> SourcesBody(state.recovering, choose, onCloud = { app.push(Route.CloudRestore) })
+                else -> {
+                    val hasQuarantine by state.hasQuarantine.collectAsState()
+                    LaunchedEffect(Unit) { state.checkQuarantine() }
+                    SourcesBody(
+                        state.recovering, choose,
+                        onCloud = { app.push(Route.CloudRestore) },
+                        onQuarantine = if (hasQuarantine) ({ scope.launch { state.recoverQuarantine() }; Unit }) else null,
+                    )
+                }
             }
         }
         when (current) {
@@ -152,7 +161,7 @@ fun ImportScreen(app: AppState) {
 }
 
 @Composable
-private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit, onCloud: () -> Unit) {
+private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit, onCloud: () -> Unit, onQuarantine: (() -> Unit)?) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) {
             if (recovering) {
@@ -171,6 +180,15 @@ private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) 
             icon = { KIcon(IconName.Cloud) },
             trailing = { KIcon(IconName.ChevronRight) },
         )
+        if (onQuarantine != null) {
+            ListItem(
+                QUARANTINE_NAME,
+                supporting = "O cofre que o app guardou antes de ser trocado",
+                onClick = onQuarantine,
+                icon = { KIcon(IconName.History) },
+                trailing = { KIcon(IconName.ChevronRight) },
+            )
+        }
         ImportKind.entries.filter { !recovering || it == ImportKind.Klefki }.forEach { kind ->
             ListItem(
                 kind.label,

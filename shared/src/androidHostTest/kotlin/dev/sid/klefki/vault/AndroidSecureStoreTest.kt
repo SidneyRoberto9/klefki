@@ -57,6 +57,18 @@ class AndroidSecureStoreTest {
         assertEquals(listOf(listOf<Byte>(1), listOf<Byte>(2)), copies)
     }
 
+    // The newest copy may be one the current key cannot open (the key was replaced meanwhile): an older one still can.
+    @Test
+    fun theNewestQuarantinedCopyThatOpensIsReadBack() = runBlocking {
+        context.noBackupFilesDir.apply {
+            File(this, "vault.bin.unreadable-5").writeBytes(V040_VAULT.hexToByteArray())
+            File(this, "vault.bin.unreadable-9").writeBytes(ByteArray(60))
+        }
+        val store = AndroidSecureStore(context, findKey = { testKey })
+        assertEquals(V040_PLAIN, store.readQuarantined()!!.decodeToString())
+        assertEquals(null, AndroidSecureStore(context, findKey = { null }).readQuarantined())
+    }
+
     // Reading never creates a Keystore key: a key that is (maybe only for now) not found leaves the real one alone.
     @Test
     fun aMissingKeyMakesTheVaultUnreadable() = runBlocking {

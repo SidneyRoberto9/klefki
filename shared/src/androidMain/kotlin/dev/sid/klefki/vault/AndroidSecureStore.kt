@@ -40,6 +40,10 @@ class AndroidSecureStore(
         } catch (e: FileNotFoundException) {
             return@withContext null
         }
+        open(data)
+    }
+
+    private fun open(data: ByteArray): ByteArray {
         if (data.size < IV_SIZE + TAG_BITS / 8) throw UnreadableVault()
         // A key that is not found is never replaced here: if the miss is only for now, the real key still opens the file
         // on "Tentar de novo" and the quarantined copy stays readable.
@@ -48,17 +52,29 @@ class AndroidSecureStore(
             data.copyOfRange(0, HEADER.size).contentEquals(HEADER)
         if (headed) {
             try {
-                return@withContext decrypt(key, data, HEADER)
+                return decrypt(key, data, HEADER)
             } catch (_: AEADBadTagException) {
                 // One legacy IV in 2^40 starts like the header: it still opens below.
             }
         }
-        try {
+        return try {
             decrypt(key, data, null)
         } catch (e: AEADBadTagException) {
             // Wrong key or damaged bytes (a header changed or cut off included): never readable again.
             throw UnreadableVault(e)
         }
+    }
+
+    override suspend fun readQuarantined(): ByteArray? = withContext(Dispatchers.IO) {
+        context.noBackupFilesDir.listFiles { f -> f.name.startsWith(QUARANTINE_PREFIX) }.orEmpty()
+            .sortedByDescending { it.name.removePrefix(QUARANTINE_PREFIX).toLongOrNull() ?: 0 }
+            .firstNotNullOfOrNull { f ->
+                try {
+                    open(AtomicFile(f).readFully())
+                } catch (e: Exception) {
+                    null
+                }
+            }
     }
 
     private fun decrypt(key: SecretKey, data: ByteArray, aad: ByteArray?): ByteArray {

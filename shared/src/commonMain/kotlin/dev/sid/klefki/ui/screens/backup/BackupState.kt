@@ -190,6 +190,8 @@ sealed interface ImportUi {
 }
 
 private const val ANY_FILE = "*/*"
+internal const val QUARANTINE_NAME = "Cópia guardada do cofre"
+private const val QUARANTINE_UNREADABLE = "Não foi possível ler a cópia guardada."
 private const val RESTORE_FAILED = "Não foi possível restaurar o backup."
 internal const val COPY_FAILED = "Não foi possível guardar uma cópia das contas atuais antes de trocá-las. Libere espaço no aparelho e tente de novo. Nada foi alterado."
 private const val BYTES_PER_MB = 1024 * 1024
@@ -218,6 +220,32 @@ class ImportState(private val app: AppState) {
         app.pendingImport?.let { report ->
             app.pendingImport = null
             _ui.value = preview(ImportKind.Google, null, report)
+        }
+    }
+
+    private val _hasQuarantine = MutableStateFlow(false)
+
+    /** Há uma cópia do cofre, guardada ao trocá-lo, que ainda abre: a lista de origens oferece recuperá-la. */
+    val hasQuarantine: StateFlow<Boolean> = _hasQuarantine
+
+    suspend fun checkQuarantine() {
+        _hasQuarantine.value = repo.quarantinedVault() != null
+    }
+
+    /** "Cópia guardada do cofre": com o cofre ilegível (ou vazio) ela o substitui depois da confirmação; com contas, vai para a prévia como um backup. */
+    suspend fun recoverQuarantine() {
+        if (_ui.value != ImportUi.Sources) return
+        val vault = repo.quarantinedVault()
+        val file = PickedFile(QUARANTINE_NAME, ByteArray(0))
+        when {
+            vault == null -> _ui.value = ImportUi.Invalid(QUARANTINE_UNREADABLE, null)
+            vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), null)
+            !recovering && repo.vault.value.accounts.isNotEmpty() -> _ui.value = preview(ImportKind.Klefki, QUARANTINE_NAME, Importers.report(vault))
+            recovering -> {
+                restoring = vault to file
+                _ui.value = ImportUi.ConfirmReplace(QUARANTINE_NAME, restoring = false, mayBeIntact = repo.locked == LoadResult.Unavailable)
+            }
+            else -> restore(vault, file)
         }
     }
 

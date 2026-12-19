@@ -181,6 +181,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         locked = null
     }
 
+    /** The vault in the newest quarantine copy that still opens; null when there is none or it cannot be decoded. Changes nothing. */
+    suspend fun quarantinedVault(): Vault? = try {
+        store.readQuarantined()?.let { VaultCodec.decode(it).getOrNull() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
     /** Marks [id] deleted, stamped at least the newest stamp [v] holds for it (see [VaultMerge.deleteStamp]); old marks go by [now]. */
     private fun tombstone(v: Vault, id: String, now: Long) =
         VaultMerge.pruneTombstones(v.deleted, now) + (id to VaultMerge.deleteStamp(v, id, now))

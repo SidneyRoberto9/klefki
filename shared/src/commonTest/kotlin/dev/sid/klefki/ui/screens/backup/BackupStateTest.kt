@@ -16,6 +16,7 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.vault.LoadResult
+import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
@@ -481,6 +482,49 @@ class BackupStateTest {
 
         assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp", restoring = false, mayBeIntact = true), import.ui.value)
         assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun theQuarantinedCopyOfAnUnreadableVaultRestoresAfterConfirming() = runTest {
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Lock)
+        assertEquals(LoadResult.Corrupt, s.app.repo.load())
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+        assertTrue(import.hasQuarantine.value)
+
+        import.recoverQuarantine()
+        assertEquals(ImportUi.ConfirmReplace(QUARANTINE_NAME, restoring = false), import.ui.value)
+        assertEquals(0, store.writes)
+
+        import.confirmReplace()
+        assertEquals(2, s.app.repo.vault.value.accounts.size)
+        assertTrue(s.app.repo.writable)
+    }
+
+    @Test
+    fun theQuarantinedCopyOfAnOpenVaultIsPreviewedAndOnlyTheMissingAccountsAreOffered() = runTest {
+        val store = FakeSecureStore()
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Import).load()
+        s.app.repo.restore(Vault(accounts = listOf(account(1))))
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+
+        import.recoverQuarantine()
+
+        val preview = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(listOf(true, false), preview.rows.map { it.duplicate })
+        assertEquals(1, preview.selectedCount)
+    }
+
+    @Test
+    fun noQuarantinedCopyOffersNothing() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+        assertFalse(import.hasQuarantine.value)
     }
 
     @Test

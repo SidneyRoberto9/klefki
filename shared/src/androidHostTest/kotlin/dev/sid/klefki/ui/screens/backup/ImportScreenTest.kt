@@ -27,6 +27,7 @@ import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.capture
+import dev.sid.klefki.vault.VaultCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -270,6 +271,28 @@ class ImportScreenTest {
         assertEquals(Route.Codes, app.route.value)
         onNodeWithText("Serviço 2").assertExists()
         assertEquals("isto não é json", platform.secureStore.quarantined.single().decodeToString())
+        scope.cancel()
+    }
+
+    @Test
+    fun aCorruptVaultWithAQuarantinedCopyOffersToRecoverItAndRestoresAfterConfirming() = runComposeUiTest {
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        store.quarantined += VaultCodec.encode(Vault(accounts = (1..2).map(::account)))
+        val platform = FakePlatform(secureStore = store)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = AppState(platform, { 52_367L }, scope, start = Route.Lock)
+        runBlocking { app.repo.load() }
+        app.push(Route.Import)
+        setContent { Phone { AppRoutes(app) } }
+        waitForIdle()
+        waitForText("Cópia guardada do cofre")
+        onNodeWithText("O cofre que o app guardou antes de ser trocado").assertExists()
+
+        onNodeWithText("Cópia guardada do cofre").performClick()
+        waitForText("Substituir o cofre?")
+        onNodeWithText("Restaurar").performClick()
+        waitForText("Serviço 1")
+        assertEquals(Route.Codes, app.route.value)
         scope.cancel()
     }
 

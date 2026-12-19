@@ -50,6 +50,8 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
         bytes?.let { quarantined += it.copyOf() }
     }
 
+    override suspend fun readQuarantined(): ByteArray? = quarantined.lastOrNull()
+
     override suspend fun write(bytes: ByteArray) {
         gate?.await()
         if (failWrites) error("Não foi possível gravar.")
