@@ -1,5 +1,6 @@
 package dev.sid.klefki.backup
 
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
 import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
@@ -84,20 +85,7 @@ object Importers {
     suspend fun read(source: ImportSource): Result<ImportReport> {
         val result = try {
             when (source) {
-                is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map { vault ->
-                    ReportBuilder().also { out ->
-                        vault.accounts.forEach { a ->
-                            out.take(skippedLabel(a.issuer, a.label)) {
-                                val params = try {
-                                    a.params()
-                                } catch (e: Exception) {
-                                    secretRejected(empty = false)
-                                }
-                                ParsedAccount(a.issuer, a.label, params, a.nickname)
-                            }
-                        }
-                    }.build()
-                }
+                is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map(::report)
                 is ImportSource.Json -> runCatching { json(source.bytes) }
                 is ImportSource.OtpAuthList -> runCatching { otpAuthList(source.text) }
                 is ImportSource.GoogleMigration -> runCatching { GoogleMigration.parse(source.uri) }
@@ -109,6 +97,20 @@ object Importers {
         }
         return result.mapCatching { if (it.accounts.isEmpty() && it.skipped.isEmpty()) throw ImportError.Empty else it }
     }
+
+    /** As contas de um cofre já aberto (um backup do Klefki ou a cópia de quarentena), com as que não geram código à parte. */
+    fun report(vault: Vault): ImportReport = ReportBuilder().also { out ->
+        vault.accounts.forEach { a ->
+            out.take(skippedLabel(a.issuer, a.label)) {
+                val params = try {
+                    a.params()
+                } catch (e: Exception) {
+                    secretRejected(empty = false)
+                }
+                ParsedAccount(a.issuer, a.label, params, a.nickname)
+            }
+        }
+    }.build()
 
     private fun otpAuthList(text: String): ImportReport {
         val out = ReportBuilder()
