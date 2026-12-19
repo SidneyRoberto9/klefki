@@ -33,23 +33,23 @@ private val PERMANENT = setOf(401, 404, 413)
 
 /**
  * Sincroniza o cofre com a nuvem em segundo plano: envia 2 s depois de cada mudança do conteúdo sincronizável, busca e
- * funde a versão da nuvem a cada [onUnlocked] e num `409`. Todo o trabalho de rede roda em [scope]; a lista nunca espera.
+ * funde a versão da nuvem a cada [onUnlocked] e num `409`. Todo o trabalho de rede roda em [outer], limitado a um fio; a lista nunca espera.
  * As funções suspensas (para as telas) lançam a falha depois de mostrá-la em [status]. [clockSeconds] em segundos.
  */
 class CloudSync(
     internal val repo: VaultRepository,
     internal val client: CloudClient,
     internal val crypto: CloudCrypto = CloudCrypto,
-    scope: CoroutineScope,
+    outer: CoroutineScope,
     internal val clockSeconds: () -> Long,
     diagnostics: Diagnostics? = null,
 ) {
     // O estado simples abaixo (synced, seen, failures, pending) só é tocado com no máximo uma tarefa por vez, qualquer que seja o
-    // dispatcher de [scope]. O [mutex] ordena o trabalho de rede; isto cobre o resto (observador do cofre, agendamento).
+    // dispatcher de [outer]. O [mutex] ordena o trabalho de rede; isto cobre o resto (observador do cofre, agendamento).
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val scope: CoroutineScope = (scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+    private val scope: CoroutineScope = (outer.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
         // Dispatchers.Unconfined recusa (roda onde for chamado, sem pool): fica como está.
-        ?.let { d -> runCatching { d.limitedParallelism(1) }.getOrNull() }?.let { scope + it } ?: scope
+        ?.let { d -> runCatching { d.limitedParallelism(1) }.getOrNull() }?.let { outer + it } ?: outer
 
     private val mutex = Mutex()
     internal val tracker = CloudStatusTracker(repo, scope, clockSeconds, diagnostics)

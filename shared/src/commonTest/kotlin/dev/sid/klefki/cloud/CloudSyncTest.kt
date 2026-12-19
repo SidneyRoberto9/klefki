@@ -58,7 +58,7 @@ class CloudSyncTest {
         val repo = VaultRepository(FakeSecureStore()) { now() + skew }
         repo.load()
         issuers.forEach { repo.add(parsed(it)) }
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() + skew })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() + skew })
         runCurrent()
         return Phone(repo, sync)
     }
@@ -483,7 +483,7 @@ class CloudSyncTest {
         val store = FakeSecureStore(garbage)
         val repo = VaultRepository(store) { now() }
         assertEquals(LoadResult.Corrupt, repo.load())
-        val b = Phone(repo, CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() }))
+        val b = Phone(repo, CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() }))
 
         b.sync.restore(words)
         assertTrue(b.repo.writable)
@@ -520,7 +520,7 @@ class CloudSyncTest {
         val store = FakeSecureStore("isto não é json".encodeToByteArray())
         val repo = VaultRepository(store) { now() }
         repo.load()
-        val b = Phone(repo, CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() }))
+        val b = Phone(repo, CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() }))
         store.gate = CompletableDeferred()
 
         val job = launch { b.sync.restore(words) }
@@ -541,7 +541,7 @@ class CloudSyncTest {
         val store = FakeSecureStore("isto não é json".encodeToByteArray())
         val repo = VaultRepository(store) { now() }
         repo.load()
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
 
         sync.restore(words)
 
@@ -556,7 +556,7 @@ class CloudSyncTest {
         val repo = VaultRepository(store) { now() }
         repo.load()
         repo.add(parsed("AWS"))
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
         val before = store.writes
 
         sync.restore(words)
@@ -573,7 +573,7 @@ class CloudSyncTest {
         val store = FakeSecureStore(newer)
         val repo = VaultRepository(store) { now() }
         assertEquals(LoadResult.UnsupportedVersion, repo.load())
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
 
         assertFails { sync.restore(words) }
         assertFalse(repo.writable)
@@ -1035,7 +1035,7 @@ class CloudSyncTest {
         a.sync.activate()
         // Como um aparelho v0.3.1 depois de fechar um grupo: a marca de pendente fica gravada, o conteúdo é o da nuvem.
         a.repo.setCloud { it!!.copy(dirtySince = now()) }
-        val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val restarted = CloudSync(a.repo, server, outer = backgroundScope, clockSeconds = { now() })
         runCurrent()
 
         restarted.onUnlocked()
@@ -1061,7 +1061,7 @@ class CloudSyncTest {
             .replace(",\"trash\":[]", "")
         stored.versions[0] = Remote(1, CloudCrypto.seal(keys, 1, v1.encodeToByteArray()), now())
         a.repo.setCloud { it!!.copy(dirtySince = now()) }
-        val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val restarted = CloudSync(a.repo, server, outer = backgroundScope, clockSeconds = { now() })
         runCurrent()
 
         restarted.onUnlocked()
