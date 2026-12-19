@@ -8,7 +8,7 @@ import dev.sid.klefki.platform.PendingClear
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
-import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.totp.TotpGenerator
 import dev.sid.klefki.ui.components.COPIED_MILLIS
 import dev.sid.klefki.ui.screens.groups.GroupSuggestion
 import dev.sid.klefki.ui.screens.groups.groupSuggestion
@@ -38,11 +38,14 @@ import kotlin.math.abs
 sealed interface CodesItem {
     val key: String
 
-    /** [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). */
+    /**
+     * [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). Sem os segundos
+     * restantes de propósito: eles mudam a cada segundo e a linha os lê do relógio ([CodesState.tick]), então a
+     * lista fica igual entre as viradas de período.
+     */
     data class Row(
         val account: Account,
         val code: String?,
-        val secondsLeft: Int,
         val copied: Boolean,
         val inSingleServiceGroup: Boolean = false,
         val inGroup: Boolean = false,
@@ -79,8 +82,8 @@ class CodesState(
     /** A busca aberta vive aqui (e não na tela) para sobreviver a ir e voltar de outra tela. */
     val searching = MutableStateFlow(false)
 
-    // Só anda com a lista sendo coletada e a Activity visível; sem coletor o pipeline todo para (ver [items]).
-    private val tick: Flow<Long> = visible.flatMapLatest { isVisible ->
+    /** Segundos desde a época, uma vez por segundo enquanto a Activity está visível; a lista de códigos e o relógio das linhas o coletam. */
+    val tick: Flow<Long> = visible.flatMapLatest { isVisible ->
         if (!isVisible) emptyFlow() else flow {
             while (true) {
                 emit(clock())
@@ -130,7 +133,7 @@ class CodesState(
         val needle = query.fold()
         val searching = needle.isNotEmpty()
         fun row(a: Account, single: Boolean, grouped: Boolean) =
-            CodesItem.Row(a, cachedCode(a, now), secondsLeft(a, now), a.id == copied, single, grouped)
+            CodesItem.Row(a, cachedCode(a, now), a.id == copied, single, grouped)
         val (pinned, rest) = vault.accounts.partition { it.pinned }
         val byGroup = rest.groupBy { it.groupId }
         val out = ArrayList<CodesItem>()
@@ -243,7 +246,7 @@ class CodesState(
     fun copy(id: String) {
         val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
         waitJob?.cancel()
-        val left = secondsLeft(account, clock())
+        val left = secondsLeftIn(account.periodSeconds, clock())
         if (account.periodSeconds > 0 && left <= COPY_WAIT_SECONDS) {
             waitJob = scope.launch {
                 delay(left * 1_000L - millis() % 1_000)
@@ -316,19 +319,23 @@ class CodesState(
         val window = if (a.periodSeconds > 0) now / a.periodSeconds else -1L
         val hit = cache[a.id]
         if (hit != null && hit.key == key && hit.window == window) return hit.code
-        val params = hit?.takeIf { it.key == key }?.params ?: runCatching { a.params() }.getOrNull()
-        val code = params?.let { runCatching { Totp.code(it, now) }.getOrNull() }
-        cache[a.id] = Cached(key, params, window, code)
+        // A chave HMAC decodificada fica com a conta: na virada do período só se assina de novo.
+        val generator = hit?.takeIf { it.key == key }?.generator ?: runCatching { TotpGenerator(a.params()) }.getOrNull()
+        val code = generator?.let { runCatching { it.code(now) }.getOrNull() }
+        cache[a.id] = Cached(key, generator, window, code)
         return code
     }
 
-    private fun secondsLeft(a: Account, now: Long) =
-        if (a.periodSeconds > 0) a.periodSeconds - (now % a.periodSeconds).toInt() else 0
+    /** A hora agora, em segundos: o ponto de partida do relógio das linhas antes do primeiro [tick]. */
+    fun clockSeconds(): Long = clock()
 
     private data class ParamsKey(val secret: String, val algorithm: HashAlgorithm, val digits: Int, val period: Int)
 
-    private class Cached(val key: ParamsKey, val params: TotpParams?, val window: Long, val code: String?)
+    private class Cached(val key: ParamsKey, val generator: TotpGenerator?, val window: Long, val code: String?)
 }
+
+/** Segundos até a conta de período [period] trocar de código; 0 para uma conta sem período. */
+internal fun secondsLeftIn(period: Int, now: Long): Int = if (period > 0) period - (now % period).toInt() else 0
 
 internal fun backupReminderDue(vault: Vault, dismissedAt: Long?, now: Long): Boolean {
     if (vault.accounts.isEmpty() || vault.cloud?.enabled == true) return false

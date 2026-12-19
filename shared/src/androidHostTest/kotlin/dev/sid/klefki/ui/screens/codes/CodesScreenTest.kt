@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -125,6 +126,18 @@ class CodesScreenTest {
         onNodeWithText("Códigos").assertExists()
         assertEquals(SERVICES.size, onAllNodesWithTag("account-row").fetchSemanticsNodes().size)
         capture("codes-1-1-default")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theRowTimerFollowsTheClockEachSecond() = runComposeUiTest {
+        val f = Fixture(listOf("GitHub" to "sid"), NORMAL)
+        setContent { Phone { CodesScreen(f.app.codes, f.app) } }
+        waitForIdle()
+        onNodeWithText("18 s").assertExists()
+
+        f.now = NORMAL + 1
+        waitUntil(timeoutMillis = 3_000) { onAllNodesWithText("17 s").fetchSemanticsNodes().isNotEmpty() }
         f.scope.cancel()
     }
 

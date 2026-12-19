@@ -74,14 +74,54 @@ class CodesStateTest {
         val s = setup()
         s.add("GitHub", "sid")
         assertEquals("287082", s.rows().single().code)
-        assertEquals(1, s.rows().single().secondsLeft)
+        assertEquals(1, secondsLeftIn(30, s.now))
 
         s.now = 60
         advanceTimeBy(1_000)
         runCurrent()
         val row = s.rows().single()
         assertTrue(row.code != "287082")
-        assertEquals(30, row.secondsLeft)
+        assertEquals(30, secondsLeftIn(row.account.periodSeconds, s.now))
+    }
+
+    @Test
+    fun theListStaysEqualAcrossTicksInsideAPeriod() = runTest {
+        val s = setup()
+        s.now = 40
+        s.add("GitHub", "sid")
+        s.add("Figma", "x")
+        advanceTimeBy(1_000)
+        runCurrent()
+        val before = s.state.items.value
+
+        s.now = 41
+        advanceTimeBy(1_000)
+        runCurrent()
+        s.now = 42
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertEquals(before, s.state.items.value)
+    }
+
+    @Test
+    fun theHmacKeyIsDecodedOncePerAccountAcrossPeriods() = runTest {
+        val s = setup()
+        s.now = 40
+        val decodesBefore = Totp.keyDecodes
+        s.add("GitHub", "sid")
+        s.add("Figma", "x")
+        val firstCodes = s.rows().map { it.code }
+
+        s.now = 70
+        advanceTimeBy(1_000)
+        runCurrent()
+        s.now = 100
+        advanceTimeBy(1_000)
+        runCurrent()
+
+        assertTrue(s.rows().first().code != firstCodes.first())
+        assertEquals(2, Totp.keyDecodes - decodesBefore)
     }
 
     @Test
@@ -229,7 +269,7 @@ class CodesStateTest {
         s.visible.value = true
         runCurrent()
         assertTrue(s.rows().single().code != "287082")
-        assertEquals(30, s.rows().single().secondsLeft)
+        assertEquals(30, secondsLeftIn(30, s.now))
     }
 
     @Test
@@ -269,15 +309,15 @@ class CodesStateTest {
         var rows = s.rows().associateBy { it.account.issuer }
         assertTrue(rows.getValue("Curto").code != before["Curto"])
         assertEquals(before["Longo"], rows.getValue("Longo").code)
-        assertEquals(30, rows.getValue("Curto").secondsLeft)
-        assertEquals(30, rows.getValue("Longo").secondsLeft)
+        assertEquals(30, secondsLeftIn(rows.getValue("Curto").account.periodSeconds, s.now))
+        assertEquals(30, secondsLeftIn(rows.getValue("Longo").account.periodSeconds, s.now))
 
         s.now = 120
         advanceTimeBy(1_000)
         runCurrent()
         rows = s.rows().associateBy { it.account.issuer }
         assertTrue(rows.getValue("Longo").code != before["Longo"])
-        assertEquals(60, rows.getValue("Longo").secondsLeft)
+        assertEquals(60, secondsLeftIn(rows.getValue("Longo").account.periodSeconds, s.now))
     }
 
     @Test

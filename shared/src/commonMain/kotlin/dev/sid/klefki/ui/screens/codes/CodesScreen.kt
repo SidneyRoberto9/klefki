@@ -26,6 +26,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -132,6 +133,9 @@ fun CodesScreen(state: CodesState, app: AppState) {
         }
     }
     LaunchedEffect(state) { state.checkClock() }
+    // Os segundos restantes de cada linha saem daqui; só o relógio da linha o lê, a lista de itens não muda a cada segundo.
+    val clockNow = remember(state) { mutableLongStateOf(state.clockSeconds()) }
+    LaunchedEffect(state) { state.tick.collect { clockNow.longValue = it } }
     LaunchedEffect(notice) {
         if (notice != null) {
             // Este recado traz o Desfazer: o tempo acompanha a acessibilidade.
@@ -302,7 +306,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                                     AccountRow(
                                         account = item.account,
                                         code = item.code.orEmpty(),
-                                        secondsLeft = item.secondsLeft,
+                                        secondsLeft = { secondsLeftIn(item.account.periodSeconds, clockNow.longValue) },
                                         copied = item.copied,
                                         inSingleServiceGroup = item.inSingleServiceGroup,
                                         // Segredo inválido não gera código: o toque abre a edição em vez de copiar.

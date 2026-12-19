@@ -46,15 +46,33 @@ class TotpParams(
 object Totp {
     private val hmac = CryptographyProvider.Default.get(HMAC)
 
-    fun code(params: TotpParams, epochSeconds: Long): String {
+    /** How many HMAC keys were decoded; tests use it to see that a generator reuses its key. A plain counter: only tests read it. */
+    internal var keyDecodes = 0
+        private set
+
+    fun code(params: TotpParams, epochSeconds: Long): String = TotpGenerator(params).code(epochSeconds)
+
+    internal fun decodeKey(params: TotpParams): HMAC.Key {
+        keyDecodes++
         val digest = when (params.algorithm) {
             HashAlgorithm.SHA1 -> SHA1
             HashAlgorithm.SHA256 -> SHA256
             HashAlgorithm.SHA512 -> SHA512
         }
+        return hmac.keyDecoder(digest).decodeFromByteArrayBlocking(HMAC.Key.Format.RAW, params.secret)
+    }
+}
+
+/**
+ * The codes of one account. The HMAC key is decoded once, when this is built, and every [code] reuses it, so the next
+ * period window of the same account costs one signature and no key decoding. Holds the secret: drop it when the vault locks.
+ */
+class TotpGenerator(private val params: TotpParams) {
+    private val key = Totp.decodeKey(params)
+
+    fun code(epochSeconds: Long): String {
         val counter = epochSeconds / params.periodSeconds
         val message = ByteArray(8) { (counter shr (56 - 8 * it)).toByte() }
-        val key = hmac.keyDecoder(digest).decodeFromByteArrayBlocking(HMAC.Key.Format.RAW, params.secret)
         val h = key.signatureGenerator().generateSignatureBlocking(message)
         val offset = h.last().toInt() and 0x0F
         val bin = ((h[offset].toInt() and 0x7F) shl 24) or
