@@ -12,6 +12,7 @@ interface Platform {
     val clipboard: Clipboard
     val camera: CameraAccess
     val qrScanner: QrScannerView
+    val qrImage: QrImageReader
     val networkTime: NetworkTime
     val clockSettings: ClockSettings
     val files: Files
@@ -59,6 +60,24 @@ enum class CameraStatus { Granted, Denied, DeniedForever }
 fun interface QrScannerView {
     @Composable
     fun Content(modifier: Modifier, torch: Boolean, onScan: (String) -> Unit)
+}
+
+/** Lets the user pick a picture (system photo picker, no storage permission) and reads the QR code in it. */
+interface QrImageReader {
+    suspend fun pick(): QrImageResult
+}
+
+sealed interface QrImageResult {
+    /** The user closed the picker. */
+    data object Canceled : QrImageResult
+
+    /** The picture was read and holds no QR code. */
+    data object NoQr : QrImageResult
+
+    /** The picture could not be opened or decoded. */
+    data object Unreadable : QrImageResult
+
+    data class Found(val text: String) : QrImageResult
 }
 
 interface NetworkTime {

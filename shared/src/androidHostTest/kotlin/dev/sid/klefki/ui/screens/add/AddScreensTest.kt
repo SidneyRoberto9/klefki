@@ -33,6 +33,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.App
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.platform.CameraStatus
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.testing.FakeCameraAccess
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.HashAlgorithm
@@ -255,6 +256,74 @@ class AddScreensTest {
         onNodeWithText("Sem QR? Digitar chave").performClick()
         waitForIdle()
         assertEquals(listOf(Route.Codes, Route.EnterKey), f.app.stack.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aQrPickedFromAPictureIsPreviewedLikeACameraScanAndWarnsToDeleteIt() = runComposeUiTest {
+        val f = Fixture(seed = SEEDED)
+        f.platform.qrImage.result = QrImageResult.Found(GITHUB)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.qrImage.picks)
+        onNodeWithText("Conta encontrada").assertExists()
+        onNodeWithText("Apague a imagem depois: o QR guarda o segredo da conta.").assertExists()
+        capture("add-3-4-found-image")
+
+        onNodeWithText("Salvar conta").performClick()
+        waitForIdle()
+        assertEquals(6, f.accounts.size)
+        onNodeWithText("GitHub adicionada").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aPictureWithoutAQrShowsAShortMessageAndACanceledPickerShowsNothing() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        onNodeWithText("Conta encontrada").assertDoesNotExist()
+        onNodeWithText("Não encontramos um QR nessa imagem. Tente uma captura mais nítida.").assertDoesNotExist()
+
+        f.platform.qrImage.result = QrImageResult.NoQr
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        onNodeWithText("Não encontramos um QR nessa imagem. Tente uma captura mais nítida.").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aGoogleExportPictureGoesToTheImport() = runComposeUiTest {
+        val f = Fixture()
+        f.platform.qrImage.result = QrImageResult.Found(MIGRATION)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(listOf("B"), f.app.pendingImport?.accounts?.map { it.issuer })
+        assertEquals(Route.Import, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theDeniedCameraScreenStillOffersThePicture() = runComposeUiTest {
+        val f = Fixture(CameraStatus.DeniedForever)
+        f.platform.qrImage.result = QrImageResult.Found(GITHUB)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Sem acesso à câmera").assertExists()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.qrImage.picks)
+        onNodeWithText("Conta encontrada").assertExists()
         f.scope.cancel()
     }
 
