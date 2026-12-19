@@ -262,7 +262,7 @@ class CodesState(
         scheduleClear(secret, clock())
         val seconds = repo.vault.value.settings.clipboardClearSeconds
         return if (seconds > 0) {
-            "Segredo copiado. A área de transferência será limpa em $seconds s ou quando você voltar ao Klefki."
+            "Segredo copiado. Cole e depois limpe a área de transferência. O Klefki também tenta limpar quando você voltar a ele."
         } else {
             "Segredo copiado. A limpeza automática da área de transferência está desligada."
         }

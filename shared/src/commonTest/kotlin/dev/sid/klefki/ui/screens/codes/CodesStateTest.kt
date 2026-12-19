@@ -310,7 +310,7 @@ class CodesStateTest {
     fun copyingTheSecretWarnsThatItWasCopiedAndWillBeCleared() = runTest {
         val s = setup()
         assertEquals(
-            "Segredo copiado. A área de transferência será limpa em 30 s ou quando você voltar ao Klefki.",
+            "Segredo copiado. Cole e depois limpe a área de transferência. O Klefki também tenta limpar quando você voltar a ele.",
             s.state.copySecret("ABC"),
         )
     }
