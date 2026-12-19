@@ -14,6 +14,8 @@ import dev.sid.klefki.platform.LocalPrefs
 import dev.sid.klefki.platform.NetworkTime
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.platform.QrImageReader
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
 import dev.sid.klefki.vault.SecureStore
@@ -140,6 +142,16 @@ class FakeQrScanner : QrScannerView {
     }
 }
 
+/** O seletor de imagem de mentira: devolve [result] (o que o usuário escolheu) e conta quantas vezes abriu. */
+class FakeQrImage(var result: QrImageResult = QrImageResult.Canceled) : QrImageReader {
+    var picks = 0
+
+    override suspend fun pick(): QrImageResult {
+        picks++
+        return result
+    }
+}
+
 class FakeNetworkTime(var offset: Long? = null) : NetworkTime {
     /** Quando não nulo, a leitura lança (o serviço de hora do sistema falhou). */
     var error: Exception? = null
@@ -238,6 +250,7 @@ class FakePlatform(
     override val localPrefs: FakeLocalPrefs = FakeLocalPrefs(),
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
     override val qrScanner: FakeQrScanner = FakeQrScanner(),
+    override val qrImage: FakeQrImage = FakeQrImage(),
     override val relay: FakeRelayClient = FakeRelayClient(),
     override val cloud: FakeCloudClient = FakeCloudClient(),
     override val deviceName: String = "Pixel de teste",

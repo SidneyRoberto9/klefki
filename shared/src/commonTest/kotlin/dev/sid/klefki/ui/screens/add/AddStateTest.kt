@@ -2,6 +2,7 @@ package dev.sid.klefki.ui.screens.add
 
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
@@ -91,6 +92,29 @@ class AddStateTest {
     fun aGoogleExportQrCarriesItsAccountsToTheImport() = runTest {
         val r = assertIs<ScanResult.Migration>(setup().add.onScan(MIGRATION))
         assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun aQrFoundInAPictureGoesThroughTheSamePathAsTheCamera() = runTest {
+        val s = setup()
+        assertEquals(s.add.onScan(GITHUB), s.add.onImage(QrImageResult.Found(GITHUB)))
+        s.repo.add(parsed())
+        assertIs<ScanResult.Duplicate>(s.add.onImage(QrImageResult.Found(GITHUB)))
+        assertEquals(s.add.onScan("https://example.com"), s.add.onImage(QrImageResult.Found("https://example.com")))
+    }
+
+    @Test
+    fun aGoogleExportQrInAPictureCarriesItsAccountsToTheImport() = runTest {
+        val r = assertIs<ScanResult.Migration>(setup().add.onImage(QrImageResult.Found(MIGRATION)))
+        assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun aPictureWithoutAQrOrUnreadableExplainsAndACanceledPickerSaysNothing() = runTest {
+        val add = setup().add
+        assertEquals(ScanResult.Invalid("Não encontramos um QR nessa imagem. Tente uma captura mais nítida."), add.onImage(QrImageResult.NoQr))
+        assertEquals(ScanResult.Invalid("Não foi possível abrir essa imagem."), add.onImage(QrImageResult.Unreadable))
+        assertNull(add.onImage(QrImageResult.Canceled))
     }
 
     @Test

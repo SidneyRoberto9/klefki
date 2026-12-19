@@ -7,6 +7,7 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
@@ -18,6 +19,8 @@ import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 
 private const val INVALID_QR = "Este QR não é de uma conta 2FA. Use o QR da verificação em duas etapas."
+private const val NO_QR_IMAGE = "Não encontramos um QR nessa imagem. Tente uma captura mais nítida."
+private const val UNREADABLE_IMAGE = "Não foi possível abrir essa imagem."
 private const val MIGRATION_PREFIX = "otpauth-migration://"
 
 internal const val SAVE_FAILED = "Não foi possível salvar a conta."
@@ -44,6 +47,14 @@ class AddState(private val repo: VaultRepository) {
             onSuccess = { p -> repo.findDuplicate(p)?.let { ScanResult.Duplicate(p, it) } ?: ScanResult.Found(p) },
             onFailure = { ScanResult.Invalid(if (it is OtpAuthError.Hotp || it is OtpAuthError.BadParameter) it.message.orEmpty() else INVALID_QR) },
         )
+    }
+
+    /** O QR de uma imagem escolhida segue o mesmo caminho do da câmera; null quando o usuário fechou o seletor. */
+    fun onImage(r: QrImageResult): ScanResult? = when (r) {
+        QrImageResult.Canceled -> null
+        QrImageResult.NoQr -> ScanResult.Invalid(NO_QR_IMAGE)
+        QrImageResult.Unreadable -> ScanResult.Invalid(UNREADABLE_IMAGE)
+        is QrImageResult.Found -> onScan(r.text)
     }
 
     private fun migration(uri: String): ScanResult = runCatching { GoogleMigration.parse(uri) }.fold(
