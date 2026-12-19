@@ -543,6 +543,7 @@ export const createBackground = (deps: Deps) => {
       idx = nextIndex(session);
       ch = await requestChannel(session.route, idx);
       await updateSession(session.channel, (x) => ({ ...x, seq: idx + 1 }));
+      if (mine !== seq) return { ok: false, error: "superseded" }; // a newer request started during those awaits; `cur` is still empty, so it could not cancel this one
     }
     const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, ch, idx, state: "waiting", ctl: new AbortController() };
     cur = r;

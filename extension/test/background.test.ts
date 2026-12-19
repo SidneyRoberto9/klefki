@@ -967,6 +967,34 @@ test("v2: unanswered requests use at most two channels ahead of the last answer"
   assert.deepEqual(chs, [c0, c1, c1, c1]);
 });
 
+test("v2: a request superseded while it reserves its channel never reaches the phone", async () => {
+  const { e, phone } = await pairV2();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  const set = e.store.set.bind(e.store);
+  let release!: () => void;
+  const held = new Promise<void>((ok) => (release = ok));
+  let reserving = false;
+  e.store.set = async (k, v) => {
+    if (k === "session" && !reserving) {
+      reserving = true;
+      await held;
+    }
+    return set(k, v);
+  };
+  const base = e.relay.count("PUT", "req");
+  const first = e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await until(() => reserving, "first request reserving its channel");
+  const second = (await e.bg.handle({ type: "request", tabId: 2, origin: "https://gitlab.com" })) as RequestReply;
+  assert.equal(second.ok, true);
+  await until(() => e.relay.count("PUT", "req") === base + 1, "second request on the relay");
+  release();
+  assert.deepEqual(await first, { ok: false, error: "superseded" });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(e.relay.count("PUT", "req"), base + 1, "the superseded request put nothing on the relay");
+  await readReqV2(e, phone, 0);
+});
+
 test("v2: the phone's revoked answer forgets the session and the popup says so until a new pairing", async () => {
   const { e, phone } = await pairV2();
   const id = await request(e, 7, "https://github.com");
