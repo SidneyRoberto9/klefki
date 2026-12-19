@@ -625,8 +625,8 @@ class VaultRepositoryTest {
                     account("bad-chars", secret = "1!?"),
                     account("empty", secret = ""),
                     account("padding-only", secret = "===="),
-                    account("digits", digits = 7),
-                    account("period", period = 45),
+                    account("digits", digits = 11),
+                    account("period", period = 121),
                 ),
             ),
         )

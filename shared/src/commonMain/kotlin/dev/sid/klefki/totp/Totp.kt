@@ -17,8 +17,14 @@ class TotpParams(
 ) {
     init {
         require(secret.isNotEmpty()) { "Não foi possível usar um segredo vazio." }
-        require(digits == 6 || digits == 8) { "Não foi possível usar essa quantidade de dígitos." }
-        require(periodSeconds == 30 || periodSeconds == 60) { "Não foi possível usar esse período." }
+        require(digits in DIGITS) { "Não foi possível usar essa quantidade de dígitos." }
+        require(periodSeconds in PERIODS) { "Não foi possível usar esse período." }
+    }
+
+    companion object {
+        /** O que o gerador aceita (esquema 2 do cofre): o QR, os importadores e a entrada manual seguem estes limites. */
+        val DIGITS = 6..10
+        val PERIODS = 15..120
     }
 
     override fun equals(other: Any?) = other is TotpParams &&
@@ -55,7 +61,7 @@ object Totp {
             ((h[offset + 1].toInt() and 0xFF) shl 16) or
             ((h[offset + 2].toInt() and 0xFF) shl 8) or
             (h[offset + 3].toInt() and 0xFF)
-        var mod = 1
+        var mod = 1L
         repeat(params.digits) { mod *= 10 }
         return (bin % mod).toString().padStart(params.digits, '0')
     }

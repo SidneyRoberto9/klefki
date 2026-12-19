@@ -214,8 +214,8 @@ object Importers {
         } else {
             HashAlgorithm.SHA1
         }
-        val digits = if (o.has("digits")) o.int("digits").let { d -> if (d == 6 || d == 8) d else digitsRejected(d) } else 6
-        val period = if (o.has("period")) o.int("period").let { p -> if (p == 30 || p == 60) p else periodRejected(p) } else 30
+        val digits = if (o.has("digits")) o.int("digits").let { d -> if (d != null && d in TotpParams.DIGITS) d else digitsRejected(d) } else 6
+        val period = if (o.has("period")) o.int("period").let { p -> if (p != null && p in TotpParams.PERIODS) p else periodRejected(p) } else 30
         return TotpParams(bytes, algorithm, digits, period)
     }
 

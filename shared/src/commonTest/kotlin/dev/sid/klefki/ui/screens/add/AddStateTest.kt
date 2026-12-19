@@ -65,7 +65,7 @@ class AddStateTest {
     @Test
     fun anUnsupportedParameterIsNamedInTheMessage() = runTest {
         val add = setup().add
-        listOf("digits=7" to "dígitos", "period=15" to "período", "algorithm=MD5" to "algoritmo").forEach { (q, name) ->
+        listOf("digits=11" to "dígitos", "period=10" to "período", "algorithm=MD5" to "algoritmo").forEach { (q, name) ->
             val r = add.onScan("otpauth://totp/Beta:bob?secret=JBSWY3DPEHPK3PXP&$q")
             assertEquals(ScanResult.Invalid("Não foi possível usar o parâmetro $name."), r)
         }

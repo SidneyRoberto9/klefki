@@ -29,6 +29,13 @@ class OtpAuthUriTest {
     }
 
     @Test
+    fun digitsFrom6To10AndPeriodsFrom15To120() {
+        assertEquals(TotpParams(secret, HashAlgorithm.SHA1, 7, 15), ok("otpauth://totp/x?secret=$s&digits=7&period=15").params)
+        assertEquals(TotpParams(secret, HashAlgorithm.SHA1, 10, 120), ok("otpauth://totp/x?secret=$s&digits=10&period=120").params)
+        assertEquals(TotpParams(secret, HashAlgorithm.SHA1, 9, 45), ok("otpauth://totp/x?secret=$s&digits=9&period=45").params)
+    }
+
+    @Test
     fun issuerOnlyInLabel() {
         val a = ok("otpauth://totp/AWS:root?secret=$s")
         assertEquals("AWS", a.issuer)
@@ -53,8 +60,10 @@ class OtpAuthUriTest {
         assertIs<OtpAuthError.Hotp>(err("otpauth://hotp/x?secret=$s"))
         assertIs<OtpAuthError.MissingSecret>(err("otpauth://totp/x"))
         assertIs<OtpAuthError.BadSecret>(err("otpauth://totp/x?secret=!!!"))
-        assertEquals("digits", (err("otpauth://totp/x?secret=$s&digits=7") as OtpAuthError.BadParameter).name)
-        assertEquals("period", (err("otpauth://totp/x?secret=$s&period=45") as OtpAuthError.BadParameter).name)
+        assertEquals("digits", (err("otpauth://totp/x?secret=$s&digits=5") as OtpAuthError.BadParameter).name)
+        assertEquals("digits", (err("otpauth://totp/x?secret=$s&digits=11") as OtpAuthError.BadParameter).name)
+        assertEquals("period", (err("otpauth://totp/x?secret=$s&period=14") as OtpAuthError.BadParameter).name)
+        assertEquals("period", (err("otpauth://totp/x?secret=$s&period=121") as OtpAuthError.BadParameter).name)
         assertEquals("algorithm", (err("otpauth://totp/x?secret=$s&algorithm=MD5") as OtpAuthError.BadParameter).name)
         assertIs<OtpAuthError.NotOtpAuth>(err("https://x"))
     }
