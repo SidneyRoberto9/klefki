@@ -18,7 +18,7 @@ const REQ_TTL = 60_000; // a request is valid for 60 s from its ts
 const RESET_AFTER = 60_000; // finished states fall back to idle
 const POLL_WAIT = 20; // relay long-poll, seconds
 const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept; doubles while it is the same blob
-const BACKOFF_MAX = 8_000;
+const BACKOFF_MAX = 12_000;
 const RETRY = 3_000; // relay errors while pairing
 const WRITE_TIMEOUT = 5_000; // PUT / DELETE
 const POLL_TIMEOUT = 27_000; // Chrome ends a worker whose fetch has been waiting 30 s: stay under it
@@ -80,7 +80,7 @@ export const createBackground = (deps: Deps) => {
       signal.addEventListener("abort", () => (deps.clearTimeout(h), done()), { once: true });
     });
 
-  // After a blob we did not accept: look again after 1, 2, 4, 8 s while the slot holds the same blob, 1 s when it changes.
+  // After a blob we did not accept: look again after 1, 2, 4, 8, 12 s while the slot holds the same blob, 1 s when it changes.
   const backoff = () => {
     let seen: string | undefined;
     let wait = BACKOFF / 2;
@@ -254,10 +254,10 @@ export const createBackground = (deps: Deps) => {
 
   const cancelCurrent = () => {
     const r = cur;
-    if (!r) return;
+    if (!r) return Promise.resolve();
     const open = r.state === "waiting" || r.state === "offline";
     drop(r);
-    if (open) deps.tabs.sendMessage(r.tabId, { type: "cancelled" }).catch(() => {});
+    return open ? deps.tabs.sendMessage(r.tabId, { type: "cancelled" }).then(() => {}, () => {}) : Promise.resolve();
   };
 
   const deliver = async (r: Req, code: string) => {
@@ -287,7 +287,12 @@ export const createBackground = (deps: Deps) => {
     // The 60 s start before the PUT: a relay that hangs cannot keep the request alive past its validity.
     r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
     if (!sent) {
+      // Recorded before the PUT, so a worker that dies in between resumes it (the 60 s still bound it); removed if the PUT fails.
+      await store.set("request", { id: r.id, tabId: r.tabId, origin: r.origin, ts: r.ts, nonce: r.nonce }).catch(() => {});
       try {
+        // Whatever an earlier request left in the answer slot goes first: the phone has not seen this request yet, so it
+        // cannot be our answer, and it would otherwise put a back-off between the phone's real answer and us.
+        await deps.fetch(`${base}/res`, { method: "DELETE", signal: within(signal, WRITE_TIMEOUT) }).catch(() => {});
         const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
         const put = await deps.fetch(`${base}/req`, {
           method: "PUT",
@@ -297,10 +302,9 @@ export const createBackground = (deps: Deps) => {
         });
         if (!put.ok) throw new Error(String(put.status));
       } catch {
+        if (cur === r) void store.del("request").catch(() => {});
         return offline();
       }
-      // From here the phone has it: a restarted worker resumes from this record instead of sending again.
-      if (live()) await store.set("request", { id: r.id, tabId: r.tabId, origin: r.origin, ts: r.ts, nonce: r.nonce }).catch(() => {});
     }
     const later = backoff();
     while (live()) {
@@ -318,7 +322,7 @@ export const createBackground = (deps: Deps) => {
         return offline();
       }
       if (!live()) return;
-      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause (1, 2, 4, 8 s).
+      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause (1, 2, 4, 8, 12 s).
       if (!msg || msg.id !== r.id || (msg.t !== "code" && msg.t !== "reject")) {
         await later(raw, signal);
         continue;
@@ -363,11 +367,11 @@ export const createBackground = (deps: Deps) => {
       return { ok: false, error: "busy" }; // its tab is still on the page that asked; a gone or moved tab holds nothing
     }
     if (mine !== seq) return { ok: false, error: "superseded" };
-    cancelCurrent();
+    const told = cancelCurrent(); // the old tab hears "cancelled" before any "arm", or the arm of a same-tab request is wiped
     const nonce = crypto.randomUUID();
     const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, state: "waiting", ctl: new AbortController() };
     cur = r;
-    deps.tabs.sendMessage(tabId, { type: "arm", nonce }, { frameId: 0 }).catch(() => {}); // no content script, no fill
+    void told.then(() => deps.tabs.sendMessage(tabId, { type: "arm", nonce }, { frameId: 0 })).catch(() => {}); // no content script, no fill
     void run(session, r);
     return { ok: true, id: r.id };
   };

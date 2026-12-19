@@ -106,7 +106,7 @@ const makeRelay = () => {
   return r;
 };
 
-const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null }) =>
+const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null; gateCancelled?: Promise<void> }) =>
   createBackground({
     store: env.store,
     fetch: env.relay.fetch as typeof fetch,
@@ -128,6 +128,7 @@ const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<ty
           env.armed.push({ tabId, nonce: msg.nonce });
           return undefined;
         }
+        if (msg.type === "cancelled" && env.gateCancelled) await env.gateCancelled;
         env.sent.push({ tabId, msg });
         env.sentOpts.push(opts);
         return msg.type === "fill" ? env.fillReply : undefined;
@@ -151,6 +152,7 @@ const setup = () => {
     fillReply: { filled: true } as { filled: boolean },
     probed: [] as number[],
     probeReply: null as { found: boolean } | null,
+    gateCancelled: undefined as Promise<void> | undefined,
     changes: 0,
   };
   return Object.assign(env, { bg: makeBg(env) });
@@ -334,7 +336,7 @@ test("reject nomatch shows nomatch and deletes the res slot", async () => {
   await phoneAnswers(e, phone, { t: "reject", id, r: "nomatch" });
   await waitState(e, "nomatch");
   assert.equal((await state(e)).site, "github-login.co");
-  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  await until(() => e.relay.count("DELETE", "res") === 2, "delete res"); // one clears the slot before the request, one consumes the answer
   assert.equal(e.sent.length, 0);
   assert.equal(e.badges.at(-1)?.[0], "");
 });
@@ -374,7 +376,7 @@ test("a code is filled only through the tab on the same origin and shows filled 
   assert.deepEqual(e.sent, [{ tabId: 7, msg: { type: "fill", code: "482913", origin: "https://github.com", nonce: e.armed[0].nonce } }]);
   assert.deepEqual(e.sentOpts, [{ frameId: 0 }]); // top frame only
   assert.deepEqual(e.badges.at(-1), [" ", OK]);
-  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  await until(() => e.relay.count("DELETE", "res") === 2, "delete res"); // one clears the slot before the request, one consumes the answer
   // the filled state fades back to idle
   e.clock.advance(60_000);
   await waitState(e, "idle");
@@ -443,7 +445,7 @@ test("a response with a foreign id is ignored and the request keeps waiting", as
   await new Promise((r) => setTimeout(r, 50));
   assert.equal((await state(e)).state, "waiting");
   assert.equal(e.sent.length, 0);
-  assert.equal(e.relay.count("DELETE", "res"), 0);
+  assert.equal(e.relay.count("DELETE", "res"), 1, "only the clearing before the request");
   await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
   e.clock.advance(1000); // end of the back-off
   await waitState(e, "filled");
@@ -701,15 +703,58 @@ test("fill carries the nonce the tab was armed with, new for each request", asyn
   assert.notEqual(e.armed[1].nonce, e.armed[0].nonce);
 });
 
-test("a foreign blob that stays in the res slot is looked at no more than 10 times in 60 s", async () => {
+test("a foreign blob that stays in the res slot is looked at no more than 8 times in 60 s", async () => {
   const { e, phone } = await pair();
   await request(e, 1, "https://github.com");
   await readReq(e, phone);
   await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
   for (let i = 0; i < 59; i++) (e.clock.advance(1000), await settle(4));
   const gets = e.relay.count("GET", "res");
-  assert.ok(gets >= 5 && gets <= 10, `${gets} GETs`);
+  assert.ok(gets >= 5 && gets <= 8, `${gets} GETs`);
   assert.equal((await state(e)).state, "waiting");
+});
+
+test("a stale answer left in the res slot is cleared before the request goes out, so the real answer is delivered at once", async () => {
+  const { e, phone } = await pair();
+  await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
+  const id = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  assert.equal(e.relay.slots.has(`${phone.channel}/res`), false);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "filled"); // no clock advance: nothing is waiting in a back-off
+});
+
+test("the in-flight record is stored before the PUT and removed when the PUT fails", async () => {
+  const { e } = await pair();
+  e.relay.hangPut = true;
+  e.urls.set(1, "https://github.com/x");
+  const r = (await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" })) as RequestReply;
+  assert.equal(r.ok, true);
+  await until(() => e.relay.count("PUT", "req") === 1, "PUT started");
+  assert.equal((await e.store.get("request"))?.id, r.ok ? r.id : "");
+  await e.bg.handle({ type: "request:cancel" }); // frees the hung PUT
+  const down = await pair();
+  down.e.relay.down = true;
+  down.e.urls.set(1, "https://github.com/x");
+  await down.e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await waitState(down.e, "offline");
+  assert.equal(await down.e.store.get("request"), undefined, "a PUT that failed leaves no record to resume");
+});
+
+test("the cancelled for the old request of a tab reaches it before the arm of the new one", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  let release!: () => void;
+  e.gateCancelled = new Promise<void>((r) => (release = r));
+  const armed = e.armed.length;
+  e.urls.set(1, "https://github.com/other");
+  await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await settle(30);
+  assert.equal(e.armed.length, armed, "arm waits for the cancelled to be delivered");
+  release();
+  await until(() => e.armed.length === armed + 1, "arm after cancelled");
+  assert.equal(e.sent.at(-1)!.msg.type, "cancelled");
 });
 
 // ---------- fix round ----------
