@@ -81,10 +81,20 @@ class BackupStateTest {
 
     @Test
     fun aTwelveCharacterMatchingPasswordIsStrongAndExportable() {
-        val c = checkPasswords("123456789012", "123456789012")
+        val c = checkPasswords("cavalo-bateria-9", "cavalo-bateria-9")
         assertTrue(c.canExport)
         assertEquals("Tamanho OK", c.hint)
         assertEquals(1f, c.progress)
+    }
+
+    @Test
+    fun longButTrivialPasswordsAreRefusedWithAReason() {
+        listOf("aaaaaaaaaaaa", "123456789012", "012345678901", "987654321098", "abcdefghijkl", "abababababab", "Password1234", "senha1234567").forEach { weak ->
+            val c = checkPasswords(weak, weak)
+            assertFalse(c.canExport, weak)
+            assertFalse(c.strong, weak)
+            assertEquals(TRIVIAL_PASSWORD, c.hint, weak)
+        }
     }
 
     @Test
