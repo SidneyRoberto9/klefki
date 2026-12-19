@@ -52,6 +52,7 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.screens.codes.CodesItem
 import dev.sid.klefki.ui.capture
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
@@ -163,7 +164,7 @@ class AccountScreensTest {
         onAllNodesWithTag("account-row")[0].performTouchInput { longClick() }
         waitForIdle()
         assertEquals(Route.AccountActions(f.id("GitHub")), f.app.route.value)
-        listOf("Copiar código", "Editar", "Mover para grupo", "Mostrar segredo", "Pede o desbloqueio", "Reordenar contas", "Excluir")
+        listOf("Copiar código", "Editar", "Fixar no topo", "Mover para grupo", "Mostrar segredo", "Pede o desbloqueio", "Reordenar contas", "Excluir")
             .forEach { onNodeWithText(it).assertExists() }
         capture("account-4-1-actions")
         // A linha da conta fica acesa por cima do véu: o véu tem um vão exatamente onde ela está.
@@ -205,6 +206,26 @@ class AccountScreensTest {
     }
 
     @Test
+    fun pinningFromTheSheetPutsTheAccountOnTopAndTheSheetThenOffersToUnpin() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.AccountActions(f.id("AWS")))
+        show(f)
+        onNodeWithText("Fixar no topo").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        assertEquals(true, f.accounts.first { it.issuer == "AWS" }.pinned)
+        assertEquals("AWS", f.app.codes.items.value.filterIsInstance<CodesItem.Row>().first().account.issuer)
+
+        f.open(Route.AccountActions(f.id("AWS")))
+        waitForIdle()
+        onNodeWithText("Fixar no topo").assertDoesNotExist()
+        onNodeWithText("Desafixar").performClick()
+        waitForIdle()
+        assertEquals(false, f.accounts.first { it.issuer == "AWS" }.pinned)
+        f.scope.cancel()
+    }
+
+    @Test
     fun movingToAGroupPutsTheAccountThereAndMovingOutTakesItBack() = runComposeUiTest {
         val f = Fixture()
         runBlocking { f.app.groups.save(null, "Trabalho", listOf(f.id("AWS"))) }
@@ -229,6 +250,45 @@ class AccountScreensTest {
     }
 
     @Test
+    fun theTrashScreenFromSettingsRestoresDeletesForeverAndEmpties() = runComposeUiTest {
+        val f = Fixture()
+        runBlocking { listOf("GitHub", "AWS", "Discord").forEach { f.app.account.delete(f.id(it)) } }
+        f.open(Route.Settings)
+        show(f)
+        onNodeWithText("3 contas").assertExists()
+        onNodeWithText("Lixeira").performClick()
+        waitForIdle()
+        assertEquals(Route.Trash, f.app.route.value)
+        onNodeWithText("Contas excluídas ficam aqui por 90 dias. Depois somem deste e dos outros aparelhos.").assertExists()
+        onAllNodesWithText("Some em 90 dias").assertCountEquals(3)
+        capture("trash")
+
+        onNodeWithContentDescription("Restaurar GitHub").performClick()
+        waitForIdle()
+        assertEquals("GitHub", f.accounts.last().issuer) // volta no fim da lista
+        onNodeWithText("Conta GitHub restaurada").assertExists()
+
+        onNodeWithContentDescription("Apagar AWS de vez").performClick()
+        waitForIdle()
+        onNodeWithText("Apagar AWS de vez?").assertExists()
+        onNodeWithText("O segredo some deste aparelho e da nuvem. Só volta com um backup.").assertExists()
+        onNodeWithText("Apagar de vez").performClick()
+        waitForIdle()
+        assertEquals(listOf("Discord"), f.app.repo.vault.value.trash.map { it.issuer })
+        assertTrue(f.app.repo.vault.value.deleted.isNotEmpty())
+
+        onNodeWithText("Esvaziar lixeira").performClick()
+        waitForIdle()
+        onNodeWithText("Esvaziar a lixeira?").assertExists()
+        onNodeWithText("1 conta some deste aparelho e da nuvem. Só volta com um backup.").assertExists()
+        onNodeWithText("Esvaziar").performClick()
+        waitForIdle()
+        assertEquals(emptyList(), f.app.repo.vault.value.trash)
+        onNodeWithText("A lixeira está vazia").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
     fun deletingFromTheSheetAsksWithTheNameThenReturnsToTheListWithUndo() = runComposeUiTest {
         val f = Fixture()
         f.open(Route.AccountActions(f.id("GitHub")))
@@ -236,7 +296,7 @@ class AccountScreensTest {
         onNodeWithText("Excluir").performClick()
         settle()
         onNodeWithText("Excluir GitHub?").assertExists()
-        onNodeWithText("A conta deixa de gerar códigos neste aparelho", substring = true).assertExists()
+        onNodeWithText("A conta vai para a lixeira e deixa de gerar códigos. Você pode restaurá-la em Ajustes › Lixeira por 90 dias.").assertExists()
         onNodeWithText("Cancelar").performClick()
         waitForIdle()
         assertEquals(6, f.accounts.size)
@@ -250,7 +310,7 @@ class AccountScreensTest {
         settle()
         assertEquals(listOf("Google", "Cloudflare", "AWS", "Bitwarden", "Discord"), f.accounts.map { it.issuer })
         assertEquals(Route.Codes, f.app.route.value)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
 
         onNodeWithText("Desfazer").performClick()
         waitForIdle()
@@ -715,11 +775,11 @@ class AccountScreensTest {
         mainClock.autoAdvance = false
         runBlocking { f.app.account.delete(f.id("GitHub")) }
         mainClock.advanceTimeBy(50)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(8_000)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(600)
-        onAllNodesWithText("Conta GitHub excluída").assertCountEquals(0)
+        onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)
         f.scope.cancel()
     }
 

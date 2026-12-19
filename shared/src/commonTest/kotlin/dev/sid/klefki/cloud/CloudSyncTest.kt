@@ -447,7 +447,7 @@ class CloudSyncTest {
     fun restoreFromWordsIsRefusedOverAVaultFromANewerApp() = runTest {
         val server = server()
         val words = phone(server, "GitHub").sync.activate()
-        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val newer = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(newer)
         val repo = VaultRepository(store) { now() }
         assertEquals(LoadResult.UnsupportedVersion, repo.load())
@@ -922,6 +922,32 @@ class CloudSyncTest {
 
         assertEquals(1, server.versionCount())
         assertNull(a.cloud.dirtySince)
+    }
+
+    @Test
+    fun aSchema1CopyWithTheSameContentIsNotRewrittenAsSchema2() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        // A nuvem como a v0.4.0 a deixou: o mesmo conteúdo no esquema 1. Só uma mudança de verdade a leva ao esquema 2,
+        // que tira os aparelhos v0.4.0 da sincronização.
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val stored = server.vaults.getValue(keys.vaultId)
+        val v1 = VaultCodec.encode(a.repo.vault.value.syncable()).decodeToString()
+            .replace("\"version\":2", "\"version\":1")
+            .replace(",\"pinned\":false,\"pinnedUpdatedAt\":0,\"trashUpdatedAt\":0", "")
+            .replace(",\"trash\":[]", "")
+        stored.versions[0] = Remote(1, CloudCrypto.seal(keys, 1, v1.encodeToByteArray()), now())
+        a.repo.setCloud { it!!.copy(dirtySince = now()) }
+        val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
+        runCurrent()
+
+        restarted.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        assertEquals(1, server.versionCount())
+        assertEquals(v1, CloudCrypto.open(keys, 1, stored.versions.single().blob).decodeToString())
     }
 
     private fun FakeCloudClient.allVersions() = vaults.values.sumOf { it.versions.size }

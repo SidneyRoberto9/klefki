@@ -156,10 +156,11 @@ class CloudState(
         return "Nuvem restaurada · ${if (total == 1) "1 conta" else "$total contas"}, $news neste celular."
     }
 
-    /** Quantas contas a restauração da versão trouxe de volta: as que não estavam e as que voltaram a ser como eram (o carimbo de hora não conta). */
+    /** Quantas contas a restauração da versão trouxe de volta: as que não estavam e as que voltaram a ser como eram (os carimbos de hora não contam). */
     fun returnedCount(before: List<Account>, after: List<Account>): Int {
         val old = before.associateBy { it.id }
-        return after.count { a -> old[a.id]?.let { it.copy(updatedAt = 0) != a.copy(updatedAt = 0) } ?: true }
+        fun Account.stampless() = copy(updatedAt = 0, pinnedUpdatedAt = 0, trashUpdatedAt = 0)
+        return after.count { a -> old[a.id]?.let { it.stampless() != a.stampless() } ?: true }
     }
 
     /** O recado de Ajustes › Nuvem (frame 6.18): "Versão anterior restaurada. 2 contas voltaram; nada foi apagado." */

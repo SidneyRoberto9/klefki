@@ -127,7 +127,8 @@ data class EnterKeyForm(
     val secret: String = "",
     val algorithm: HashAlgorithm = HashAlgorithm.SHA1,
     val digits: Int = 6,
-    val periodSeconds: Int = 30,
+    /** Período digitado, em segundos. */
+    val period: String = "30",
 ) {
     private val key = secret.trimEnd('=')
 
@@ -146,7 +147,11 @@ data class EnterKeyForm(
             return if (key.isNotEmpty() && Base32.decode(key).isEmpty()) "A chave é curta demais. Confira se copiou ela inteira." else null
         }
 
-    val canSave: Boolean get() = issuer.isNotBlank() && key.isNotEmpty() && secretError == null
+    private val periodSeconds: Int? get() = period.trim().toIntOrNull()?.takeIf { it in TotpParams.PERIODS }
 
-    fun toParsed() = ParsedAccount(issuer.trim(), label.trim(), TotpParams(Base32.decode(key), algorithm, digits, periodSeconds))
+    val periodError: String? get() = if (periodSeconds == null) "Use um período de 15 a 120 segundos." else null
+
+    val canSave: Boolean get() = issuer.isNotBlank() && key.isNotEmpty() && secretError == null && periodError == null
+
+    fun toParsed() = ParsedAccount(issuer.trim(), label.trim(), TotpParams(Base32.decode(key), algorithm, digits, periodSeconds!!))
 }

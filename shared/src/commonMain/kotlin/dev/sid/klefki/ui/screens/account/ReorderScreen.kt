@@ -84,6 +84,9 @@ private const val DROP_MILLIS = 120
 private const val AUTOSCROLL_PX = 18f
 private const val FAILURE_MILLIS = 4_000L
 private const val LOOSE = ""
+
+// Chave do bloco das fixadas; um id de grupo (UUID) nunca tem espaço.
+private const val PINNED = " pinned"
 private const val MOVE_FAILED = "Não foi possível mover a conta."
 
 // Reordenar (frames 4.4 e 4.6): linhas de 88dp sem código, alça à direita. Levantar a linha pela alça leva 120 ms
@@ -97,7 +100,7 @@ fun ReorderScreen(app: AppState) {
     val vault by app.repo.vault.collectAsState()
     val blocks = vault.reorderBlocks()
     val ids = blocks.flatMap { it.ids }
-    val blockOf = blocks.flatMap { b -> b.ids.map { it to (b.group?.id ?: LOOSE) } }.toMap()
+    val blockOf = blocks.flatMap { b -> b.ids.map { it to if (b.pinned) PINNED else b.group?.id ?: LOOSE } }.toMap()
     val byId = vault.accounts.associateBy { it.id }
     var order by remember { mutableStateOf(ids) }
     var dragging by remember { mutableStateOf<String?>(null) }
@@ -185,13 +188,17 @@ fun ReorderScreen(app: AppState) {
         }
     }
 
-    // Cabeçalho de grupo antes do bloco; quando há grupos as soltas também ganham o seu, para não parecerem do último grupo.
+    // Cabeçalho antes do bloco (grupo ou fixadas); quando há outro bloco as soltas também ganham o seu, para não parecerem do anterior.
     val entries = buildList {
         var previous: String? = null
         order.forEach { id ->
             val block = blockOf[id] ?: return@forEach
             if (block != previous) {
-                val title = if (block == LOOSE) "sem grupo" else vault.groups.first { it.id == block }.name
+                val title = when (block) {
+                    LOOSE -> "sem grupo"
+                    PINNED -> "fixadas"
+                    else -> vault.groups.first { it.id == block }.name
+                }
                 if (block != LOOSE || blocks.size > 1) add(ReorderEntry.Header(block, title))
                 previous = block
             }

@@ -142,6 +142,14 @@ class PatternsTest {
     }
 
     @Test
+    fun sevenNineAndTenDigitCodesAreGroupedEvenly() = runComposeUiTest {
+        setContent(still { Column { CodeDigits("4829130"); CodeDigits("482913017"); CodeDigits("4829130175") } })
+        onNodeWithText("4829 130").assertExists()
+        onNodeWithText("482 913 017").assertExists()
+        onNodeWithText("48291 30175").assertExists()
+    }
+
+    @Test
     fun hiddenCodeShowsBulletsAndNeverSpeaksTheDigits() = runComposeUiTest {
         setContent(still { CodeDigits("482913", state = CodeState.Hidden) })
         onNodeWithText("••• •••").assertContentDescriptionEquals("Código oculto. Toque para mostrar.")

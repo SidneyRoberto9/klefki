@@ -27,7 +27,7 @@ const names = {
   "chevron-up": "chevron-up", "chevron-down": "chevron-down", folder: "folder",
   "folder-plus": "folder-plus", "folder-input": "folder-input", ungroup: "ungroup",
   camera: "camera", laptop: "laptop", globe: "globe", send: "send", unlink: "unlink",
-  puzzle: "puzzle", "scan-face": "scan-face", smartphone: "smartphone", link: "link", cloud: "cloud", "cloud-off": "cloud-off", history: "history",
+  puzzle: "puzzle", "scan-face": "scan-face", smartphone: "smartphone", link: "link", cloud: "cloud", "cloud-off": "cloud-off", history: "history", pin: "pin", "pin-off": "pin-off",
 };
 
 const attrs = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)=["']([^"']*)["']/g)].map((m) => [m[1], m[2]]));

@@ -145,7 +145,7 @@ class AccountStateTest {
     }
 
     @Test
-    fun deletingRemovesTheAccountAndUndoPutsItBackAtTheSameSpot() = runTest {
+    fun deletingMovesTheAccountToTheTrashAndUndoPutsItBackAtTheSameSpot() = runTest {
         val s = setup()
         s.add("A", "a")
         s.add("B", "b")
@@ -153,12 +153,33 @@ class AccountStateTest {
         val b = s.accounts()[1]
         s.account.delete(b.id)
         assertEquals(listOf("A", "C"), s.accounts().map { it.issuer })
+        assertEquals(listOf(b.id), s.repo.vault.value.trash.map { it.id })
+        assertEquals(emptyMap(), s.repo.vault.value.deleted)
         val notice = s.account.deleted.value
         assertEquals(DeletedAccount(b, 1), notice)
         s.account.undoDelete(notice!!)
         assertEquals(listOf("A", "B", "C"), s.accounts().map { it.issuer })
-        assertEquals(b, s.accounts()[1].copy(updatedAt = b.updatedAt)) // o carimbo avança: volta depois da marca de apagado
+        assertEquals(emptyList(), s.repo.vault.value.trash)
+        assertEquals(b, s.accounts()[1].copy(updatedAt = b.updatedAt, trashUpdatedAt = b.trashUpdatedAt)) // só os carimbos andam
         assertNull(s.account.deleted.value)
+    }
+
+    @Test
+    fun theTrashRestoresDeletesForeverAndEmpties() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        s.add("C", "c")
+        val (a, b, c) = s.accounts()
+        listOf(a, b, c).forEach { s.account.delete(it.id) }
+        assertTrue(s.account.restore(b.id))
+        assertEquals(listOf("B"), s.accounts().map { it.issuer })
+        assertTrue(s.account.deleteForever(a.id))
+        assertEquals(listOf(c.id), s.repo.vault.value.trash.map { it.id })
+        assertTrue(a.id in s.repo.vault.value.deleted)
+        assertTrue(s.account.emptyTrash())
+        assertEquals(emptyList(), s.repo.vault.value.trash)
+        assertTrue(c.id in s.repo.vault.value.deleted)
     }
 
     @Test
@@ -238,6 +259,32 @@ class AccountStateTest {
         val blocks = s.repo.vault.value.reorderBlocks()
         assertEquals(shown, blocks.flatMap { it.ids })
         assertEquals(listOf("g1", "g0", null), blocks.map { it.group?.id })
+    }
+
+    @Test
+    fun pinnedAccountsComeFirstInTheCodesListAndInTheirOwnReorderBlock() = runTest {
+        val s = setup()
+        val (a, b, c) = s.mixed()
+        s.add("D", "d")
+        val d = s.accounts().last().id
+        assertTrue(s.account.setPinned(d, true))
+        assertTrue(s.account.setPinned(c, true))
+        val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
+        runCurrent()
+        // Fixadas no topo na ordem manual (c antes de d), fora do grupo; depois o grupo sem elas; depois as soltas.
+        val items = codes.items.value
+        assertEquals(listOf(c, d, a, b), items.filterIsInstance<CodesItem.Row>().map { it.account.id })
+        assertEquals(listOf(false, false, true, false), items.filterIsInstance<CodesItem.Row>().map { it.inGroup })
+        assertEquals(1, items.filterIsInstance<CodesItem.Header>().single().count)
+        val blocks = s.repo.vault.value.reorderBlocks()
+        assertEquals(listOf(listOf(c, d), listOf(a), listOf(b)), blocks.map { it.ids })
+        assertEquals(listOf(true, false, false), blocks.map { it.pinned })
+
+        assertTrue(s.account.reorder(d, listOf(d, c)))
+        assertTrue(s.account.setPinned(c, false))
+        runCurrent()
+        assertEquals(listOf(d, a, c, b), codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id })
     }
 
     @Test

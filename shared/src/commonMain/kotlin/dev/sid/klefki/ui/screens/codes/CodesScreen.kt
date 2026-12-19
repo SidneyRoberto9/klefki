@@ -326,7 +326,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
             val created = notice
             val removed = deleted
             val snack = when {
-                removed != null -> SnackSpec("Conta ${removed.account.displayName} excluída", "Desfazer") {
+                removed != null -> SnackSpec("Conta ${removed.account.displayName} na lixeira", "Desfazer") {
                     groupScope.launch {
                         if (!app.account.undoDelete(removed)) {
                             app.account.clear()

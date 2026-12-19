@@ -22,6 +22,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.account.AccountActionsSheet
+import dev.sid.klefki.ui.screens.account.TrashScreen
 import dev.sid.klefki.ui.screens.account.EditAccountScreen
 import dev.sid.klefki.ui.screens.account.ReorderScreen
 import dev.sid.klefki.ui.screens.account.ShowSecretScreen
@@ -114,6 +115,7 @@ internal fun AppRoutes(app: AppState) {
             is Route.EditAccount -> EditAccountScreen(route.id, app)
             is Route.ShowSecret -> ShowSecretScreen(route.id, app)
             Route.Reorder -> ReorderScreen(app)
+            Route.Trash -> TrashScreen(app)
             Route.Settings -> SettingsScreen(app)
             Route.ClockSync -> ClockSyncScreen(app)
             Route.ExportBackup -> ExportScreen(app)
