@@ -45,10 +45,13 @@ name. The whole thing is open source.
   start from zero.
 - **Biometric lock.** Fingerprint or face unlock, with the device PIN as fallback, and the app locks again after a
   delay you choose.
-- **Organized the way you think.** Groups that collapse, search, nicknames for accounts that share a service, and
-  drag to reorder. Service logos for the big names, initials for the rest.
-- **Easy to bring your accounts in.** Scan a QR code, type the key, or import from Google Authenticator, Aegis and
-  2FAS.
+- **Pairing you can check.** The phone and the extension show the same 6-digit code, and pairing only finishes after
+  you confirm it on both.
+- **Organized the way you think.** Groups that collapse, accounts pinned to the top, search, nicknames for accounts
+  that share a service, and drag to reorder. Service logos for the big names, initials for the rest.
+- **Easy to bring your accounts in.** Scan a QR code, read one from a picture, type the key, or import from Google
+  Authenticator, Aegis and 2FAS.
+- **Deleting is not final.** A deleted account goes to the trash for 90 days. Restore it, or erase it for good.
 - **Encrypted backups.** Export everything to one file sealed with AES-256-GCM and a key derived from your password
   (PBKDF2-SHA256, 600,000 rounds).
 - **End-to-end encrypted cloud copy.** Optional. The phone seals the vault before it leaves, the server keeps the
@@ -62,7 +65,7 @@ name. The whole thing is open source.
 
 ### Supported codes
 
-TOTP (RFC 6238) with 6 or 8 digits, a 30 or 60 second period, and SHA-1, SHA-256 or SHA-512. HOTP and Steam Guard
+TOTP (RFC 6238) with 6 to 10 digits, a period of 15 to 120 seconds, and SHA-1, SHA-256 or SHA-512. HOTP and Steam Guard
 codes are not supported: an otpauth link with other digits or periods is refused, and HOTP entries are skipped on
 import.
 
@@ -72,6 +75,12 @@ Each release has one APK per architecture. Most phones need `arm64-v8a`; older 3
 `x86_64` is for the emulator. Check the files against `SHA256SUMS.txt`.
 
 The interface is in Brazilian Portuguese.
+
+### Updating to 0.5.0
+
+Update every phone that shares the same cloud copy. Version 0.5.0 changes the vault format: a phone still on 0.4.0
+stops syncing and says the copy comes from a newer version, without overwriting anything, and it cannot open a backup
+made by 0.5.0. Computers you already paired keep working; pair them again to get the confirmation code.
 
 ## How it works
 
@@ -91,11 +100,11 @@ sequenceDiagram
     E->>P: fills the field (same site only)
 ```
 
-Pairing is one QR code: the phone and the browser agree on a key with ECDH P-256, and from then on every message is
-sealed with AES-256-GCM, bound to its channel and purpose. The relay only stores those sealed blobs for 60 seconds.
-The extension's private key cannot be exported, and it re-checks that the page is still on the same site before
-filling anything. The full protocol, with test vectors shared by the app and the extension, is in
-[protocol/README.md](protocol/README.md).
+Pairing is one QR code: the phone and the browser agree on a key with ECDH P-256, and both show a 6-digit code derived
+from it, so you can tell that nobody stepped in between. From then on every message is sealed with AES-256-GCM, bound to
+its channel and purpose. The relay only stores those sealed blobs for 60 seconds. The extension's private key cannot be
+exported, and it re-checks that the page is still on the same site before filling anything. The full protocol, with test
+vectors shared by the app and the extension, is in [protocol/README.md](protocol/README.md).
 
 ## Screenshots
 
@@ -109,6 +118,11 @@ filling anything. The full protocol, with test vectors shared by the app and the
     <td align="center"><img src="docs/screenshots/app-pick.png" width="240" alt="The request sheet asking which Google account to send"><br><sub>Choose the account once</sub></td>
     <td align="center"><img src="docs/screenshots/app-computers.png" width="240" alt="The list of paired computers"><br><sub>Paired computers</sub></td>
     <td align="center"><img src="docs/screenshots/app-lock.png" width="240" alt="The lock screen asking for biometrics"><br><sub>Biometric lock</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/app-pair.png" width="240" alt="The pairing screen showing a 6-digit code to compare with the computer"><br><sub>Same code on both sides</sub></td>
+    <td align="center"><img src="docs/screenshots/app-add.png" width="240" alt="The sheet to add an account by QR code, key or backup file"><br><sub>Add an account</sub></td>
+    <td align="center"><img src="docs/screenshots/app-trash.png" width="240" alt="The trash with three deleted accounts and the days left for each"><br><sub>90-day trash</sub></td>
   </tr>
 </table>
 
@@ -131,6 +145,10 @@ What leaves the device, what never does, and how long the relay keeps it: [PRIVA
 
 Build and test commands for the Android app, the extension and the relay are in [docs/BUILDING.md](docs/BUILDING.md).
 The release procedure is in [docs/RELEASING.md](docs/RELEASING.md) and the history in [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security
 
