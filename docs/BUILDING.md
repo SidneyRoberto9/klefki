@@ -20,8 +20,8 @@ O repositório tem três partes independentes: o app Android e o código compart
 ./gradlew :androidApp:assembleRelease      # APKs de release, um por arquitetura
 ```
 
-`assembleRelease` gera `arm64-v8a`, `armeabi-v7a` e `x86_64` em `androidApp/build/outputs/apk/release/`. Sem
-`KLEFKI_KEYSTORE_PATH` no ambiente, o build de release é assinado com a chave de depuração local. O número da versão vem de
+`assembleRelease` gera `arm64-v8a`, `armeabi-v7a` e `x86_64` em `androidApp/build/outputs/apk/release/`. O build de debug usa o `androidApp/debug.keystore` (versionado de propósito, senha `android`, sem valor secreto), tem `applicationId` `dev.sid.klefki.debug`, versão com sufixo `-debug` e o nome "Klefki Debug": instala ao lado do app de release e nunca compartilha o certificado dele. Sem
+`KLEFKI_KEYSTORE_PATH` no ambiente, o build de release local é assinado com essa mesma chave de debug (só para teste; o CI da release exige a chave real). O número da versão vem de
 `-PklefkiVersion=X.Y.Z` (o `versionCode` é `X*10000 + Y*100 + Z`); sem a propriedade o app fica em `0.1.0`.
 
 ## Extensão
