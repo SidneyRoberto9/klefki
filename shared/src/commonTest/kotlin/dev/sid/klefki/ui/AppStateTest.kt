@@ -12,6 +12,7 @@ import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -119,7 +120,25 @@ class AppStateTest {
         assertEquals(listOf(Route.Codes, Route.Request), app.stack.value)
     }
 
-    private suspend fun TestScope.unlockedWithAccount(visible: MutableStateFlow<Boolean>, time: TestTimeSource): AppState {
+    @Test
+    fun lockingEmptiesTheDerivedCodesEvenWithNoCollectorOnTheList() = runTest {
+        val app = unlockedWithAccount(MutableStateFlow(true), TestTimeSource(), collecting = false)
+        val collector = launch { app.codes.items.collect {} }
+        runCurrent()
+        assertTrue(app.codes.items.value.isNotEmpty())
+        collector.cancel()
+        advanceTimeBy(10_000)
+        runCurrent()
+        app.lockNow()
+        runCurrent()
+        assertTrue(app.codes.items.value.isEmpty())
+    }
+
+    private suspend fun TestScope.unlockedWithAccount(
+        visible: MutableStateFlow<Boolean>,
+        time: TestTimeSource,
+        collecting: Boolean = true,
+    ): AppState {
         val platform = FakePlatform()
         val seed = VaultRepository(platform.secureStore) { 0L }
         seed.load()
@@ -127,7 +146,7 @@ class AppStateTest {
         val app = AppState(platform, { 0L }, backgroundScope, visible = visible, timeSource = time)
         app.lock.unlock()
         runCurrent()
-        backgroundScope.launch { app.codes.items.collect {} }
+        if (collecting) backgroundScope.launch { app.codes.items.collect {} }
         runCurrent()
         return app
     }

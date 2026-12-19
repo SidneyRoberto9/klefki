@@ -149,7 +149,7 @@ class CodesState(
             .filter { !searching || it.matches(needle) }
             .mapTo(out) { row(it, false, false) }
         out
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
 
     // A dispensa fica nas preferências locais, não no cofre: o cofre é sincronizado e tem formato fixo.
     private val reminderDismissedAt = MutableStateFlow(platform.localPrefs.getLong(BACKUP_REMINDER_KEY))
@@ -218,6 +218,7 @@ class CodesState(
     /** Bloqueio: esquece o que estava na tela (busca, linha copiada). A limpeza pendente da área de transferência continua. */
     fun reset() {
         hidden.value = true
+        cache.clear()
         closeSearch()
         copyJob?.cancel()
         waitJob?.cancel()
