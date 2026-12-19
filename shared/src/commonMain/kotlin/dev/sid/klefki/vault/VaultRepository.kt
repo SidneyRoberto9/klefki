@@ -86,8 +86,10 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         LoadResult.Ok
     }
 
-    // Lixeira com mais de 90 dias: pelo relógio sem nuvem; com ela, pelo carimbo mais novo do cofre (como a fusão), para um
-    // relógio adiantado não apagar de vez o que outro aparelho ainda pode restaurar. Falha ao gravar fica para a próxima vez.
+    // Lixeira com mais de 90 dias: pelo relógio sem nuvem; com ela, pelo carimbo mais novo do cofre (como a fusão), que
+    // protege um aparelho sem edição recente. Não há hora confiável: um aparelho que edita com o relógio adiantado põe
+    // carimbos no futuro, e a lixeira pode ser esvaziada antes dos 90 dias em todos os aparelhos. Troca aceita.
+    // Falha ao gravar fica para a próxima vez.
     private suspend fun purgeTrash(v: Vault) {
         val now = clock()
         val purged = VaultMerge.purgeTrash(v, if (v.cloud?.enabled == true) VaultMerge.contentTime(v, now) else now)

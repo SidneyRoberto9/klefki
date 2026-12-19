@@ -73,7 +73,8 @@ object VaultMerge {
 
     /**
      * Tira da lixeira o que entrou nela mais de 90 dias antes de [at] e deixa a marca de apagado
-     * `max(updatedAt, entrada + 90 dias)`: o mesmo valor em todo aparelho, nunca abaixo da última edição.
+     * `max(updatedAt, entrada + 90 dias)`: o mesmo valor em todo aparelho, nunca abaixo da última edição. [at] vem de um
+     * relógio sem verificação: um adiantado (que já editou) antecipa a limpeza em todos os aparelhos. Troca aceita.
      */
     fun purgeTrash(v: Vault, at: Long): Vault {
         val (expired, kept) = v.trash.partition { at - it.trashUpdatedAt > TRASH_SECONDS }
