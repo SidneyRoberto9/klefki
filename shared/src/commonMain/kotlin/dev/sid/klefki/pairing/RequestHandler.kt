@@ -59,7 +59,7 @@ class RequestHandler(
     private val nowMillis: () -> Long,
     private val pairWindow: Duration = 10.seconds,
     private val pairPoll: Duration = 1.seconds,
-    private val ackWindow: Duration = 30.seconds,
+    private val ackWindow: Duration = 60.seconds,
 ) {
     private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
@@ -219,7 +219,7 @@ class RequestHandler(
      *
      * v2: grava o slot `pair` e chama [confirm] com o código de 6 dígitos, que a extensão mostra também; false =
      * [PairResult.Cancelled]. Confirmado, manda o ack selado no slot `res` e só grava o computador quando o ack da
-     * extensão chega no slot `req` (até [ackWindow]; senão [PairResult.Expired]).
+     * extensão (depois do clique "Os códigos são iguais" no popup) chega no slot `req` (até [ackWindow]; senão [PairResult.Expired]).
      */
     suspend fun pair(info: PairInfo, deviceName: String, confirm: suspend (sas: String) -> Boolean = { true }): PairResult {
         if (info.max >= 2) return pairV2(info, deviceName, confirm)

@@ -287,7 +287,7 @@ class RequestHandlerTest {
     private fun stored(e: Env) = e.repo.vault.value.computers.singleOrNull { it.channel == v2.channel }
 
     // Faz o papel da extensão v2: lê o slot pair, confere o SAS, espera o ack do celular e devolve o dela.
-    private suspend fun TestScope.extensionV2(e: Env, info: PairInfo, ext: EcKeyPair, sas: CompletableDeferred<String>, ack: Boolean = true) = launch {
+    private suspend fun TestScope.extensionV2(e: Env, info: PairInfo, ext: EcKeyPair, sas: CompletableDeferred<String>, ack: Boolean = true, clickAfter: Long = 0) = launch {
         var blob: String? = null
         while (blob == null) {
             delay(100)
@@ -305,6 +305,7 @@ class RequestHandlerTest {
             phoneAck = e.relay.slots.remove(info.channel to Slot.RES)
         }
         assertEquals("""{"t":"ack"}""", PairingCrypto.open(s.key, info.channel, Slot.RES, phoneAck, v = 2))
+        delay(clickAfter) // the person still has to click "Os códigos são iguais" in the popup
         if (ack) e.relay.slots[info.channel to Slot.REQ] = PairingCrypto.seal(s.key, info.channel, Slot.REQ, """{"t":"ack"}""", v = 2)
     }
 
@@ -327,6 +328,15 @@ class RequestHandlerTest {
         assertEquals(paired.computer, e.repo.vault.value.computers.single())
         assertTrue(paired.computer.routeKeyB64 != null)
         assertNull(e.relay.slots[info.channel to Slot.REQ], "the extension's ack is consumed")
+    }
+
+    @Test
+    fun v2PairingWaitsUpToAMinuteForTheClickOnTheComputer() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        extensionV2(e, info, ext, CompletableDeferred(), clickAfter = 50_000)
+        assertIs<PairResult.Paired>(e.handler.pair(info, "Pixel") { true })
     }
 
     @Test
