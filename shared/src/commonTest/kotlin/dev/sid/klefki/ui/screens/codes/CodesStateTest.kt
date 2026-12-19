@@ -376,6 +376,18 @@ class CodesStateTest {
     }
 
     @Test
+    fun aDismissedClockWarningStaysHiddenOnTheNextCheck() = runTest {
+        val s = setup()
+        s.platform.networkTime.offset = 40
+        s.state.checkClock()
+        assertTrue(s.state.clockWarning.value != null)
+        s.state.dismissClockWarning()
+        assertNull(s.state.clockWarning.value)
+        s.state.checkClock()
+        assertNull(s.state.clockWarning.value)
+    }
+
+    @Test
     fun clockWarningBeforeAndroid13FollowsAutomaticTime() = runTest {
         val old = setup(android13 = false)
         old.platform.clockSettings.autoTime = false

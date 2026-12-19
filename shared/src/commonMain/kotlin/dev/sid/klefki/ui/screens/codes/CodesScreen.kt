@@ -203,6 +203,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s2),
                     actionLabel = "Ajustar",
                     onAction = state::openDateSettings,
+                    onDismiss = state::dismissClockWarning,
                 )
             }
             // Sem nuvem e sem backup há 30 dias (BACKUP-004): convite dispensável por 30 dias.

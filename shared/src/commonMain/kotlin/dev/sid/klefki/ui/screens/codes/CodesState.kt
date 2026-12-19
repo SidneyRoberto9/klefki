@@ -167,6 +167,13 @@ class CodesState(
 
     /** Texto do aviso de relógio (TOTP-002), ou null quando o relógio está bem ou não foi possível medir. */
     val clockWarning = MutableStateFlow<String?>(null)
+    private var clockDismissed = false
+
+    /** Dispensa o aviso de relógio até o app ser reaberto. */
+    fun dismissClockWarning() {
+        clockDismissed = true
+        clockWarning.value = null
+    }
 
     // Fora da thread principal: a leitura da hora de rede passa pelo sistema. Antes do Android 13 não há hora de rede;
     // então vale o ajuste "hora automática" do sistema.
@@ -181,6 +188,7 @@ class CodesState(
             }
         }
         clockWarning.value = when {
+            clockDismissed -> null
             offset != null && abs(offset) > CLOCK_WARN_SECONDS -> {
                 val side = if (offset > 0) "atrasado" else "adiantado"
                 "O relógio do aparelho está $side em ${abs(offset)} s. Os códigos podem ser recusados."

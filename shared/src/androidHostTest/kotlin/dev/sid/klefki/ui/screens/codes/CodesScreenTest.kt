@@ -151,6 +151,9 @@ class CodesScreenTest {
         onNodeWithText("O relógio do aparelho está atrasado em 40 s. Os códigos podem ser recusados.").assertExists()
         onNodeWithText("Ajustar").performClick()
         assertEquals(1, f.platform.clockSettings.opened)
+        onNodeWithContentDescription("Dispensar aviso").performClick()
+        waitForIdle()
+        onNodeWithText("Ajustar").assertDoesNotExist()
         f.scope.cancel()
     }
 
