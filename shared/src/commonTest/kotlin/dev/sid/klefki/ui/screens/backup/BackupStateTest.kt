@@ -423,6 +423,35 @@ class BackupStateTest {
     }
 
     @Test
+    fun aKlefkiBackupIntoAVaultWithOnlyTrashedAccountsIsPreviewedInsteadOfReplacingTheTrash() = runTest {
+        val s = Setup(this, start = Route.Import).load("Lixo")
+        s.app.repo.trash(s.app.repo.vault.value.accounts.single().id)
+        s.platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+
+        import.openBackup(PASSWORD)
+
+        assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(1, s.app.repo.vault.value.trash.size)
+    }
+
+    @Test
+    fun theQuarantinedCopyIntoAVaultWithOnlyTrashedAccountsIsPreviewedInsteadOfReplacingTheTrash() = runTest {
+        val store = FakeSecureStore()
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Import).load("Lixo")
+        s.app.repo.trash(s.app.repo.vault.value.accounts.single().id)
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+
+        import.recoverQuarantine()
+
+        assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(1, s.app.repo.vault.value.trash.size)
+    }
+
+    @Test
     fun aCorruptVaultOnlyOffersTheKlefkiBackupAndRestoresItAfterConfirming() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(garbage))

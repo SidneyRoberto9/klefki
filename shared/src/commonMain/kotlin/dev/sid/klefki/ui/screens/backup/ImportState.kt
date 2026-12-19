@@ -69,7 +69,7 @@ class ImportState(private val app: AppState) {
         when {
             vault == null -> _ui.value = ImportUi.Invalid(QUARANTINE_UNREADABLE, null)
             vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), null)
-            !recovering && repo.vault.value.accounts.isNotEmpty() -> _ui.value = preview(ImportKind.Klefki, QUARANTINE_NAME, Importers.report(vault))
+            !recovering && holdsData() -> _ui.value = preview(ImportKind.Klefki, QUARANTINE_NAME, Importers.report(vault))
             recovering -> {
                 restoring = vault to file
                 _ui.value = ImportUi.ConfirmReplace(QUARANTINE_NAME, restoring = false, mayBeIntact = repo.locked == LoadResult.Unavailable)
@@ -106,6 +106,9 @@ class ImportState(private val app: AppState) {
         null
     }
 
+    // A lixeira também é dado: só um cofre sem contas e sem lixeira pode ser trocado sem perguntar.
+    private fun holdsData() = repo.vault.value.let { it.accounts.isNotEmpty() || it.trash.isNotEmpty() }
+
     private fun preview(kind: ImportKind, fileName: String?, report: ImportReport) = ImportUi.Preview(
         kind, fileName,
         report.accounts.map { p -> repo.isDuplicate(p).let { PreviewRow(p, duplicate = it, selected = !it) } },
@@ -130,7 +133,7 @@ class ImportState(private val app: AppState) {
     suspend fun openBackup(password: String) {
         val step = _ui.value as? ImportUi.Password ?: return
         val file = step.file
-        if (!recovering && repo.vault.value.accounts.isNotEmpty()) {
+        if (!recovering && holdsData()) {
             Importers.read(ImportSource.KlefkiBackup(file.bytes, password)).fold(
                 onSuccess = { _ui.value = preview(ImportKind.Klefki, file.name, it) },
                 onFailure = { _ui.value = rejected(it, file) },
