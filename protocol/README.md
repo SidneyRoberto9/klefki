@@ -1,4 +1,4 @@
-# Protocolo Klefki v1
+# Protocolo Klefki (v1 e v2)
 
 Implementação de referência: `extension/src/protocol.ts`. Vetores comuns (TypeScript e Kotlin devem reproduzir byte a byte): `protocol/vectors.json`, gerado uma vez por `extension/scripts/make-vectors.mjs` (rodar de novo não muda nada: chaves, canal e IV são lidos do arquivo).
 
@@ -19,3 +19,41 @@ Implementação de referência: `extension/src/protocol.ts`. Vetores comuns (Typ
 - `vectors.json` traz também `pairPlain` e `pairM` (o selo de `pairPlain` no slot `pair` com o IV fixo) e o `pairBlob` completo, além de `sessionKeyHex`, `reqBlob`, `resBlob` e `pairUri`. Todos os selos do arquivo usam o mesmo IV fixo (`ivHex`); isso só vale para vetores de teste, nunca em uso real.
 - Chaves privadas dos vetores são PKCS#8 em base64url; as públicas são os 65 bytes não comprimidos em base64url.
 - O JSON do slot `pair` é serializado sem espaços, com as chaves nesta ordem: `{"v","k","m"}`; `pairJson` em `vectors.json` é o texto exato dentro de `pairBlob`.
+
+## Protocolo v2
+
+Negociado no pareamento; app e extensão novos falam v1 e v2, e uma sessão v1 já gravada continua v1 dos dois lados.
+
+- **QR:** o mesmo da v1 com `&p=2` no fim (`pairUri` de `v2` em `vectors.json`). `p` é a versão mais alta que a extensão fala;
+  ausente = 1. O `v` continua `1`: a v0.3.1 e a v0.4.0 do app recusam outro valor e ignoram parâmetros desconhecidos, então
+  um app antigo lê o QR novo e pareia em v1. Um app novo responde v2 quando vê `p >= 2` e v1 sem ele.
+- **Segredos:** do mesmo `ikm = ECDH(priv, pubOutro)` e `salt = canal`, com HKDF-SHA256 e rótulos separados:
+  `key = HKDF(info = "klefki/v2/key", 32 bytes)` (AES-256-GCM), `route = HKDF(info = "klefki/v2/route", 32 bytes)` e
+  `sas = HKDF(info = "klefki/v2/sas|" + pubExtensão + "|" + pubApp, 4 bytes)` lido como inteiro de 32 bits big-endian,
+  `mod 1 000 000`, com zeros à esquerda (6 dígitos; as telas mostram `123 456`). As chaves públicas entram como as strings
+  base64url do QR e do blob.
+- **AAD:** `UTF-8("klefki/v2|" + canal + "|" + slot)`. Um blob v2 não abre como v1, e vice-versa.
+- **Pareamento:**
+  1. App → slot `pair` do canal do QR: `base64url(JSON {"v":2,"k":<pub do app>,"m":<selado v2 de {"t":"pair","n":<nome>}>})`.
+     O app mostra o código e só segue depois de "Confirmar" ("Confira se o código no computador é o mesmo").
+  2. A extensão abre `m`, mostra o mesmo código ("Confira se o código no celular é o mesmo"), apaga o slot `pair` e espera,
+     por até 60 s, o ack do celular no slot `res`. Nada é gravado ainda.
+  3. Depois da confirmação, app → slot `res`: selado v2 de `{"t":"ack"}`. Ele espera o ack da extensão por até 30 s.
+  4. Extensão → slot `req`: selado v2 de `{"t":"ack"}`. Só com esse PUT aceito ela grava a sessão.
+  5. O app lê o ack da extensão, apaga o slot e só então grava o computador. Sem ack, nenhum dos lados grava.
+- **Canal por pedido:** o pedido número `i` (0, 1, 2…) usa o canal `base64url(HMAC-SHA256(route, "klefki/v2/ch|" + i)[0..16])`
+  (22 caracteres), nos slots `req` e `res`, com o mesmo JSON da v1. O canal do QR não é mais usado depois do pareamento.
+  A extensão guarda `seq` (próximo número) e `base` (o seguinte ao último respondido) e usa `min(seq, base + 1)`: um
+  terceiro pedido seguido sem resposta reaproveita o canal do segundo. O app guarda `next` (o seguinte ao último que ele
+  respondeu) e procura em `next - 1`, `next`, `next + 1`.
+- **Revogação selada:**
+  - Celular remove o computador: o app o esconde da lista e responde o próximo pedido dele com
+    `{"t":"revoked","id":<id do pedido>,"ts":…}` no slot `res`; aí o apaga (ou depois de 30 dias sem pedido). A extensão
+    apaga a sessão e mostra "O pareamento foi removido no celular".
+  - Extensão desfaz o pareamento: manda `{"t":"revoked","ts":…}` no slot `req` do canal do próximo pedido e apaga a sessão.
+    O app que abrir esse pedido apaga o computador e mostra "O pareamento foi removido no computador". O relay guarda o blob
+    por 60 s: se o app não for aberto nesse minuto, o computador continua na lista dele até ser removido à mão.
+- **Vetores:** o objeto `v2` de `vectors.json` (mesmas chaves, canal e IV da v1): `keyHex`, `routeHex`, `sas`, `pairUri`,
+  `pairM`, `pairJson`, `pairBlob`, `ackJson`, `ackRes`/`ackReq` (no canal do QR), `channels` (pedidos 0, 1 e 2),
+  `reqBlob`/`resBlob` (canal 0) e `revokedReqJson`/`revokedReqBlob`, `revokedResJson`/`revokedResBlob` (canal 1). Os
+  campos da v1 não mudam.

@@ -55,18 +55,29 @@ Dispositivo totalmente comprometido está fora do escopo (veja acima).
 - O relay é tratado como **honesto apenas quanto à disponibilidade** durante o pareamento: um relay malicioso pode negar
   serviço, mas sem a chave que só existe no QR não consegue sequestrar o pareamento nem ler as mensagens.
 - Ele **vê metadados**: o canal, o espaço (`pair`, `req`, `res`), o tamanho e o horário de cada blob e o IP de quem chama.
-  Como o canal é fixo por computador pareado, o relay (ou o log de acesso de um proxy na frente dele) consegue ligar o IP do
-  computador ao do celular e os horários dos pedidos. Ele não vê site, código nem nome de conta. Veja
-  [PRIVACY.md](PRIVACY.md).
-- Quem hospeda o próprio relay controla esses metadados; o canal por pedido, que os reduziria, exigiria mudar o protocolo.
+  Ele não vê site, código nem nome de conta. Veja [PRIVACY.md](PRIVACY.md).
+- No pareamento v2 cada pedido usa um canal próprio, derivado do segredo da sessão: o relay não tem um identificador fixo
+  que ligue os pedidos de um mesmo par. Ainda assim, o IP do computador e o do celular se encontram em cada canal, e os
+  horários e IPs continuam ligando pedidos seguidos; pedidos seguidos sem resposta (até dois) reaproveitam um canal. Numa
+  sessão v1 (app ou extensão anteriores à v0.5.0) o canal continua fixo por computador.
+- Quem hospeda o próprio relay controla esses metadados.
 
 ### Pareamento e o QR
 
 O QR de pareamento carrega a chave que autentica o pareamento e vale por 2 minutos. A extensão aceita o primeiro
 pareamento que abre com essa chave: **quem consegue ver o QR** (compartilhamento de tela, foto) e grava antes do celular
 pode parear no lugar dele. Isso não vaza nenhum segredo TOTP; o celular legítimo mostra "Expirou". Não mostre o QR para
-quem você não conhece e desfaça o pareamento de um computador que você não reconhece. Uma confirmação por código
-compartilhado entre os dois lados depende de uma nova versão do protocolo.
+quem você não conhece e desfaça o pareamento de um computador que você não reconhece.
+
+Com app e extensão a partir da v0.5.0 (protocolo v2), as duas telas mostram o mesmo código de 6 dígitos e o celular só
+pareia depois de "Confirmar"; nenhum lado grava o pareamento antes do ack do outro. Isso impede que o celular seja pareado
+com um QR trocado (de outra extensão) sem o usuário perceber. Limite: a extensão ainda aceita a resposta v1 de apps
+antigos, que não tem código, e quem vê o QR pode responder em v1 ou confirmar o próprio código. Contra quem vê o QR, a
+defesa continua sendo não mostrá-lo e conferir "Pareado com …" no popup.
+
+Desparear: no v2, remover o computador no celular avisa a extensão no pedido seguinte ("O pareamento foi removido no
+celular"); desparear na extensão avisa o celular se o app for aberto no minuto seguinte. Fora disso, remova também do outro
+lado.
 
 ### Nuvem, 12 palavras e backups
 

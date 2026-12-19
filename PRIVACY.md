@@ -30,8 +30,11 @@ O Klefki não tem conta de usuário, anúncios nem telemetria própria.
   para disco.
 - O que o relay enxerga: o canal, o nome do espaço (`pair`, `req` ou `res`), o tamanho e o horário de cada blob e o
   **endereço IP** de quem fez a chamada. Ele não vê o site, o código nem o nome da conta, que estão dentro do blob selado.
-- O canal é fixo por computador pareado. Por isso o relay (ou o log de acesso de um proxy na frente dele) consegue ligar o
-  IP do computador ao do celular e os horários dos pedidos. O relay não registra pedidos nem corpos; só erros internos, sem
+- Com app e extensão a partir da v0.5.0 (protocolo v2), cada pedido usa um canal próprio, derivado do segredo da sessão;
+  o canal do QR só serve ao pareamento. O relay não ganha um identificador fixo do par, mas ainda vê o IP do computador e o
+  do celular no mesmo canal a cada pedido, e os horários. Até dois pedidos seguidos sem resposta reaproveitam um canal.
+  Num pareamento antigo (v1) o canal é fixo por computador, e o relay (ou o log de acesso de um proxy na frente dele)
+  consegue ligar o IP do computador ao do celular e os horários dos pedidos. O relay não registra pedidos nem corpos; só erros internos, sem
   conteúdo. Os logs de acesso do proxy do servidor publicado não são controlados por este repositório. Quem quiser evitar
   isso pode hospedar o próprio relay (veja `relay/README.md`) e apontar a extensão para ele.
 
