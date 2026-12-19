@@ -150,10 +150,12 @@ class RequestHandler(
     }
 
     /**
-     * Responde com o código de [account]. Faltando até 3 s para ele expirar, espera o próximo período e envia o novo.
+     * Responde com o código de [snapshot], lido de novo no cofre. Faltando até 3 s para ele expirar, espera o próximo período e envia o novo.
      * Não confere a validade do pedido (isso é da tela) nem lembra a escolha ([rememberChoice]).
      */
-    suspend fun send(req: PendingRequest, account: Account): SendResult {
+    suspend fun send(req: PendingRequest, snapshot: Account): SendResult {
+        // A conta da tela é uma foto de quando o pedido chegou: lixeira, exclusão ou novo segredo valem desde já.
+        val account = repo.vault.value.accounts.firstOrNull { it.id == snapshot.id } ?: return SendResult.Failed("gone")
         val params = runCatching { account.params() }.getOrNull() ?: return SendResult.Failed("secret")
         val periodMillis = params.periodSeconds * 1_000L
         val untilNext = periodMillis - nowMillis() % periodMillis

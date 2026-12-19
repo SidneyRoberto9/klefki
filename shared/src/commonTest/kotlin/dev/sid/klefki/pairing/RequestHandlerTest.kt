@@ -210,6 +210,17 @@ class RequestHandlerTest {
     }
 
     @Test
+    fun sendRefusesAnAccountThatWentToTheTrashAfterTheRequestWasFetched() = runTest {
+        val e = env(base = 1_700_000_000_000L)
+        putReq(e, computer, key, "i1", "https://github.com", 1_700_000_000_000L)
+        val p = e.handler.pending().single()
+        e.repo.trash(github.id)
+
+        assertEquals(SendResult.Failed("gone"), e.handler.send(p, github))
+        assertNull(e.relay.slots[computer.channel to Slot.RES])
+    }
+
+    @Test
     fun sendDoesNotWaitWhenThereIsTimeLeft() = runTest {
         val e = env(base = 1_700_000_000_000L)
         putReq(e, computer, key, "i1", "https://github.com", 1_700_000_000_000L)
