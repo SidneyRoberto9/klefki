@@ -2,10 +2,24 @@
 export const DEFAULT_RELAY = "https://relay.naofoibugfoifeature.com.br";
 
 export type Pending = { priv: CryptoKey; pub: string; channel: string; relay: string; name: string; expiresAt: number };
-export type Session = { key: CryptoKey; channel: string; relay: string; device: string; pairedAt: number };
-// The request in flight, so a restarted service worker can pick it up again (the phone already has it).
-export type Stored = { id: string; tabId: number; origin: string; ts: number; nonce: string };
-export type Values = { pending: Pending; session: Session; relay: string; request: Stored };
+// v2 (`v: 2`): `route` names the per-request channels; `seq` is the number of the next request, `base` the one after the
+// last answered. A v1 session (stored by v0.4.0) has none of them and keeps working unchanged.
+export type Session = {
+  key: CryptoKey;
+  channel: string;
+  relay: string;
+  device: string;
+  pairedAt: number;
+  v?: 2;
+  route?: CryptoKey;
+  seq?: number;
+  base?: number;
+};
+// The request in flight, so a restarted service worker can pick it up again (the phone already has it). `ch` and `idx`:
+// the v2 request channel and its number (absent in v1, where the pairing channel is used).
+export type Stored = { id: string; tabId: number; origin: string; ts: number; nonce: string; ch?: string; idx?: number };
+// `revoked`: when the phone said it removed this computer (shown until the next pairing).
+export type Values = { pending: Pending; session: Session; relay: string; request: Stored; revoked: number };
 
 export interface Store {
   get<K extends keyof Values>(k: K): Promise<Values[K] | undefined>;

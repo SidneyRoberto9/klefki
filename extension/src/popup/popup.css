@@ -64,6 +64,12 @@ body {
   text-decoration: underline;
   cursor: pointer;
 }
+.sas {
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-strong);
+  letter-spacing: 0.08em;
+  text-align: center;
+}
 .hint {
   font-size: var(--text-xs);
   color: var(--color-ink-faint);

@@ -12,7 +12,7 @@ let tick: number | undefined;
 let confirming = false; // "Desparear" was pressed and the confirmation is on screen
 let backFromConfirm = false; // "Voltar" was pressed: the focus goes back to the button that opened the question
 const FRESH_MS = 10 * 60_000; // a pairing this young still shows "Não foi você?"
-const NEEDS_ACTION = new Set<PopupState>(["unpaired", "expired", "nomatch", "notfilled", "nofield", "offline"]);
+const NEEDS_ACTION = new Set<PopupState>(["unpaired", "revoked", "expired", "nomatch", "notfilled", "nofield", "offline"]);
 
 type Kid = Node | string;
 const el = (tag: string, cls: string | null, ...kids: Kid[]) => {
@@ -112,6 +112,20 @@ const views = (s: Snapshot): Kid[] => {
         ),
         qr(s.pairUri ?? ""),
         el("p", "hint", "O QR vale por 2 min. O pareamento é cifrado de ponta a ponta."),
+      ];
+    case "confirm": {
+      const sas = s.sas ?? "";
+      return [
+        el("p", "title", "Confira se o código no celular é o mesmo"),
+        el("p", "sas", `${sas.slice(0, 3)} ${sas.slice(3)}`),
+        el("p", "sub", "Confirme no celular para concluir. Se o código for outro, cancele lá."),
+      ];
+    }
+    case "revoked":
+      return [
+        el("p", "title", "O pareamento foi removido no celular"),
+        el("p", "sub", "Para usar de novo, pareie outra vez."),
+        button("Parear", "primary", act({ type: "pair:start" })),
       ];
     case "idle": {
       if (confirming) {

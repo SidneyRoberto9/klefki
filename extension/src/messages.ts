@@ -2,6 +2,8 @@
 export type PopupState =
   | "unpaired"
   | "pairing"
+  | "confirm" // v2: the phone's code is on screen, waiting for the phone's confirmation
+  | "revoked" // v2: the phone removed this computer (unpaired since)
   | "idle"
   | "waiting"
   | "filled"
@@ -19,6 +21,7 @@ export type Snapshot = {
   deadline: number | null; // `waiting`: epoch ms when the request stops being valid
   pairUri: string | null; // `pairing`: klefki://pair?... shown as QR
   pairExpiresAt: number | null; // `pairing`: epoch ms when the QR is replaced
+  sas: string | null; // `confirm`: the 6 digits both screens show
   relay: string; // relay used for the NEXT pairing
   tabId: number | null; // tab that owns the open request
   moved: boolean; // `notfilled`: the tab left the request origin (otherwise there was no free field to fill)

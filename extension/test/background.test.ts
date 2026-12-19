@@ -11,7 +11,10 @@ import {
   importPublic,
   open,
   parsePairUri,
+  requestChannel,
   seal,
+  v2Keys,
+  v2Secrets,
 } from "../src/protocol.ts";
 
 const RELAY = "https://relay.test";
@@ -813,3 +816,163 @@ test("a popup opened after the worker restarted asks the tab whether it has a fi
   e.probeReply = null; // no content script in that tab
   assert.equal((await state(e, 5)).state, "idle");
 });
+
+// ---------- protocol v2 ----------
+
+// Plays a v2 phone: answers the QR with a v2 blob. Returns what the phone knows.
+const phonePairsV2 = async (e: Env, device = "Pixel 8") => {
+  const p = parsePairUri((await state(e)).pairUri!);
+  const kp = await generateKeyPair();
+  const appPub = await exportPublic(kp.publicKey);
+  const sec = await v2Secrets(kp.privateKey, await importPublic(p.pub), p.channel, p.pub, appPub);
+  const { key, route } = await v2Keys(sec);
+  const m = await seal(key, p.channel, "pair", { t: "pair", n: device }, undefined, 2);
+  e.relay.put(p.channel, "pair", b64uEncode(new TextEncoder().encode(JSON.stringify({ v: 2, k: appPub, m }))));
+  return { key, route, channel: p.channel, sas: sec.sas };
+};
+type PhoneV2 = Awaited<ReturnType<typeof phonePairsV2>>;
+
+const phoneAcks = async (e: Env, phone: PhoneV2) =>
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "ack" }, undefined, 2));
+
+const pairV2 = async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await phoneAcks(e, phone);
+  await waitState(e, "idle");
+  return { e, phone };
+};
+
+// The request the extension put on channel `i` (v2).
+const readReqV2 = async (e: Env, phone: PhoneV2, i: number) => {
+  const ch = await requestChannel(phone.route, i);
+  await until(() => e.relay.slots.has(`${ch}/req`), `req blob on channel ${i}`);
+  return { ch, msg: await open<{ t: string; id: string; o: string; ts: number }>(phone.key, ch, "req", e.relay.slots.get(`${ch}/req`)!, 2) };
+};
+
+const answerV2 = async (e: Env, phone: PhoneV2, ch: string, body: Record<string, unknown>) =>
+  e.relay.put(ch, "res", await seal(phone.key, ch, "res", { ...body, ts: e.clock.now() }, undefined, 2));
+
+test("the QR offers protocol 2 and keeps v=1 for older apps", async () => {
+  const e = setup();
+  const snap = (await e.bg.handle({ type: "pair:start" })) as Snapshot;
+  assert.match(snap.pairUri!, /^klefki:\/\/pair\?v=1&/);
+  assert.equal(parsePairUri(snap.pairUri!).max, 2);
+});
+
+test("v2: the popup shows the phone's code and nothing is stored until the phone's ack, then the extension acks back", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  const s = await state(e);
+  assert.equal(s.sas, phone.sas);
+  assert.equal(s.pairUri, null, "the QR is gone while the code is shown");
+  assert.equal(await e.store.get("session"), undefined);
+  await until(() => !e.relay.slots.has(`${phone.channel}/pair`), "pair slot emptied");
+  await phoneAcks(e, phone);
+  await waitState(e, "idle");
+  assert.equal((await state(e)).device, "Pixel 8");
+  assert.equal((await e.store.get("session"))?.v, 2);
+  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(`${phone.channel}/req`)!, 2), { t: "ack" });
+});
+
+test("v2: without the phone's ack nothing is stored and a new QR replaces the code after 60 s", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.clock.advance(60_000);
+  await waitState(e, "pairing");
+  assert.notEqual(parsePairUri((await state(e)).pairUri!).channel, phone.channel);
+  await phoneAcks(e, phone); // too late
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: a phone ack that does not open is ignored", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "ack" })); // v1 AAD
+  await settle(30);
+  assert.equal((await state(e)).state, "confirm");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("a v1 phone answering the v2 QR still pairs, as v1", async () => {
+  const { e } = await pair();
+  assert.equal((await e.store.get("session"))?.v, undefined);
+});
+
+test("v2: each request goes on its own channel, never the pairing one; the answer comes back on it", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const first = await readReqV2(e, phone, 0);
+  assert.deepEqual({ t: first.msg.t, id: first.msg.id, o: first.msg.o }, { t: "req", id, o: "https://github.com" });
+  await answerV2(e, phone, first.ch, { t: "code", id, c: "482913" });
+  await waitState(e, "filled");
+  const id2 = await request(e, 7, "https://github.com");
+  const second = await readReqV2(e, phone, 1);
+  assert.equal(second.msg.id, id2);
+  assert.notEqual(second.ch, first.ch);
+  const used = new Set(e.relay.log.filter((l) => l.slot === "req" || l.slot === "res").map((l) => l.channel));
+  assert.equal(used.has(phone.channel), true, "only the pairing acks used the pairing channel");
+  assert.deepEqual([...used].filter((c) => c !== phone.channel).sort(), [first.ch, second.ch].sort());
+});
+
+test("v2: unanswered requests use at most two channels ahead of the last answer", async () => {
+  const { e, phone } = await pairV2();
+  const chs: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await request(e, 7, "https://github.com");
+    await until(() => e.relay.count("PUT", "req") === i + 2, "put"); // + the pairing ack
+    chs.push(e.relay.log.filter((l) => l.method === "PUT" && l.slot === "req").at(-1)!.channel);
+  }
+  const c0 = await requestChannel(phone.route, 0);
+  const c1 = await requestChannel(phone.route, 1);
+  assert.deepEqual(chs, [c0, c1, c1, c1]);
+});
+
+test("v2: the phone's revoked answer forgets the session and the popup says so until a new pairing", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const { ch } = await readReqV2(e, phone, 0);
+  await answerV2(e, phone, ch, { t: "revoked", id });
+  await waitState(e, "revoked");
+  assert.equal(await e.store.get("session"), undefined);
+  assert.deepEqual(e.sent.at(-1), { tabId: 7, msg: { type: "cancelled" } });
+  assert.equal(((await e.bg.handle({ type: "request", tabId: 7, origin: "https://github.com" })) as RequestReply).ok, false);
+  await e.bg.handle({ type: "pair:start" });
+  assert.equal((await state(e)).state, "pairing");
+});
+
+test("v2: unpairing tells the phone with a sealed revoked on the next request channel", async () => {
+  const { e, phone } = await pairV2();
+  await e.bg.handle({ type: "unpair" });
+  assert.equal((await state(e)).state, "unpaired");
+  const { msg } = await readReqV2(e, phone, 0);
+  assert.equal(msg.t, "revoked");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: a request survives a worker restart on its own channel", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const { ch } = await readReqV2(e, phone, 0);
+  const bg2 = makeBg(e);
+  assert.equal(((await bg2.handle({ type: "state" })) as Snapshot).state, "waiting");
+  const puts = e.relay.count("PUT", "req");
+  await answerV2(e, phone, ch, { t: "code", id, c: "482913" });
+  await until(() => e.sent.some((x) => x.msg.type === "fill"), "fill");
+  assert.equal(e.relay.count("PUT", "req"), puts);
+});
+

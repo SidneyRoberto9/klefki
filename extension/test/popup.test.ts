@@ -12,7 +12,7 @@ const focused: string[] = [];
 let ping: () => void = () => {};
 let snapshot: Record<string, unknown>;
 const base = {
-  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null,
+  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null,
   relay: "https://relay.test", tabId: null, moved: false,
 };
 snapshot = { ...base };
@@ -110,3 +110,19 @@ test("a state that needs an action moves focus to its first button; a passive on
   await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now() - 3_600_000 });
   assert.deepEqual(focused, []);
 });
+
+test("v2: the phone's code is shown in two groups of three and announced", async () => {
+  await show({ state: "confirm", sas: "451140" });
+  assert.match(text(), /Confira se o código no celular é o mesmo/);
+  assert.equal(body().querySelector(".sas")?.textContent, "451 140");
+  assert.match(document.getElementById("status")!.textContent ?? "", /Confirme no celular/);
+});
+
+test("v2: a pairing removed on the phone says so and offers to pair again", async () => {
+  await show({ state: "revoked" });
+  assert.match(text(), /O pareamento foi removido no celular/);
+  assert.deepEqual(focused, ["Parear"]);
+  await click(button("Parear"));
+  assert.ok(sent.some((m) => m.type === "pair:start"));
+});
+
