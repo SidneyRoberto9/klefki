@@ -56,10 +56,11 @@ Dispositivo totalmente comprometido está fora do escopo (veja acima).
   serviço, mas sem a chave que só existe no QR não consegue sequestrar o pareamento nem ler as mensagens.
 - Ele **vê metadados**: o canal, o espaço (`pair`, `req`, `res`), o tamanho e o horário de cada blob e o IP de quem chama.
   Ele não vê site, código nem nome de conta. Veja [PRIVACY.md](PRIVACY.md).
-- No pareamento v2 cada pedido usa um canal próprio, derivado do segredo da sessão: o relay não tem um identificador fixo
-  que ligue os pedidos de um mesmo par. Ainda assim, o IP do computador e o do celular se encontram em cada canal, e os
-  horários e IPs continuam ligando pedidos seguidos; pedidos seguidos sem resposta (até dois) reaproveitam um canal. Numa
-  sessão v1 (app ou extensão anteriores à v0.5.0) o canal continua fixo por computador.
+- No pareamento v2 cada pedido usa um canal próprio, derivado do segredo da sessão, mas isso esconde pouco do relay. O
+  celular consulta de uma vez os canais do pedido anterior, do atual e do seguinte, então o relay liga todos os canais de
+  um mesmo par, mesmo se os IPs mudarem. O IP do computador e o do celular também se encontram em cada canal. O ganho real
+  é só não haver um identificador fixo guardado no relay. Numa sessão v1 (app ou extensão anteriores à v0.5.0) o canal é
+  fixo por computador.
 - Quem hospeda o próprio relay controla esses metadados.
 
 ### Pareamento e o QR
@@ -70,17 +71,22 @@ pode parear no lugar dele. Isso não vaza nenhum segredo TOTP; o celular legíti
 quem você não conhece e desfaça o pareamento de um computador que você não reconhece.
 
 Com app e extensão a partir da v0.5.0 (protocolo v2), as duas telas mostram o mesmo código de 6 dígitos, e o pareamento
-só conclui depois de "Confirmar" no celular **e** "Os códigos são iguais" no popup; nenhum lado grava o pareamento antes
-do ack do outro. Quem vê o QR e responde antes do celular mostra no popup um código diferente do celular, e o usuário
-cancela; o celular também não pareia com um QR trocado (de outra extensão) sem o usuário ver que o computador não mostra
-o mesmo código. Limite: a extensão ainda aceita a resposta v1 de apps antigos, que não tem código. Nesse caso o popup
-avisa "Pareamento sem código de confirmação. Atualize o Klefki no celular e pareie de novo." e as opções mostram o
-pareamento como "sem código de confirmação"; quem vê o QR pode usar essa resposta v1, então a defesa contra isso continua
-sendo não mostrar o QR e conferir "Pareado com …" e o aviso.
+só conclui depois de "Confirmar" no celular **e** "Os códigos são iguais" no popup. O celular grava primeiro, só depois de
+receber e apagar o ack da extensão; a extensão grava só depois de ver que o celular apagou esse ack. Quem vê o QR e
+responde antes do celular faz o popup mostrar um código diferente do celular, e o usuário cancela. Contra um QR trocado
+(de outra extensão), o código só protege se você o comparar com o popup do **seu** navegador: quem mostra o QR trocado é
+a outra ponta e pode mostrar o mesmo código. Cancelar de um lado avisa o outro, que para de esperar.
+
+Limite: a extensão ainda aceita a resposta v1 de apps antigos, que não tem código. Nesse caso o popup pergunta "Parear
+com <nome do celular>?", avisa que o pareamento não tem código de confirmação e só grava depois de "Parear mesmo assim";
+as opções mostram o pareamento como "sem código de confirmação". Quem vê o QR pode usar essa resposta v1, então a defesa
+continua sendo não mostrar o QR e conferir o nome antes de clicar. O app antigo já se considera pareado quando o popup
+pergunta; se você cancelar, remova o computador no celular.
 
 Desparear: no v2, remover o computador no celular avisa a extensão no pedido seguinte ("O pareamento foi removido no
 celular"); desparear na extensão avisa o celular se o app for aberto no minuto seguinte. Fora disso, remova também do outro
-lado.
+lado. Um computador v2 removido no celular fica guardado, escondido da lista, até o próximo pedido dele ou por no máximo 30
+dias: nesse tempo o celular continua consultando os canais dele, mas nunca manda código para ele.
 
 ### Nuvem, 12 palavras e backups
 
