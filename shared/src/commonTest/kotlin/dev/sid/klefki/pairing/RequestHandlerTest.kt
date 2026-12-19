@@ -9,6 +9,7 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
 import dev.sid.klefki.vault.VaultRepository
 import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -262,6 +263,171 @@ class RequestHandlerTest {
         assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel"))
         assertEquals(10_000, testScheduler.currentTime)
         assertNull(e.relay.slots[info.channel to Slot.PAIR])
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+    }
+
+    // ---------- v2 ----------
+
+    private val route = CryptographyRandom.nextBytes(32)
+    private val v2 = Computer("c3AAAAAAAAAAAAAAAAAAAA", "Chrome · Mac", "http://relay", b64u.encode(key), 1L, routeKeyB64 = b64u.encode(route))
+
+    private suspend fun ch(i: Long) = PairingCrypto.requestChannel(route, i)
+
+    private suspend fun putV2(env: Env, i: Long, json: String) {
+        env.relay.slots[ch(i) to Slot.REQ] = PairingCrypto.seal(key, ch(i), Slot.REQ, json, v = 2)
+    }
+
+    private fun reqJson(id: String, ts: Long) = Messages.json.encodeToString(RequestMsg.serializer(), RequestMsg("req", id, "https://github.com", ts))
+
+    private suspend fun readResV2(env: Env, i: Long): ResponseMsg {
+        val blob = checkNotNull(env.relay.slots[ch(i) to Slot.RES]) { "no res at $i" }
+        return Messages.json.decodeFromString(ResponseMsg.serializer(), PairingCrypto.open(key, ch(i), Slot.RES, blob, v = 2))
+    }
+
+    private fun stored(e: Env) = e.repo.vault.value.computers.singleOrNull { it.channel == v2.channel }
+
+    // Faz o papel da extensão v2: lê o slot pair, confere o SAS, espera o ack do celular e devolve o dela.
+    private suspend fun TestScope.extensionV2(e: Env, info: PairInfo, ext: EcKeyPair, sas: CompletableDeferred<String>, ack: Boolean = true) = launch {
+        var blob: String? = null
+        while (blob == null) {
+            delay(100)
+            blob = e.relay.slots[info.channel to Slot.PAIR]
+        }
+        e.relay.slots.remove(info.channel to Slot.PAIR)
+        val pair = Messages.json.decodeFromString(PairMsg.serializer(), b64u.decode(blob).decodeToString())
+        assertEquals(2, pair.v)
+        val s = PairingCrypto.v2Secrets(ext, pair.k, info.channel, ext.publicB64, pair.k)
+        assertEquals("""{"t":"pair","n":"Pixel"}""", PairingCrypto.open(s.key, info.channel, Slot.PAIR, pair.m, v = 2))
+        sas.complete(s.sas)
+        var phoneAck: String? = null
+        while (phoneAck == null) {
+            delay(100)
+            phoneAck = e.relay.slots.remove(info.channel to Slot.RES)
+        }
+        assertEquals("""{"t":"ack"}""", PairingCrypto.open(s.key, info.channel, Slot.RES, phoneAck, v = 2))
+        if (ack) e.relay.slots[info.channel to Slot.REQ] = PairingCrypto.seal(s.key, info.channel, Slot.REQ, """{"t":"ack"}""", v = 2)
+    }
+
+    @Test
+    fun v2PairingShowsTheSameSasAndStoresOnlyAfterTheExtensionAcks() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome · Linux", max = 2)
+        val extSas = CompletableDeferred<String>()
+        extensionV2(e, info, ext, extSas)
+        var shown: String? = null
+        val result = e.handler.pair(info, "Pixel") { sas ->
+            shown = sas
+            assertEquals(extSas.await(), sas)
+            assertTrue(e.repo.vault.value.computers.isEmpty(), "nothing is stored before the confirmation")
+            true
+        }
+        val paired = assertIs<PairResult.Paired>(result)
+        assertTrue(shown!!.matches(Regex("[0-9]{6}")))
+        assertEquals(paired.computer, e.repo.vault.value.computers.single())
+        assertTrue(paired.computer.routeKeyB64 != null)
+        assertNull(e.relay.slots[info.channel to Slot.REQ], "the extension's ack is consumed")
+    }
+
+    @Test
+    fun v2PairingThatTheUserCancelsStoresNothingAndSendsNoAck() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        assertEquals(PairResult.Cancelled, e.handler.pair(info, "Pixel") { false })
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+        assertNull(e.relay.slots[info.channel to Slot.PAIR])
+        assertNull(e.relay.slots[info.channel to Slot.RES])
+    }
+
+    @Test
+    fun v2PairingWithoutTheExtensionsAckExpiresAndStoresNothing() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        val job = extensionV2(e, info, ext, CompletableDeferred(), ack = false)
+        assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel") { true })
+        job.join()
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+        assertNull(e.relay.slots[info.channel to Slot.RES])
+    }
+
+    @Test
+    fun aV1QrIsAnsweredWithV1AndNeverAsksForTheSas() = runTest {
+        val e = env(computers = emptyList())
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", PairingCrypto.generateKeyPair().publicB64, "Chrome")
+        launch {
+            delay(1_500)
+            val pair = Messages.json.decodeFromString(PairMsg.serializer(), b64u.decode(e.relay.slots.remove(info.channel to Slot.PAIR)!!).decodeToString())
+            assertEquals(1, pair.v)
+        }
+        val paired = assertIs<PairResult.Paired>(e.handler.pair(info, "Pixel") { error("no SAS in v1") })
+        assertNull(paired.computer.routeKeyB64)
+    }
+
+    @Test
+    fun v2RequestsAreFoundOnTheirOwnChannelsAroundTheNextIndex() = runTest {
+        val e = env(computers = listOf(v2.copy(next = 5)))
+        putV2(e, 6, reqJson("r6", baseMillis))
+        putV2(e, 7, reqJson("r7", baseMillis)) // outside the window: next - 1 .. next + 1
+        e.relay.slots[v2.channel to Slot.REQ] = "garbage" // the pairing channel is not used after pairing
+        val found = e.handler.pending().single()
+        assertEquals("r6", found.msg.id)
+        assertEquals(ch(6), found.channel)
+        e.handler.reject(found, "ignored")
+        assertEquals("reject", readResV2(e, 6).t)
+        assertNull(e.relay.slots[ch(6) to Slot.REQ])
+        assertEquals(7, stored(e)!!.next)
+        assertEquals("r7", e.handler.pending().single().msg.id, "the window moved")
+    }
+
+    @Test
+    fun aV2CodeIsSentSealedOnTheRequestChannel() = runTest {
+        val e = env(computers = listOf(v2))
+        putV2(e, 0, reqJson("r0", baseMillis))
+        val p = e.handler.pending().single()
+        assertEquals(SendResult.Sent, e.handler.send(p, github))
+        assertEquals("code", readResV2(e, 0).t)
+        assertEquals(1, stored(e)!!.next)
+    }
+
+    @Test
+    fun aRevocationFromTheExtensionRemovesTheComputerAndIsReported() = runTest {
+        val e = env(computers = listOf(v2.copy(next = 3)))
+        e.repo.setSiteChoice(DomainMatch.choiceKey(v2.channel, "https://github.com"), "a1")
+        putV2(e, 3, """{"t":"revoked","ts":$baseMillis}""")
+        val found = e.handler.pending().single()
+        assertTrue(found.revoked)
+        assertEquals("Chrome · Mac", found.computer.name)
+        assertNull(stored(e))
+        assertTrue(e.repo.vault.value.siteChoices.isEmpty())
+        assertNull(e.relay.slots[ch(3) to Slot.REQ])
+    }
+
+    @Test
+    fun aRemovedV2ComputerAnswersItsNextRequestWithRevokedAndIsThenForgotten() = runTest {
+        val e = env(computers = listOf(v2.copy(next = 2)))
+        e.handler.revoke(v2.channel)
+        assertEquals(baseMillis, stored(e)!!.revokedAt)
+        putV2(e, 2, reqJson("r2", baseMillis))
+        assertTrue(e.handler.pending().isEmpty(), "nothing to show on the phone")
+        val res = readResV2(e, 2)
+        assertEquals("revoked", res.t)
+        assertEquals("r2", res.id)
+        assertNull(stored(e))
+    }
+
+    @Test
+    fun aRemovedV2ComputerThatNeverAsksAgainIsForgottenAfter30Days() = runTest {
+        val e = env(computers = listOf(v2.copy(revokedAt = baseMillis - 31L * 86_400_000)))
+        assertTrue(e.handler.pending().isEmpty())
+        assertNull(stored(e))
+    }
+
+    @Test
+    fun removingAV1ComputerForgetsItAtOnce() = runTest {
+        val e = env()
+        e.handler.revoke(computer.channel)
         assertTrue(e.repo.vault.value.computers.isEmpty())
     }
 }
