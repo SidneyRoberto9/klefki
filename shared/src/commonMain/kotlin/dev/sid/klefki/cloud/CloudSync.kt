@@ -191,13 +191,15 @@ class CloudSync(
         val root = RecoveryCode.decode(RecoveryCode.parse(words.joinToString(" ")))
         val result = guarded {
             val before = repo.vault.value.cloud
+            // O servidor guardado vale; sem nuvem neste aparelho, o padrão.
+            val server = before?.server ?: DEFAULT_CLOUD_SERVER
             val keys = crypto.keys(root)
-            val r = client.get(DEFAULT_CLOUD_SERVER, keys.vaultId, keys.writeToken)
+            val r = client.get(server, keys.vaultId, keys.writeToken)
                 ?: throw CloudSyncError(NO_VAULT_MESSAGE)
             gone.value = false
             val remote = open(keys, r)
             val cloud = CloudConfig(
-                b64u.encode(root), DEFAULT_CLOUD_SERVER, lastVersion = r.version, lastOkAt = clockSeconds(),
+                b64u.encode(root), server, lastVersion = r.version, lastOkAt = clockSeconds(),
                 // Voltar para um código cujo cofre esperava ser apagado: ele passa a ser o ativo e sai da lista.
                 pendingDeletes = before?.pendingDeletes.orEmpty().filter { it.vaultId != keys.vaultId },
             )

@@ -16,6 +16,9 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     var calls = 0
         private set
 
+    /** O servidor de cada chamada que chegou, na ordem. */
+    val servers = mutableListOf<String>()
+
     /** Quando não nulo, toda chamada lança (sem rede). */
     var failWith: Exception? = null
 
@@ -37,8 +40,9 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     /** Todos os blobs que chegaram ao servidor, de todos os cofres. */
     val blobs get() = vaults.values.flatMap { v -> v.versions.map { it.blob } }
 
-    private fun enter() {
+    private fun enter(server: String) {
         calls++
+        servers += server
         failWith?.let { throw it }
     }
 
@@ -49,7 +53,7 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     }
 
     override suspend fun put(server: String, id: String, token: String, ifMatch: Int, blob: String, deleteToken: String?): Int {
-        enter()
+        enter(server)
         val v = vaults[id] ?: run {
             if (ifMatch != 0) throw CloudException(404)
             Stored(token, requireNotNull(deleteToken) { "creation needs a deleteToken" })
@@ -64,24 +68,24 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     }
 
     override suspend fun get(server: String, id: String, token: String): Remote? {
-        enter()
+        enter(server)
         getGate?.await()
         return open(id, token)?.versions?.lastOrNull()
     }
 
     override suspend fun versions(server: String, id: String, token: String): List<VersionInfo> {
-        enter()
+        enter(server)
         val v = open(id, token) ?: throw CloudException(404)
         return v.versions.reversed().map { VersionInfo(it.version, it.createdAt) }
     }
 
     override suspend fun version(server: String, id: String, token: String, n: Int): Remote? {
-        enter()
+        enter(server)
         return open(id, token)?.versions?.firstOrNull { it.version == n }
     }
 
     override suspend fun delete(server: String, id: String, deleteToken: String) {
-        enter()
+        enter(server)
         deleteCalls += id
         deleteGate?.await()
         failDeleteWith?.let { throw it }

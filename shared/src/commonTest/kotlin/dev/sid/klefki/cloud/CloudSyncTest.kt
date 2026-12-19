@@ -1,5 +1,6 @@
 package dev.sid.klefki.cloud
 
+import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
@@ -186,6 +187,36 @@ class CloudSyncTest {
         assertEquals(listOf("AWS", "GitHub"), latest(server, b).issuers())
         assertTrue(b.cloud.enabled)
         assertEquals(a.cloud.rootB64, b.cloud.rootB64)
+    }
+
+    @Test
+    fun restoreTalksToTheServerOfTheStoredConfigNotTheDefault() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server, "AWS")
+        b.repo.setCloud { CloudConfig(b64u.encode(CloudCrypto.newRoot()), "https://self-hosted.example", enabled = false) }
+        server.servers.clear()
+
+        b.sync.restore(words)
+        runCurrent()
+
+        assertTrue(server.servers.isNotEmpty() && server.servers.all { it == "https://self-hosted.example" })
+        assertEquals("https://self-hosted.example", b.cloud.server)
+    }
+
+    @Test
+    fun restoreOnAPhoneWithoutACloudUsesTheDefaultServer() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server)
+        server.servers.clear()
+
+        b.sync.restore(words)
+
+        assertEquals(DEFAULT_CLOUD_SERVER, b.cloud.server)
+        assertTrue(server.servers.all { it == DEFAULT_CLOUD_SERVER })
     }
 
     @Test
