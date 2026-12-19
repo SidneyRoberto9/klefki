@@ -9,7 +9,9 @@ import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultError
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -24,6 +26,7 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -90,9 +93,16 @@ class CloudSync(
     private val repo: VaultRepository,
     private val client: CloudClient,
     private val crypto: CloudCrypto = CloudCrypto,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val clockSeconds: () -> Long,
 ) {
+    // O estado simples abaixo (synced, seen, failures, pending) só é tocado com no máximo uma tarefa por vez, qualquer que seja o
+    // dispatcher de [scope]. O [mutex] ordena o trabalho de rede; isto cobre o resto (observador do cofre, agendamento).
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope: CoroutineScope = (scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+        // Dispatchers.Unconfined recusa (roda onde for chamado, sem pool): fica como está.
+        ?.let { d -> runCatching { d.limitedParallelism(1) }.getOrNull() }?.let { scope + it } ?: scope
+
     private val mutex = Mutex()
     private val activity = MutableStateFlow<CloudStatus?>(null)
     private val warning = MutableStateFlow(false)
