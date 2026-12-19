@@ -119,6 +119,10 @@ try {
   const uri = await popup.getAttribute("[data-pair-uri]", "data-pair-uri");
   await shot(popup, "1-pairing");
   const phone = await pairPhone(uri);
+  await popup.waitForSelector(`text=Parear com ${phone.name}?`, { timeout: 15_000 });
+  await shot(popup, "1b-v1-ask");
+  ok("v1: the reply waits for a click, with a warning", (await text(popup)).includes("não tem código de confirmação") && (await popup.locator("#device").innerText()) === "não pareado", await text(popup));
+  await popup.getByRole("button", { name: "Parear mesmo assim", exact: true }).click();
   await popup.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
   await shot(popup, "2-idle");
   ok("pair (v1 phone, as v0.4.0 answers the v2 QR)", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
@@ -196,11 +200,11 @@ try {
   await shot(pop, "7-confirm");
   const shownSas = (await pop.locator(".sas").innerText()).replace(/\s/g, "");
   ok("v2: the popup shows the phone's code", shownSas === phone2.sas, `popup=${shownSas} phone=${phone2.sas}`);
-  const phoneConfirmed = phone2.confirm(); // the person taps "Confirmar" on the phone; it waits for the extension's ack
-  await new Promise((r) => setTimeout(r, 2_000));
+  const phoneConfirmed = phone2.confirm(90_000); // the person taps "Confirmar" on the phone; it waits for the extension's ack
+  await new Promise((r) => setTimeout(r, 35_000)); // longer than Chrome's 30 s idle limit for the service worker
   ok("v2: the phone's confirmation alone does not pair", (await pop.locator("#device").innerText()) === "não pareado" && (await text(pop)).includes("Confira se o código"), await text(pop));
   await pop.getByRole("button", { name: "Os códigos são iguais", exact: true }).click();
-  await phoneConfirmed;
+  await phoneConfirmed; // the phone took the extension's ack; only then does the extension store the session
   await pop.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
   ok("v2: no warning on a confirmed pairing", !(await text(pop)).includes("sem código de confirmação"), await text(pop));
   ok("v2: paired after the phone's ack", (await pop.locator("#device").innerText()).includes(`${phone2.name} · pareado`), await text(pop));
