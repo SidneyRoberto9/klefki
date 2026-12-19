@@ -103,6 +103,7 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     val usable = remember(account) { runCatching { account.params() }.isSuccess }
     val state = if (usable) ListItemState.Rest else ListItemState.Disabled
     val close = { app.pop(); Unit }
+    val scope = rememberCoroutineScope()
     val lit by app.litBounds.collectAsState()
     DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
     BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, scrimHole = lit, header = {
@@ -111,6 +112,19 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     }) {
         ListItem("Copiar código", onClick = { app.codes.copy(account.id); close() }, state = state, icon = { Slot { KIcon(IconName.Copy) } })
         ListItem("Editar", onClick = { app.replace(Route.EditAccount(account.id)) }, icon = { Slot { KIcon(IconName.Pencil) } })
+        ListItem(
+            if (account.pinned) "Desafixar" else "Fixar no topo",
+            onClick = {
+                scope.launch {
+                    val pin = !account.pinned
+                    if (!app.account.setPinned(account.id, pin)) {
+                        app.codes.pendingToast.value = if (pin) "Não foi possível fixar a conta." else "Não foi possível desafixar a conta."
+                    }
+                    close()
+                }
+            },
+            icon = { Slot { KIcon(if (account.pinned) IconName.PinOff else IconName.Pin) } },
+        )
         ListItem("Mover para grupo", onClick = onMoveToGroup, icon = { Slot { KIcon(IconName.FolderInput) } })
         ListItem(
             "Mostrar segredo",

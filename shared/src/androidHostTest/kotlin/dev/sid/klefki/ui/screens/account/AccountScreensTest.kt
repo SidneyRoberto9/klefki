@@ -52,6 +52,7 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
+import dev.sid.klefki.ui.screens.codes.CodesItem
 import dev.sid.klefki.ui.capture
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiTheme
@@ -163,7 +164,7 @@ class AccountScreensTest {
         onAllNodesWithTag("account-row")[0].performTouchInput { longClick() }
         waitForIdle()
         assertEquals(Route.AccountActions(f.id("GitHub")), f.app.route.value)
-        listOf("Copiar código", "Editar", "Mover para grupo", "Mostrar segredo", "Pede o desbloqueio", "Reordenar contas", "Excluir")
+        listOf("Copiar código", "Editar", "Fixar no topo", "Mover para grupo", "Mostrar segredo", "Pede o desbloqueio", "Reordenar contas", "Excluir")
             .forEach { onNodeWithText(it).assertExists() }
         capture("account-4-1-actions")
         // A linha da conta fica acesa por cima do véu: o véu tem um vão exatamente onde ela está.
@@ -201,6 +202,26 @@ class AccountScreensTest {
         onNodeWithText("Mostrar segredo").performClick()
         waitForIdle()
         assertEquals(listOf(Route.Codes, Route.ShowSecret(f.id("AWS"))), f.app.stack.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun pinningFromTheSheetPutsTheAccountOnTopAndTheSheetThenOffersToUnpin() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.AccountActions(f.id("AWS")))
+        show(f)
+        onNodeWithText("Fixar no topo").performClick()
+        waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        assertEquals(true, f.accounts.first { it.issuer == "AWS" }.pinned)
+        assertEquals("AWS", f.app.codes.items.value.filterIsInstance<CodesItem.Row>().first().account.issuer)
+
+        f.open(Route.AccountActions(f.id("AWS")))
+        waitForIdle()
+        onNodeWithText("Fixar no topo").assertDoesNotExist()
+        onNodeWithText("Desafixar").performClick()
+        waitForIdle()
+        assertEquals(false, f.accounts.first { it.issuer == "AWS" }.pinned)
         f.scope.cancel()
     }
 

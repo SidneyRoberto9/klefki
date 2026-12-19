@@ -131,9 +131,12 @@ class CodesState(
         val searching = needle.isNotEmpty()
         fun row(a: Account, single: Boolean, grouped: Boolean) =
             CodesItem.Row(a, cachedCode(a, now), secondsLeft(a, now), a.id == copied, single, grouped)
-        val byGroup = vault.accounts.groupBy { it.groupId }
+        val (pinned, rest) = vault.accounts.partition { it.pinned }
+        val byGroup = rest.groupBy { it.groupId }
         val out = ArrayList<CodesItem>()
-        // Grupos primeiro, na ordem do cofre; depois as contas soltas (inclui as de um grupo que não existe mais).
+        // Fixadas no topo, fora do grupo; depois os grupos na ordem do cofre; depois as contas soltas (inclui as de um
+        // grupo que não existe mais). Dentro de cada parte, a ordem manual.
+        pinned.filter { !searching || it.matches(needle) }.mapTo(out) { row(it, false, false) }
         for (g in vault.groups) {
             val members = byGroup[g.id].orEmpty()
             val shown = if (searching) members.filter { it.matches(needle) } else members
@@ -144,7 +147,7 @@ class CodesState(
             if (open) shown.mapTo(out) { row(it, single, true) }
         }
         val groupIds = vault.groups.mapTo(HashSet()) { it.id }
-        vault.accounts
+        rest
             .filter { it.groupId == null || it.groupId !in groupIds }
             .filter { !searching || it.matches(needle) }
             .mapTo(out) { row(it, false, false) }

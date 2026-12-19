@@ -19,14 +19,18 @@ internal val Account.displayName: String
 data class DeletedAccount(val account: Account, val index: Int)
 
 /** Um bloco da tela Reordenar: as contas de um grupo ([group]), ou as soltas (null), na ordem em que a lista de códigos as mostra. */
-data class ReorderBlock(val group: Group?, val ids: List<String>)
+data class ReorderBlock(val group: Group?, val ids: List<String>, val pinned: Boolean = false)
 
-/** Grupos na ordem do cofre e depois as soltas (inclui as de um grupo que não existe mais), como a lista de códigos; grupo vazio fica de fora. */
+/**
+ * As fixadas, os grupos na ordem do cofre e depois as soltas (inclui as de um grupo que não existe mais), como a lista
+ * de códigos; bloco vazio fica de fora.
+ */
 internal fun Vault.reorderBlocks(): List<ReorderBlock> {
     val groupIds = groups.mapTo(HashSet()) { it.id }
-    val blocks = groups.map { g -> ReorderBlock(g, accounts.filter { it.groupId == g.id }.map { it.id }) }
-    val loose = accounts.filter { it.groupId == null || it.groupId !in groupIds }.map { it.id }
-    return (blocks + ReorderBlock(null, loose)).filter { it.ids.isNotEmpty() }
+    val (pinned, rest) = accounts.partition { it.pinned }
+    val blocks = groups.map { g -> ReorderBlock(g, rest.filter { it.groupId == g.id }.map { it.id }) }
+    val loose = rest.filter { it.groupId == null || it.groupId !in groupIds }.map { it.id }
+    return (listOf(ReorderBlock(null, pinned.map { it.id }, pinned = true)) + blocks + ReorderBlock(null, loose)).filter { it.ids.isNotEmpty() }
 }
 
 /** Os três campos editáveis da conta (o segredo não é); [original] é a conta como estava ao abrir a tela. */
@@ -109,6 +113,8 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         // Fica colada à vizinha do bloco: antes da primeira, ou logo depois da que vem antes dela.
         if (at == 0) repo.moveNextTo(id, blockOrder[1], after = false) else repo.moveNextTo(id, blockOrder[at - 1], after = true)
     }
+
+    suspend fun setPinned(id: String, pinned: Boolean): Boolean = attempt { repo.setPinned(id, pinned) }
 
     /** [groupId] null tira a conta do grupo em que está. */
     suspend fun moveToGroup(id: String, groupId: String?): Boolean = attempt {

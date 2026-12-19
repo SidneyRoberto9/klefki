@@ -241,6 +241,32 @@ class AccountStateTest {
     }
 
     @Test
+    fun pinnedAccountsComeFirstInTheCodesListAndInTheirOwnReorderBlock() = runTest {
+        val s = setup()
+        val (a, b, c) = s.mixed()
+        s.add("D", "d")
+        val d = s.accounts().last().id
+        assertTrue(s.account.setPinned(d, true))
+        assertTrue(s.account.setPinned(c, true))
+        val codes = CodesState(s.repo, s.platform, { s.now }, backgroundScope)
+        backgroundScope.launch { codes.items.collect {} }
+        runCurrent()
+        // Fixadas no topo na ordem manual (c antes de d), fora do grupo; depois o grupo sem elas; depois as soltas.
+        val items = codes.items.value
+        assertEquals(listOf(c, d, a, b), items.filterIsInstance<CodesItem.Row>().map { it.account.id })
+        assertEquals(listOf(false, false, true, false), items.filterIsInstance<CodesItem.Row>().map { it.inGroup })
+        assertEquals(1, items.filterIsInstance<CodesItem.Header>().single().count)
+        val blocks = s.repo.vault.value.reorderBlocks()
+        assertEquals(listOf(listOf(c, d), listOf(a), listOf(b)), blocks.map { it.ids })
+        assertEquals(listOf(true, false, false), blocks.map { it.pinned })
+
+        assertTrue(s.account.reorder(d, listOf(d, c)))
+        assertTrue(s.account.setPinned(c, false))
+        runCurrent()
+        assertEquals(listOf(d, a, c, b), codes.items.value.filterIsInstance<CodesItem.Row>().map { it.account.id })
+    }
+
+    @Test
     fun reorderingInsideAGroupIsSavedAndTheCodesListShowsIt() = runTest {
         val s = setup()
         val (a, b, c) = s.mixed()
