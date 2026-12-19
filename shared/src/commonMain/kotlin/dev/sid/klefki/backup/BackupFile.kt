@@ -46,7 +46,8 @@ private const val IV_BYTES = 12
 
 @OptIn(DelicateCryptographyApi::class)
 object BackupFile {
-    private const val VERSION = 1
+    /** v1: v0.3.1 and v0.4.0, no AAD. v2: v0.5.0, the header [aad] is the AES-GCM AAD. Both are read. */
+    private const val VERSION = 2
 
     private val json = Json {
         encodeDefaults = true
@@ -62,7 +63,7 @@ object BackupFile {
     internal suspend fun writeUnfiltered(plain: ByteArray, password: String): ByteArray {
         val salt = CryptographyRandom.nextBytes(SALT_BYTES)
         val iv = CryptographyRandom.nextBytes(IV_BYTES)
-        val ct = key(password, salt).cipher().encryptWithIv(iv, plain)
+        val ct = key(password, salt).cipher().encryptWithIv(iv, plain, aad(VERSION, salt))
         val envelope = Envelope(
             format = FORMAT,
             v = VERSION,
@@ -73,7 +74,11 @@ object BackupFile {
         return json.encodeToString(Envelope.serializer(), envelope).encodeToByteArray()
     }
 
-    private class Parsed(val salt: ByteArray, val iv: ByteArray, val ct: ByteArray)
+    private class Parsed(val v: Int, val salt: ByteArray, val iv: ByteArray, val ct: ByteArray)
+
+    // CRYPTO-001: what the envelope says about how to open it is authenticated, so a v2 file relabelled v1 never opens.
+    private fun aad(v: Int, salt: ByteArray): ByteArray? =
+        if (v < 2) null else "$FORMAT|$v|$KDF|$ITERATIONS|${Base64.encode(salt)}".encodeToByteArray()
 
     // Tudo o que dá para saber sobre o arquivo antes de gastar o PBKDF2: formato, versão e campos.
     private fun parse(bytes: ByteArray): Result<Parsed> {
@@ -98,7 +103,7 @@ object BackupFile {
             return Result.failure(BackupError.NotBackup(e))
         }
         if (salt.isEmpty() || iv.size != IV_BYTES) return Result.failure(BackupError.NotBackup())
-        return Result.success(Parsed(salt, iv, ct))
+        return Result.success(Parsed(envelope.v, salt, iv, ct))
     }
 
     /** O arquivo é um backup do Klefki que este app abre? Não precisa da senha e não gasta o PBKDF2. */
@@ -114,7 +119,7 @@ object BackupFile {
             return Result.failure(BackupError.NotBackup(e))
         }
         val plain = try {
-            key.cipher().decryptWithIv(parsed.iv, parsed.ct)
+            key.cipher().decryptWithIv(parsed.iv, parsed.ct, aad(parsed.v, parsed.salt))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
