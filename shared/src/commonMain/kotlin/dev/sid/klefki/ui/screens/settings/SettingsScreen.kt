@@ -33,6 +33,7 @@ import dev.sid.klefki.ui.components.Radio
 import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.Switch
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.components.accountsLabel
 import dev.sid.klefki.ui.screens.cloud.rememberMinuteTick
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -113,6 +114,13 @@ fun SettingsScreen(app: AppState) {
                         trailing = { ListItemValue(row.value, if (row.warn) KlefkiColors.warn else KlefkiColors.ok) },
                     )
                 }
+                ListItem(
+                    "Lixeira",
+                    supporting = if (vault.trash.isEmpty()) "Vazia" else accountsLabel(vault.trash.size),
+                    onClick = { app.push(Route.Trash) },
+                    icon = { KIcon(IconName.Trash) },
+                    trailing = { KIcon(IconName.ChevronRight) },
+                )
                 SectionLabel("backup")
                 ListItem(
                     "Exportar backup",

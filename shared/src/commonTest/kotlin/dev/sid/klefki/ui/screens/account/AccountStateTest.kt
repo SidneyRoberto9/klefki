@@ -165,6 +165,24 @@ class AccountStateTest {
     }
 
     @Test
+    fun theTrashRestoresDeletesForeverAndEmpties() = runTest {
+        val s = setup()
+        s.add("A", "a")
+        s.add("B", "b")
+        s.add("C", "c")
+        val (a, b, c) = s.accounts()
+        listOf(a, b, c).forEach { s.account.delete(it.id) }
+        assertTrue(s.account.restore(b.id))
+        assertEquals(listOf("B"), s.accounts().map { it.issuer })
+        assertTrue(s.account.deleteForever(a.id))
+        assertEquals(listOf(c.id), s.repo.vault.value.trash.map { it.id })
+        assertTrue(a.id in s.repo.vault.value.deleted)
+        assertTrue(s.account.emptyTrash())
+        assertEquals(emptyList(), s.repo.vault.value.trash)
+        assertTrue(c.id in s.repo.vault.value.deleted)
+    }
+
+    @Test
     fun twoDeletionsInARowAreBothUndoable() = runTest {
         val s = setup()
         s.add("A", "a")

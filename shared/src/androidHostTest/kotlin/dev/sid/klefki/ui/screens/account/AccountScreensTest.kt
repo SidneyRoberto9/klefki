@@ -250,6 +250,45 @@ class AccountScreensTest {
     }
 
     @Test
+    fun theTrashScreenFromSettingsRestoresDeletesForeverAndEmpties() = runComposeUiTest {
+        val f = Fixture()
+        runBlocking { listOf("GitHub", "AWS", "Discord").forEach { f.app.account.delete(f.id(it)) } }
+        f.open(Route.Settings)
+        show(f)
+        onNodeWithText("3 contas").assertExists()
+        onNodeWithText("Lixeira").performClick()
+        waitForIdle()
+        assertEquals(Route.Trash, f.app.route.value)
+        onNodeWithText("Contas excluídas ficam aqui por 90 dias. Depois somem deste e dos outros aparelhos.").assertExists()
+        onAllNodesWithText("Some em 90 dias").assertCountEquals(3)
+        capture("trash")
+
+        onNodeWithContentDescription("Restaurar GitHub").performClick()
+        waitForIdle()
+        assertEquals("GitHub", f.accounts.last().issuer) // volta no fim da lista
+        onNodeWithText("Conta GitHub restaurada").assertExists()
+
+        onNodeWithContentDescription("Apagar AWS de vez").performClick()
+        waitForIdle()
+        onNodeWithText("Apagar AWS de vez?").assertExists()
+        onNodeWithText("O segredo some deste aparelho e da nuvem. Só volta com um backup.").assertExists()
+        onNodeWithText("Apagar de vez").performClick()
+        waitForIdle()
+        assertEquals(listOf("Discord"), f.app.repo.vault.value.trash.map { it.issuer })
+        assertTrue(f.app.repo.vault.value.deleted.isNotEmpty())
+
+        onNodeWithText("Esvaziar lixeira").performClick()
+        waitForIdle()
+        onNodeWithText("Esvaziar a lixeira?").assertExists()
+        onNodeWithText("1 conta some deste aparelho e da nuvem. Só volta com um backup.").assertExists()
+        onNodeWithText("Esvaziar").performClick()
+        waitForIdle()
+        assertEquals(emptyList(), f.app.repo.vault.value.trash)
+        onNodeWithText("A lixeira está vazia").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
     fun deletingFromTheSheetAsksWithTheNameThenReturnsToTheListWithUndo() = runComposeUiTest {
         val f = Fixture()
         f.open(Route.AccountActions(f.id("GitHub")))

@@ -94,6 +94,14 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         }
     }
 
+    /** Lixeira: devolve a conta à lista (no fim). */
+    suspend fun restore(id: String): Boolean = attempt { repo.restoreFromTrash(id) }
+
+    /** Lixeira: apaga de vez (marca de apagado, como antes da lixeira). */
+    suspend fun deleteForever(id: String): Boolean = attempt { repo.delete(id) }
+
+    suspend fun emptyTrash(): Boolean = attempt { repo.emptyTrash() }
+
     /** Tira [origin] dos sites ligados à conta; grava na hora, sem depender de "Salvar". */
     suspend fun removeSite(id: String, origin: String): Boolean = attempt { repo.removeSite(id, origin) }
 
