@@ -10,8 +10,9 @@ const status = document.getElementById("status")!; // the live region: what a st
 let shown = "";
 let tick: number | undefined;
 let confirming = false; // "Desparear" was pressed and the confirmation is on screen
+let backFromConfirm = false; // "Voltar" was pressed: the focus goes back to the button that opened the question
 const FRESH_MS = 10 * 60_000; // a pairing this young still shows "Não foi você?"
-const NEEDS_ACTION = new Set<PopupState>(["unpaired", "expired", "nomatch", "notfilled", "nofield", "offline"]);
+const NEEDS_ACTION = new Set<PopupState>(["unpaired", "revoked", "expired", "nomatch", "notfilled", "nofield", "offline"]);
 
 type Kid = Node | string;
 const el = (tag: string, cls: string | null, ...kids: Kid[]) => {
@@ -112,6 +113,30 @@ const views = (s: Snapshot): Kid[] => {
         qr(s.pairUri ?? ""),
         el("p", "hint", "O QR vale por 2 min. O pareamento é cifrado de ponta a ponta."),
       ];
+    case "confirm": {
+      if (!s.sas)
+        return [
+          el("p", "title", `Parear com ${s.peer ?? "o celular"}?`),
+          el("p", "sub", "Este pareamento não tem código de confirmação (versão antiga do Klefki no celular). Só continue se você acabou de ler o QR."),
+          button("Parear mesmo assim", "primary", act({ type: "pair:confirm" })),
+          button("Cancelar", "secondary", act({ type: "pair:cancel" })),
+        ];
+      const sas = s.sas;
+      return [
+        el("p", "title", "Confira se o código no celular é o mesmo"),
+        el("p", "sas", `${sas.slice(0, 3)} ${sas.slice(3)}`),
+        ...(s.confirmed
+          ? [el("p", "sub", "Confirme também no celular para concluir.")]
+          : [button("Os códigos são iguais", "primary", act({ type: "pair:confirm" }))]),
+        button("Cancelar", "secondary", act({ type: "pair:cancel" })),
+      ];
+    }
+    case "revoked":
+      return [
+        el("p", "title", "O pareamento foi removido no celular"),
+        el("p", "sub", "Para usar de novo, pareie outra vez."),
+        button("Parear", "primary", act({ type: "pair:start" })),
+      ];
     case "idle": {
       if (confirming) {
         return [
@@ -119,6 +144,7 @@ const views = (s: Snapshot): Kid[] => {
           el("p", "sub", UNPAIR_NOTE),
           button("Voltar", "secondary", () => {
             confirming = false;
+            backFromConfirm = true;
             void refresh();
           }),
           button("Desparear", "danger", async () => {
@@ -135,6 +161,7 @@ const views = (s: Snapshot): Kid[] => {
         el("p", "title", "Nenhum pedido aberto"),
         el("p", "sub", "Quando uma página pedir o código, o pedido aparece aqui."),
         el("div", "device", icon("phone"), `Pareado com ${s.device ?? "o celular"}`, el("span", "when", `em ${d.getDate()} ${month[d.getMonth()]}`)),
+        ...(s.legacy ? [el("p", "hint", "Pareamento sem código de confirmação. Atualize o Klefki no celular e pareie de novo.")] : []),
         ...(fresh ? [el("p", "sub", "Não foi você? ", notYou, ".")] : []),
         button("Desparear", "ghost", askUnpair),
       ];
@@ -211,7 +238,8 @@ const refresh = async () => {
   status.textContent = [...body.querySelectorAll(".title, .sub")].map((n) => n.textContent).join(". ");
   // The new state is announced by the live region (#body); a state that waits for a click also gets the focus, which the
   // replaced buttons took with them. The confirmation puts it on "Voltar", the safe answer.
-  if (NEEDS_ACTION.has(s.state) || confirming) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
+  if (NEEDS_ACTION.has(s.state) || (s.state === "confirm" && !s.confirmed) || confirming || backFromConfirm) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
+  backFromConfirm = false;
 };
 
 // The open port tells the service worker a popup is showing (it keeps renewing the QR) and pings on every change.

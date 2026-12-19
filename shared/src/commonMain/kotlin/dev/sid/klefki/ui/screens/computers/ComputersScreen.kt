@@ -53,7 +53,7 @@ private const val NOTICE_MILLIS = 3_000L
 @Composable
 fun ComputersScreen(app: AppState) {
     val state = app.computers
-    val computers = app.repo.vault.collectAsState().value.computers.sortedByDescending { it.pairedAt }
+    val computers = state.listed(app.repo.vault.collectAsState().value.computers).sortedByDescending { it.pairedAt }
     val notice by state.notice.collectAsState()
     val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()

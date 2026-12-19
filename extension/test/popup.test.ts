@@ -12,7 +12,7 @@ const focused: string[] = [];
 let ping: () => void = () => {};
 let snapshot: Record<string, unknown>;
 const base = {
-  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null,
+  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null, confirmed: false, peer: null, legacy: false,
   relay: "https://relay.test", tabId: null, moved: false,
 };
 snapshot = { ...base };
@@ -77,6 +77,7 @@ test("unpairing asks first and explains that the phone is where the pairing is r
   assert.match(text(), /Ajustes › Computadores pareados/);
   await click(button("Voltar"));
   assert.match(text(), /Nenhum pedido aberto/);
+  assert.equal(focused.at(-1), "Desparear", "the focus the replaced Voltar took with it goes back to the button that opened the question");
   assert.equal(sent.filter((m) => m.type === "unpair").length, 0);
   await click(button("Desparear"));
   await click(button("Desparear"));
@@ -109,3 +110,46 @@ test("a state that needs an action moves focus to its first button; a passive on
   await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now() - 3_600_000 });
   assert.deepEqual(focused, []);
 });
+
+test("v2: the phone's code is shown in two groups of three, and confirmed here with a click", async () => {
+  await show({ state: "confirm", sas: "451140" });
+  assert.match(text(), /Confira se o código no celular é o mesmo/);
+  assert.equal(body().querySelector(".sas")?.textContent, "451 140");
+  assert.deepEqual(focused, ["Os códigos são iguais"]);
+  await click(button("Os códigos são iguais"));
+  assert.ok(sent.some((m) => m.type === "pair:confirm"));
+  await show({ state: "confirm", sas: "451140", confirmed: true });
+  assert.equal(button("Os códigos são iguais"), undefined);
+  assert.match(document.getElementById("status")!.textContent ?? "", /Confirme também no celular/);
+  await click(button("Cancelar"));
+  assert.ok(sent.some((m) => m.type === "pair:cancel"));
+});
+
+test("v1: a reply without a code asks first, with a warning, before pairing", async () => {
+  await show({ state: "confirm", sas: null, peer: "Galaxy", legacy: true });
+  assert.match(text(), /Parear com Galaxy\?/);
+  assert.match(text(), /não tem código de confirmação/);
+  assert.equal(body().querySelector(".sas"), null);
+  assert.deepEqual(focused, ["Parear mesmo assim"]);
+  await click(button("Parear mesmo assim"));
+  assert.ok(sent.some((m) => m.type === "pair:confirm"));
+  await click(button("Cancelar"));
+  assert.ok(sent.some((m) => m.type === "pair:cancel"));
+});
+
+test("a v1 pairing warns that it has no confirmation code", async () => {
+  await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now(), legacy: true });
+  assert.match(text(), /sem código de confirmação/);
+  assert.match(text(), /Atualize o Klefki no celular/);
+  await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now(), legacy: false });
+  assert.doesNotMatch(text(), /sem código de confirmação/);
+});
+
+test("v2: a pairing removed on the phone says so and offers to pair again", async () => {
+  await show({ state: "revoked" });
+  assert.match(text(), /O pareamento foi removido no celular/);
+  assert.deepEqual(focused, ["Parear"]);
+  await click(button("Parear"));
+  assert.ok(sent.some((m) => m.type === "pair:start"));
+});
+

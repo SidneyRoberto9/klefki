@@ -3,6 +3,8 @@ package dev.sid.klefki.model
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -61,7 +63,13 @@ data class VaultSettings(
  * Um navegador pareado. [sessionKeyB64] é a chave de sessão AES-256 em base64url sem padding.
  * [pairedAt] e [lastRequestAt] são em milissegundos desde a época (como o `ts` do protocolo); [lastRequestAt] é o `ts`
  * do último pedido recebido deste computador, null se nenhum chegou.
+ *
+ * Protocolo v2 (só com [routeKeyB64]): [routeKeyB64] é o segredo dos canais por pedido; [next] é o número do pedido
+ * seguinte ao último respondido; [revokedAt] (ms) marca o computador removido neste celular, que some da lista e só
+ * espera o próximo pedido dele para responder "revoked". Os três ficam fora do JSON enquanto têm o valor padrão: o
+ * cofre de um app só com computadores v1 sai byte a byte igual ao da v0.4.0. Eles entram no esquema 2 do cofre.
  */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Computer(
     val channel: String,
@@ -70,6 +78,9 @@ data class Computer(
     val sessionKeyB64: String,
     val pairedAt: Long,
     val lastRequestAt: Long? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val routeKeyB64: String? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val next: Long = 0,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val revokedAt: Long? = null,
 )
 
 @Serializable

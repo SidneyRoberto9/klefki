@@ -26,3 +26,10 @@ test("the chip has no fixed tag, id, class or attribute a page could query for",
   assert.deepEqual([...chip.host.attributes].map((a) => a.name), ["style"]);
   assert.equal(chip.host.isConnected, true);
 });
+
+test("the host carries no unique inline value a page could select on; its styling lives in the shadow root", () => {
+  const { chip } = chipOn();
+  const inline = chip.host.getAttribute("style") ?? "";
+  assert.doesNotMatch(inline, /2147483647|z-index/);
+  assert.match(chip.root.querySelector("style")!.textContent ?? "", /z-index:\s*2147483647/);
+});

@@ -522,4 +522,24 @@ class RequestStateTest {
         assertIs<Sent>(e.ui)
         assertEquals(listOf("https://github.com"), e.sitesOf("a1"))
     }
+
+    @Test
+    fun aComputerThatRemovedThePairingIsReportedOnceAndNothingIsSentBack() = runTest {
+        val route = CryptographyRandom.nextBytes(32)
+        val laptop = notebook.copy(routeKeyB64 = b64u.encode(route))
+        val e = env(computers = listOf(laptop))
+        val ch = PairingCrypto.requestChannel(route, 0)
+        e.relay.slots[ch to Slot.REQ] = PairingCrypto.seal(key, ch, Slot.REQ, """{"t":"revoked","ts":$BASE}""", v = 2)
+
+        e.state.check()
+        advanceUntilIdle()
+
+        val ui = assertIs<Revoked>(e.ui)
+        assertEquals("Notebook · Chrome", ui.req.computer.name)
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+        e.state.dismiss()
+        advanceUntilIdle()
+        assertNull(e.ui)
+        assertTrue(e.relay.slots.isEmpty(), "no answer goes to a computer that is gone")
+    }
 }
