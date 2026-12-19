@@ -220,6 +220,23 @@ class AppStateTest {
     }
 
     @Test
+    fun aCodeRegeneratedAfterTheAppLockedDoesNotSkipThePromptOnTheNextReveal() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.biometric.hold = true
+
+        app.cloudActions.regenerate()
+        runCurrent()
+        app.lockNow()
+        platform.biometric.complete(AuthResult.Success)
+        runCurrent()
+
+        assertFalse(app.cloudActions.consumeCodeConfirmation())
+    }
+
+    @Test
     fun disablingTheCloudRunsInTheAppScopeAndKeepsTheCode() = runTest {
         val app = AppState(FakePlatform(), { 5L }, backgroundScope)
         app.repo.load()

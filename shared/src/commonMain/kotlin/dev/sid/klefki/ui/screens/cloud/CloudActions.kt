@@ -74,6 +74,8 @@ class CloudActions(private val app: AppState, private val scope: CoroutineScope)
                 app.cloud.regenerate()
                 codeConfirmed = true
                 app.push(Route.CloudCode)
+                // Bloqueado no meio, o push é recusado: a marca ficaria para o próximo "Ver código" depois do desbloqueio.
+                if (app.stack.value.last() != Route.CloudCode) codeConfirmed = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
