@@ -203,4 +203,89 @@ class VaultMergeCompatibilityTest {
         assertEquals(V031Merge.merge(a, b).content(), VaultMerge.merge(a, b, now).content())
         assertEquals(V031Merge.merge(a, b).accounts.map { it.id }, VaultMerge.merge(a, b, now).accounts.map { it.id })
     }
+
+    // ---- Ponto fixo: dois aparelhos (relógios quaisquer, um deles talvez v0.3.1) sincronizando pela mesma nuvem param de
+    // enviar depois de duas voltas cada. Cada envio gasta uma das versões que o relay guarda.
+
+    private class Phone(var vault: Vault, val now: Long, val old: Boolean) {
+        var seen = 0
+        var synced: Vault? = null
+    }
+
+    private class Cloud(var vault: Vault, var version: Int)
+
+    /** Uma volta como o [CloudSync] (ou o da v0.3.1): funde se a nuvem mudou, envia se o resultado difere. true = enviou. */
+    private fun Phone.sync(cloud: Cloud): Boolean {
+        if (cloud.version > seen) {
+            vault = if (old) V031Merge.merge(vault, cloud.vault) else VaultMerge.merge(vault, cloud.vault, now)
+            synced = cloud.vault
+            seen = cloud.version
+        }
+        val base = synced
+        val changed = when {
+            base == null -> true
+            old -> vault.syncable() != base.syncable()
+            else -> VaultMerge.differs(vault, base)
+        }
+        if (!changed) return false
+        cloud.vault = vault.syncable()
+        cloud.version++
+        seen = cloud.version
+        synced = cloud.vault
+        return true
+    }
+
+    // Carimbos de 200 dias atrás até 1 ano à frente; com [ties], poucos valores, para haver empates com conteúdo diferente.
+    private fun Random.skewedVault(ties: Boolean): Vault {
+        fun at() = if (ties) now + 365 * day - nextInt(0, 3) else nextLong(now - 200 * day, now + 365 * day)
+        fun text() = if (ties) "v${nextInt(0, 3)}" else ""
+        val ids = pool.shuffled(this)
+        val live = ids.take(nextInt(0, 6))
+        val dead = ids.drop(live.size).take(nextInt(0, 3))
+        val groups = groupPool.filter { nextBoolean() }.map { val t = at(); Group(it, "G $it ${if (ties) text() else t}", expanded = nextBoolean(), updatedAt = t) }
+        val settingsAt = at()
+        val clip = if (ties) CLIPBOARD_CLEAR_OPTIONS.random(this) else CLIPBOARD_CLEAR_OPTIONS[settingsAt.mod(CLIPBOARD_CLEAR_OPTIONS.size)]
+        return Vault(
+            accounts = live.map { val t = at(); account(it, t).copy(label = "label ${if (ties) text() else t}", groupId = null) },
+            groups = groups,
+            settings = VaultSettings(clipboardClearSeconds = clip, lastBackupAt = at()),
+            deleted = dead.associateWith { at() },
+            orderUpdatedAt = if (ties) now + 365 * day else at(),
+            settingsUpdatedAt = settingsAt,
+        )
+    }
+
+    private fun assertSettles(a: Phone, b: Phone) {
+        val cloud = Cloud(a.vault.syncable(), 1).also { a.seen = 1; a.synced = it.vault }
+        repeat(2) { a.sync(cloud); b.sync(cloud) }
+        repeat(3) {
+            assertEquals(false, a.sync(cloud), "A ainda envia")
+            assertEquals(false, b.sync(cloud), "B ainda envia")
+        }
+    }
+
+    private val skews = listOf(0L, 365 * day, -100 * day, 10 * 60L)
+
+    @Test
+    fun twoNewPhonesWithAnyClocksStopUploading() {
+        val random = Random(18122026)
+        repeat(400) {
+            val ties = it % 2 == 0
+            assertSettles(
+                Phone(random.skewedVault(ties), now + skews.random(random), old = false),
+                Phone(random.skewedVault(ties), now + skews.random(random), old = false),
+            )
+        }
+    }
+
+    @Test
+    fun aNewAndAnOldPhoneWithAnyClocksStopUploading() {
+        val random = Random(20261218)
+        repeat(400) {
+            // A v0.3.1 carimba com o relógio de parede: empate com conteúdo diferente pede o mesmo segundo, fora daqui.
+            val new = Phone(random.skewedVault(ties = false), now + skews.random(random), old = false)
+            val old = Phone(random.skewedVault(ties = false), now + skews.random(random), old = true)
+            if (it % 2 == 0) assertSettles(new, old) else assertSettles(old, new)
+        }
+    }
 }

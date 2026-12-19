@@ -927,6 +927,44 @@ class CloudSyncTest {
     private fun FakeCloudClient.allVersions() = vaults.values.sumOf { it.versions.size }
 
     @Test
+    fun aFastClockAndACorrectClockStopUploadingWhenNothingChanges() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub", "Banco")
+        a.repo.delete(a.repo.vault.value.accounts.first { it.issuer == "Banco" }.id)
+        val words = a.sync.activate()
+        val fast = phone(server, skew = 365 * DAY / 1_000)
+        fast.sync.restore(words)
+        runCurrent()
+        fast.rename("x")
+        cycle(fast, a)
+        a.repo.updateSettings { it.copy(blockScreenshots = !it.blockScreenshots) }
+        cycle(a, fast)
+
+        val before = server.allVersions()
+        repeat(5) { cycle(a, fast) }
+        assertEquals(before, server.allVersions())
+    }
+
+    @Test
+    fun aSlowClockAndACorrectClockStopUploadingWhenNothingChanges() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub", "Banco", "X")
+        a.repo.delete(a.repo.vault.value.accounts.first { it.issuer == "Banco" }.id)
+        val words = a.sync.activate()
+        val slow = phone(server, skew = -100 * DAY / 1_000)
+        slow.sync.restore(words)
+        runCurrent()
+        advanceTimeBy(91 * DAY)
+        runCurrent()
+        a.repo.delete(a.repo.vault.value.accounts.first { it.issuer == "X" }.id)
+        cycle(a, slow)
+
+        val before = server.allVersions()
+        repeat(5) { cycle(a, slow) }
+        assertEquals(before, server.allVersions())
+    }
+
+    @Test
     fun twoEditsWithTheSameStampEndTheSameOnEveryPhone() = runTest {
         val server = server()
         val fast = phone(server, "GitHub", skew = 365 * DAY / 1_000)

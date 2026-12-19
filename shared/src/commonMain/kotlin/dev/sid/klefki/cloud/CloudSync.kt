@@ -192,7 +192,7 @@ class CloudSync(
                 repo.setCloud { cloud }
             }
             synced = remote.shared()
-            if (repo.vault.value.shared() != synced) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
+            if (VaultMerge.differs(repo.vault.value, remote)) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
             seen = repo.vault.value
             val n = repo.vault.value.accounts.size
             if (before.switchesTo(root)) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
@@ -284,8 +284,7 @@ class CloudSync(
         val c = v.cloud ?: return false
         val pc = p.cloud ?: return false
         if (!c.enabled || !pc.enabled || c.rootB64 != pc.rootB64) return false
-        val content = v.shared()
-        return content != p.shared() && content != synced
+        return VaultMerge.differs(v, p) && synced?.let { VaultMerge.differs(v, it) } != false
     }
 
     private suspend fun onEdit(v: Vault) {
@@ -413,8 +412,8 @@ class CloudSync(
     private suspend fun pushLocked() {
         val v = repo.vault.value
         val c = v.cloud?.takeIf { it.enabled } ?: return
-        val content = v.shared()
-        if (content == synced || (synced == null && c.dirtySince == null)) {
+        val base = synced
+        if ((base != null && !VaultMerge.differs(v, base)) || (base == null && c.dirtySince == null)) {
             if (c.dirtySince != null) repo.setCloud { it?.copy(dirtySince = null) }
             return
         }
@@ -444,7 +443,7 @@ class CloudSync(
             val now = clockSeconds()
             synced = content
             repo.applyMerged { v ->
-                val dirty = if (v.shared() == content) null else v.cloud?.dirtySince ?: now
+                val dirty = if (!VaultMerge.differs(v, content)) null else v.cloud?.dirtySince ?: now
                 v.copy(cloud = c.copy(lastVersion = version, lastOkAt = now, dirtySince = dirty, lastError = null))
             }
             // Uma edição chegou depois do selo: vai no próximo envio.

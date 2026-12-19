@@ -94,6 +94,27 @@ object VaultMerge {
         now,
     )
 
+    /**
+     * [a] e [b] diferem no que outro aparelho aproveita ([shared])? Decide se há o que enviar. As marcas de apagado dos dois
+     * são podadas pela regra da v0.3.1 (90 dias antes do carimbo mais novo dos dois, sem limite pelo relógio): a decisão
+     * não depende do relógio deste aparelho, então dois aparelhos com relógios diferentes (ou um v0.3.1) não ficam
+     * reenviando uma marca que um guarda e o outro já podou.
+     */
+    fun differs(a: Vault, b: Vault): Boolean {
+        val latest = maxOf(a.latestStamp(), b.latestStamp())
+        // A lista de grupos não tem carimbo de ordem, e a ordem das contas com o mesmo carimbo é um empate que a v0.3.1
+        // resolve para o próprio lado: nos dois casos cada aparelho fica com a sua ordem, e ela não conta como mudança.
+        val orderTie = a.orderUpdatedAt == b.orderUpdatedAt
+        fun Vault.view() = shared().let {
+            it.copy(
+                accounts = if (orderTie) it.accounts.sortedBy { x -> x.id } else it.accounts,
+                groups = it.groups.sortedBy { g -> g.id },
+                deleted = pruneTombstones(it.deleted, latest),
+            )
+        }
+        return a.view() != b.view()
+    }
+
     private fun gone(deleted: Map<String, Long>, id: String, updatedAt: Long) = (deleted[id] ?: Long.MIN_VALUE) >= updatedAt
 
     // [remote] vence [local] pelo carimbo; no empate, pelo texto do conteúdo ([key]), igual em todo aparelho.
