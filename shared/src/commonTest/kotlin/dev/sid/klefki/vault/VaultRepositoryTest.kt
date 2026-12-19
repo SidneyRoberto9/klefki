@@ -160,6 +160,32 @@ class VaultRepositoryTest {
     }
 
     @Test
+    fun pinningStampsOnlyThePinAndNeverGoesBehindTheStampItSaw() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        val (a) = r.addAll("a")
+        now = 2_000L
+        r.setPinned(a.id, true)
+        val pinned = r.vault.value.accounts.single()
+        assertEquals(true, pinned.pinned)
+        assertEquals(2_000L, pinned.pinnedUpdatedAt)
+        assertEquals(1_000L, pinned.updatedAt)
+
+        // Carimbo de outro aparelho adiantado: desafixar depois de vê-lo fica à frente dele.
+        r.applyMerged { v -> v.copy(accounts = v.accounts.map { it.copy(pinnedUpdatedAt = 9_000L) }) }
+        now = 3_000L
+        r.setPinned(a.id, false)
+        assertEquals(false, r.vault.value.accounts.single().pinned)
+        assertEquals(9_001L, r.vault.value.accounts.single().pinnedUpdatedAt)
+
+        val before = r.vault.value
+        r.setPinned(a.id, false)
+        r.setPinned("missing", true)
+        assertEquals(before, r.vault.value)
+    }
+
+    @Test
     fun undeleteClearsTheTombstoneAndStampsTheAccount() = runTest {
         var now = 1_000L
         val r = VaultRepository(FakeSecureStore()) { now }
@@ -390,7 +416,7 @@ class VaultRepositoryTest {
 
     @Test
     fun aNewerVaultIsUnsupportedVersionAndNeverOverwritten() = runTest {
-        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val bytes = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(bytes)
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
@@ -459,7 +485,7 @@ class VaultRepositoryTest {
 
     @Test
     fun restoreIsRefusedOverAVaultFromANewerApp() = runTest {
-        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val bytes = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(bytes)
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
@@ -480,7 +506,7 @@ class VaultRepositoryTest {
     // A later read failure must not turn a newer app's vault into one that a restore may replace.
     @Test
     fun aVaultFromANewerAppStaysUnsupportedThroughALaterReadFailure() = runTest {
-        val store = FakeSecureStore("""{"version":2,"pinned":["a1"]}""".encodeToByteArray())
+        val store = FakeSecureStore("""{"version":3,"pinned":["a1"]}""".encodeToByteArray())
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
         store.readError = Exception("IO")

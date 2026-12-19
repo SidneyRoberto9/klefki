@@ -415,7 +415,7 @@ class BackupStateTest {
     // that gets there anyway fails with the file untouched and nothing copied.
     @Test
     fun aVaultFromANewerAppIsNeverReplacedByABackup() = runTest {
-        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val newer = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(newer))
         val s = Setup(this, platform, start = Route.Lock)
         assertEquals(LoadResult.UnsupportedVersion, s.app.repo.load())

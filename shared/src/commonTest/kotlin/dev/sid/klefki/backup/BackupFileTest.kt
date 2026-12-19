@@ -108,7 +108,7 @@ class BackupFileTest {
 
     @Test
     fun aBackupWhoseInnerVaultIsNewerIsUnsupportedVersionNotNotBackup() = runTest {
-        val bytes = BackupFile.writeUnfiltered("""{"version":2,"pinned":["a1"]}""".encodeToByteArray(), "p")
+        val bytes = BackupFile.writeUnfiltered("""{"version":3,"pinned":["a1"]}""".encodeToByteArray(), "p")
         val error = BackupFile.read(bytes, "p").exceptionOrNull()
         assertIs<BackupError.UnsupportedVersion>(error)
         assertEquals("Este backup foi feito por uma versão mais nova do Klefki. Atualize o app para abri-lo.", error.message)

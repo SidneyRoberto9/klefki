@@ -1,5 +1,6 @@
 package dev.sid.klefki.cloud
 
+import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.shared
 
@@ -16,7 +17,8 @@ object VaultMerge {
     /**
      * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate com conteúdo diferente: o de
      * texto maior, o mesmo em todo aparelho, para todos convergirem; vale também para a ordem e os ajustes), e uma conta ou
-     * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site, nuvem, grupo aberto ou fechado e os
+     * grupo só sai se `deleted[id] >= updatedAt`. Fixar ([Account.pinned]) se funde à parte, pelo próprio carimbo.
+     * Computadores, escolhas por site, nuvem, grupo aberto ou fechado e os
      * ajustes só deste aparelho (último backup, pergunta da nuvem) ficam os de [local].
      * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio;
      * um carimbo mais de 5 min à frente de [now] (o relógio deste aparelho) conta como [now] + 5 min, para um relógio
@@ -31,8 +33,11 @@ object VaultMerge {
             .filter { !gone(deleted, it.id, it.updatedAt) }
             .map { g -> expanded[g.id]?.let { g.copy(expanded = it) } ?: g }
         val groupIds = groups.map { it.id }.toSet()
+        val localById = local.accounts.associateBy { it.id }
+        val remoteById = remote.accounts.associateBy { it.id }
         val accounts = newest(local.accounts, remote.accounts, { it.id }, { it.updatedAt }, { it.toString() })
             .filter { !gone(deleted, it.id, it.updatedAt) }
+            .map { a -> pin(a, localById[a.id], remoteById[a.id]) }
             .map { if (it.groupId != null && it.groupId !in groupIds) it.copy(groupId = null) else it }
         val byId = accounts.associateBy { it.id }
         val orderKey = { v: Vault -> v.accounts.map { it.id }.toString() }
@@ -64,7 +69,14 @@ object VaultMerge {
         val groups = old.groups.map { it.copy(updatedAt = stampFor(current, it.id, now)) }
         val groupsById = groups.associateBy { it.id }
         val groupIds = groupsById.keys + current.groups.map { it.id }
-        val restored = old.accounts.map { it.copy(updatedAt = stampFor(current, it.id, now), groupId = it.groupId?.takeIf { g -> g in groupIds }) }
+        val pins = current.accounts.associate { it.id to it.pinnedUpdatedAt }
+        val restored = old.accounts.map {
+            it.copy(
+                updatedAt = stampFor(current, it.id, now),
+                pinnedUpdatedAt = after(maxOf(it.pinnedUpdatedAt, pins[it.id] ?: Long.MIN_VALUE), now),
+                groupId = it.groupId?.takeIf { g -> g in groupIds },
+            )
+        }
         val restoredById = restored.associateBy { it.id }
         val kept = current.accounts.map { restoredById[it.id] ?: it }
         val keptIds = kept.map { it.id }.toSet()
@@ -120,6 +132,13 @@ object VaultMerge {
             )
         }
         return a.view() != b.view()
+    }
+
+    // Fixar tem carimbo próprio: vence o [Account.pinnedUpdatedAt] maior, empate pelo texto ("true" > "false"), em todo aparelho igual.
+    private fun pin(a: Account, local: Account?, remote: Account?): Account {
+        if (local == null || remote == null) return a
+        val p = if (wins(remote, local, { it.pinnedUpdatedAt }, { it.pinned.toString() })) remote else local
+        return a.copy(pinned = p.pinned, pinnedUpdatedAt = p.pinnedUpdatedAt)
     }
 
     private fun gone(deleted: Map<String, Long>, id: String, updatedAt: Long) = (deleted[id] ?: Long.MIN_VALUE) >= updatedAt

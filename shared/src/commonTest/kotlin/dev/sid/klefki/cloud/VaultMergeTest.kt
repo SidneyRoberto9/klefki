@@ -34,6 +34,30 @@ class VaultMergeTest {
     }
 
     @Test
+    fun thePinMergesByItsOwnStampApartFromTheAccountEdit() {
+        // Um aparelho renomeou (edição mais nova), o outro fixou (pin mais novo): os dois valem.
+        val local = Vault(accounts = listOf(acct("a", 20, "renomeada")))
+        val remote = Vault(accounts = listOf(acct("a", 10).copy(pinned = true, pinnedUpdatedAt = 15)))
+        for (merged in listOf(merge(local, remote), merge(remote, local))) {
+            val a = merged.accounts.single()
+            assertEquals("renomeada", a.label)
+            assertEquals(true, a.pinned)
+            assertEquals(15L, a.pinnedUpdatedAt)
+        }
+        // Desafixar depois vence o fixar de antes.
+        val unpinned = Vault(accounts = listOf(acct("a", 10).copy(pinned = false, pinnedUpdatedAt = 16)))
+        assertEquals(false, merge(remote, unpinned).accounts.single().pinned)
+        assertEquals(false, merge(unpinned, remote).accounts.single().pinned)
+    }
+
+    @Test
+    fun aPinTieIsDecidedTheSameWayOnBothSides() {
+        val pinned = Vault(accounts = listOf(acct("a", 10).copy(pinned = true, pinnedUpdatedAt = 15)))
+        val unpinned = Vault(accounts = listOf(acct("a", 10).copy(pinned = false, pinnedUpdatedAt = 15)))
+        assertEquals(merge(pinned, unpinned).accounts, merge(unpinned, pinned).accounts)
+    }
+
+    @Test
     fun theNewerEditWins() {
         val local = Vault(accounts = listOf(acct("a", 10, "local")))
         val remote = Vault(accounts = listOf(acct("a", 20, "remote")))

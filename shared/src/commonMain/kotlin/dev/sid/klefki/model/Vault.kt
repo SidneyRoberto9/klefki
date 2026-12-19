@@ -3,6 +3,7 @@ package dev.sid.klefki.model
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.VaultCodec
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,6 +22,10 @@ data class Account(
     val sites: List<String> = emptyList(),
     /** Última alteração, em segundos (relógio do app); 0 = cofre anterior aos carimbos. Decide a fusão com a nuvem. */
     val updatedAt: Long = 0,
+    /** Fixada no topo da lista de códigos (esquema 2). */
+    val pinned: Boolean = false,
+    /** Quando [pinned] mudou (segundos): o carimbo próprio dele na fusão, à parte de [updatedAt]. */
+    val pinnedUpdatedAt: Long = 0,
 )
 
 fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)
@@ -74,7 +79,7 @@ data class Computer(
 
 @Serializable
 data class Vault(
-    val version: Int = 1,
+    val version: Int = VaultCodec.CURRENT_VERSION,
     val accounts: List<Account> = emptyList(),
     val groups: List<Group> = emptyList(),
     val settings: VaultSettings = VaultSettings(),

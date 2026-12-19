@@ -114,7 +114,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * file is readable by a newer app and must never be replaced. Throws [IllegalArgumentException] (nothing written)
      * for a vault newer than [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or
      * parameters cannot generate a code are dropped.
-     * With the cloud on, the accounts, groups and order are re-stamped with the current time: an old file would
+     * With the cloud on, the accounts (and their pins), groups and order are re-stamped with the current time: an old file would
      * otherwise lose to the tombstones another phone already holds, and the restore would be undone by the next merge.
      * With the cloud off the file keeps its own stamps (accounts, groups, order, settings), so enabling the cloud later
      * never lets an old file beat a newer edit made on another phone.
@@ -128,7 +128,17 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         val current = state.value
         fun restamp(id: String, own: Long) = maxOf(VaultMerge.stampFor(current, id, now), VaultMerge.after(own, now))
         val clean = v.copy(
-            accounts = if (stamp) accounts.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else accounts,
+            accounts = if (stamp) {
+                val pins = current.accounts.associate { it.id to it.pinnedUpdatedAt }
+                accounts.map {
+                    it.copy(
+                        updatedAt = restamp(it.id, it.updatedAt),
+                        pinnedUpdatedAt = VaultMerge.after(maxOf(it.pinnedUpdatedAt, pins[it.id] ?: Long.MIN_VALUE), now),
+                    )
+                }
+            } else {
+                accounts
+            },
             groups = if (stamp) v.groups.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else v.groups,
             orderUpdatedAt = if (stamp) VaultMerge.after(maxOf(current.orderUpdatedAt, v.orderUpdatedAt), now) else v.orderUpdatedAt,
             settings = v.settings.normalized(),
@@ -182,6 +192,12 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         }
         val stamped = next.copy(updatedAt = VaultMerge.stampFor(v, id, clock()))
         v.copy(accounts = v.accounts.map { if (it.id == id) stamped else it }) to Unit
+    }
+
+    /** Pins [id] on top of the codes list (or unpins it). Only the pin's own stamp moves, so a concurrent edit elsewhere still merges. */
+    suspend fun setPinned(id: String, pinned: Boolean) = mutate { v ->
+        val now = clock()
+        v.copy(accounts = v.accounts.map { if (it.id == id && it.pinned != pinned) it.copy(pinned = pinned, pinnedUpdatedAt = VaultMerge.after(it.pinnedUpdatedAt, now)) else it }) to Unit
     }
 
     suspend fun delete(id: String) = mutate { v ->
