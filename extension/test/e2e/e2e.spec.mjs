@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pairPhone } from "./fake-phone.mjs";
+import { pairPhone, pairPhoneV2 } from "./fake-phone.mjs";
 
 const here = new URL(".", import.meta.url).pathname;
 const need = (name, ok = (v) => v) => {
@@ -121,7 +121,8 @@ try {
   const phone = await pairPhone(uri);
   await popup.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
   await shot(popup, "2-idle");
-  ok("pair", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
+  ok("pair (v1 phone, as v0.4.0 answers the v2 QR)", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
+  ok("the QR offers v2 and keeps v=1", uri.startsWith("klefki://pair?v=1&") && uri.endsWith("&p=2"), uri);
   await popup.close();
 
   // --- 2. page asks, phone answers with the code
@@ -178,6 +179,45 @@ try {
   ok("nomatch", shown.includes(`O celular não tem conta para ${new URL(C).host}`), shown);
   ok("nomatch: field empty", (await pageC.inputValue("#otp")) === "", "value=''");
   ok("nomatch: form never submitted", (await pageC.evaluate(() => window.__submits)) === 0, "submits=0");
+  await pop.close();
+
+  // --- 5. unpair, then pair a v2 phone: the code shows on both screens, nothing is stored before the phone confirms
+  pop = await openPopup();
+  await pop.evaluate(() => chrome.runtime.sendMessage({ type: "request:cancel" })); // the nomatch of step 4 is still on screen
+  await pop.waitForSelector("text=Nenhum pedido aberto");
+  await pop.getByRole("button", { name: "Desparear", exact: true }).last().click();
+  await pop.getByRole("button", { name: "Desparear", exact: true }).last().click();
+  await pop.waitForSelector("text=Parear com o celular");
+  await pop.getByRole("button", { name: "Parear", exact: true }).click();
+  await pop.waitForSelector("[data-pair-uri]");
+  const phone2 = await pairPhoneV2(await pop.getAttribute("[data-pair-uri]", "data-pair-uri"));
+  await pop.waitForSelector("text=Confira se o código no celular é o mesmo", { timeout: 15_000 });
+  await shot(pop, "7-confirm");
+  const shownSas = (await pop.locator(".sas").innerText()).replace(/\s/g, "");
+  ok("v2: the popup shows the phone's code", shownSas === phone2.sas, `popup=${shownSas} phone=${phone2.sas}`);
+  ok("v2: not paired before the phone confirms", (await pop.locator("#device").innerText()) === "não pareado", await pop.locator("#device").innerText());
+  await phone2.confirm();
+  await pop.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
+  ok("v2: paired after the phone's ack", (await pop.locator("#device").innerText()).includes(`${phone2.name} · pareado`), await text(pop));
+  await pop.close();
+
+  // --- 6. v2 request on its own channel
+  await pageA.reload();
+  const reqA2 = await phone2.waitRequest(A);
+  ok("v2: request arrives on a per-request channel", reqA2.t === "req" && reqA2.ch !== phone2.info.channel, `i=${reqA2.i}`);
+  await phone2.respond(reqA2, { code: "135790" });
+  await pageA.waitForFunction(() => document.getElementById("otp").value === "135790", null, { timeout: 15_000 });
+  ok("v2: code filled", (await pageA.inputValue("#otp")) === "135790", "value=135790");
+  await pageA.reload();
+  const reqA3 = await phone2.waitRequest(A);
+  ok("v2: the next request uses another channel", reqA3.ch !== reqA2.ch && reqA3.i === reqA2.i + 1, `i=${reqA3.i}`);
+
+  // --- 7. the phone removed this computer: the extension forgets it and says so
+  await phone2.respond(reqA3, { revoked: true });
+  pop = await openPopup(await siteOf(A));
+  await pop.waitForSelector("text=O pareamento foi removido no celular", { timeout: 15_000 });
+  await shot(pop, "8-revoked");
+  ok("v2: revoked by the phone", (await pop.locator("#device").innerText()) === "não pareado", await text(pop));
   await pop.close();
 
   ok("no page or console errors", errors.length === 0, JSON.stringify(errors));
