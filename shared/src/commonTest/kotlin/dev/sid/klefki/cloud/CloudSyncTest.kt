@@ -443,6 +443,78 @@ class CloudSyncTest {
         assertTrue(garbage.contentEquals(store.quarantined.single()))
     }
 
+    // Bloquear o app no meio de "Restaurar da nuvem" cancela a corrotina da tela: antes de baixar nada muda.
+    @Test
+    fun lockingDuringTheDownloadAppliesNothing() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val b = phone(server, "AWS")
+        server.getGate = CompletableDeferred()
+        val before = b.repo.vault.value
+
+        val job = launch { b.sync.restore(words) }
+        runCurrent()
+        job.cancel()
+        server.getGate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(before, b.repo.vault.value)
+        assertNull(b.repo.vault.value.cloud)
+    }
+
+    // Cancelar com o cofre já sendo gravado não deixa meio feito: o cofre ilegível volta ligado à nuvem, com as contas.
+    @Test
+    fun lockingWhileTheRestoreIsWrittenStillLinksTheCloud() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        val b = Phone(repo, CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() }))
+        store.gate = CompletableDeferred()
+
+        val job = launch { b.sync.restore(words) }
+        runCurrent()
+        job.cancel()
+        store.gate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf("GitHub"), b.issuers)
+        assertTrue(b.repo.vault.value.cloud?.enabled == true)
+    }
+
+    // O cofre ligado à nuvem e com as contas dela é um passo só: nenhum instante tem uma coisa sem a outra.
+    @Test
+    fun restoringAnUnreadableVaultIsOneWrite() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+
+        sync.restore(words)
+
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun restoringOverALocalVaultIsOneWriteEvenWithLocalOnlyAccounts() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore()
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        repo.add(parsed("AWS"))
+        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val before = store.writes
+
+        sync.restore(words)
+
+        assertEquals(1, store.writes - before)
+        assertNotNull(repo.vault.value.cloud?.dirtySince)
+    }
+
     @Test
     fun restoreFromWordsIsRefusedOverAVaultFromANewerApp() = runTest {
         val server = server()

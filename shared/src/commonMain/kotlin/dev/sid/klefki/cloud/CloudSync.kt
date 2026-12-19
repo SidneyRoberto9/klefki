@@ -14,6 +14,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -195,15 +199,21 @@ class CloudSync(
                 // Voltar para um código cujo cofre esperava ser apagado: ele passa a ser o ativo e sai da lista.
                 pendingDeletes = before?.pendingDeletes.orEmpty().filter { it.vaultId != keys.vaultId },
             )
-            if (repo.writable) {
-                repo.applyMerged { v -> VaultMerge.merge(v, remote, clockSeconds()).copy(cloud = cloud) }
-            } else {
-                repo.restore(remote) // cofre ilegível: não há o que fundir
-                repo.setCloud { cloud }
+            // Bloquear o app cancela esta corrotina: antes de aplicar nada muda; a partir daqui o cofre, o vínculo e a marca de
+            // pendente entram numa gravação só, e nada fica pela metade nem depois do bloqueio.
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                if (repo.writable) {
+                    repo.applyMerged { v ->
+                        val merged = VaultMerge.merge(v, remote, clockSeconds())
+                        merged.copy(cloud = if (VaultMerge.differs(merged, remote)) cloud.copy(dirtySince = clockSeconds()) else cloud)
+                    }
+                } else {
+                    repo.restore(remote, cloud) // cofre ilegível: não há o que fundir
+                }
+                synced = remote.shared()
+                seen = repo.vault.value
             }
-            synced = remote.shared()
-            if (VaultMerge.differs(repo.vault.value, remote)) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
-            seen = repo.vault.value
             val n = repo.vault.value.accounts.size
             if (before.switchesTo(root)) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
         }
