@@ -1,11 +1,12 @@
 package dev.sid.klefki.ui.screens.computers
 
-import dev.sid.klefki.backup.BackupFile
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.pairing.PairResult
 import dev.sid.klefki.pairing.PairUri
 import dev.sid.klefki.pairing.RequestHandler
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.ui.agoText
+import dev.sid.klefki.ui.dayMonthText
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -17,10 +18,6 @@ private const val NOT_KLEFKI = "Este QR não é de uma extensão Klefki"
 private const val EXPIRED = "QR expirado. Abra o popup da extensão de novo."
 private const val NO_RELAY = "Sem conexão com o repasse."
 private const val CANCELLED = "Pareamento cancelado."
-private const val MINUTE = 60_000L
-private const val HOUR = 60 * MINUTE
-private const val DAY = 24 * HOUR
-private val MONTHS = listOf("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
 
 /** O que o leitor de QR de "Parear computador" mostra (frames 6.8 e 6.10). */
 sealed interface PairStatus {
@@ -135,23 +132,8 @@ class ComputersState(
 
     /** "Pareado em 14 dez · último pedido há 2 min" (frame 6.10). */
     fun details(c: Computer): String {
-        val last = c.lastRequestAt?.let { "último pedido ${ago(now() - it)}" } ?: "nenhum pedido ainda"
-        return "Pareado em ${shortDate(c.pairedAt)} · $last"
-    }
-
-    private fun ago(millis: Long) = when {
-        millis < MINUTE -> "agora há pouco"
-        millis < HOUR -> "há ${millis / MINUTE} min"
-        millis < DAY -> "há ${millis / HOUR} h"
-        millis < 2 * DAY -> "há 1 dia"
-        else -> "há ${millis / DAY} dias"
-    }
-
-    // "14 dez", no fuso do aparelho. civilDate devolve dd/mm/aaaa.
-    private fun shortDate(epochMillis: Long): String {
-        val seconds = epochMillis.floorDiv(1_000L)
-        val local = seconds + platform.clockSettings.utcOffsetSeconds(seconds)
-        val (day, month) = BackupFile.civilDate(local.floorDiv(86_400L)).split('/')
-        return "${day.toInt()} ${MONTHS[month.toInt() - 1]}"
+        val last = c.lastRequestAt?.let { "último pedido ${agoText((now() - it) / 1_000, "agora há pouco")}" } ?: "nenhum pedido ainda"
+        val paired = c.pairedAt.floorDiv(1_000L)
+        return "Pareado em ${dayMonthText(paired, platform.clockSettings.utcOffsetSeconds(paired))} · $last"
     }
 }

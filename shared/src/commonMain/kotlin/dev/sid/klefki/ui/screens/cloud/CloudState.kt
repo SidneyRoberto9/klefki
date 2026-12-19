@@ -14,6 +14,8 @@ import dev.sid.klefki.cloud.switchesTo
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.ui.agoText
+import dev.sid.klefki.ui.dayMonthText
 import dev.sid.klefki.ui.screens.settings.timeOfDay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.io.IOException
@@ -22,10 +24,7 @@ import kotlin.random.Random
 internal const val CODE_FILE = "klefki-codigo-de-recuperacao.txt"
 internal const val CODE_MIME = "text/plain"
 private const val ASKED = 3
-private const val MINUTE = 60L
-private const val HOUR = 3_600L
 private const val DAY = 86_400L
-private val MONTHS = listOf("jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez.")
 private const val NO_CLOUD = "Nenhuma nuvem com este código. Confira as palavras; se gerou um código novo depois, use o novo."
 private const val NOT_MATCHING = "As palavras não conferem. Confira a ordem e se falta ou sobra alguma."
 
@@ -114,11 +113,9 @@ class CloudState(
         return "Salva $day às ${clockAt(createdAt)}, antes do último envio. Restaurar traz de volta as contas dela que foram apagadas ou mudadas depois. Contas criadas depois continuam."
     }
 
-    /** "Mudanças não salvas na nuvem desde 13 dez." (frame 1.1): a primeira mudança sem envio, no fuso do aparelho. */
+    /** "Mudanças não salvas na nuvem desde 13 dez" (frame 1.1): a primeira mudança sem envio, no fuso do aparelho. */
     fun unsavedText(since: Long): String {
-        val local = since + platform.clockSettings.utcOffsetSeconds(since)
-        val (day, month) = BackupFile.civilDate(local.floorDiv(DAY)).take(5).split("/")
-        return "Mudanças não salvas na nuvem desde ${day.toInt()} ${MONTHS[month.toInt() - 1]}"
+        return "Mudanças não salvas na nuvem desde ${dayMonthText(since, platform.clockSettings.utcOffsetSeconds(since))}"
     }
 
     /** Confere as palavras no celular, antes de qualquer pedido (frame 6.16). */
@@ -186,16 +183,7 @@ class CloudState(
     private fun clockAt(epochSeconds: Long): String = timeOfDay(epochSeconds, platform.clockSettings.utcOffsetSeconds(epochSeconds)).take(5)
 
     /** "agora" ou "há 2 min": o tempo desde [at]. */
-    private fun ago(at: Long): String {
-        val seconds = (clock() - at).coerceAtLeast(0)
-        return when {
-            seconds < MINUTE -> "agora"
-            seconds < HOUR -> "há ${seconds / MINUTE} min"
-            seconds < DAY -> "há ${seconds / HOUR} h"
-            seconds < 2 * DAY -> "há 1 dia"
-            else -> "há ${seconds / DAY} dias"
-        }
-    }
+    private fun ago(at: Long): String = agoText(clock() - at, "agora")
 
     // "14/12", no fuso do aparelho. civilDate devolve dd/mm/aaaa.
     private fun shortDate(epochSeconds: Long): String {

@@ -338,7 +338,7 @@ class CloudRestoreScreensTest {
         f.platform.cloud.failWith = IOException("sem rede")
         f.app.cloud.onUnlocked()
         show(f)
-        waitForText("Mudanças não salvas na nuvem desde 13 dez.")
+        waitForText("Mudanças não salvas na nuvem desde 13 dez")
         capture("codes-1-1-aviso")
 
         onNodeWithText("Ver").performClick()
@@ -348,7 +348,7 @@ class CloudRestoreScreensTest {
         f.platform.cloud.failWith = null
         f.app.cloud.onUnlocked()
         waitForIdle()
-        assertFalse(has("Mudanças não salvas na nuvem desde 13 dez."))
+        assertFalse(has("Mudanças não salvas na nuvem desde 13 dez"))
         f.scope.cancel()
     }
 
