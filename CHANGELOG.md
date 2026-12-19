@@ -5,6 +5,57 @@ dispara o workflow de release (veja [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+O que ficou fora da v0.4.0. O cofre passa ao esquema 2 e o pareamento ganha o protocolo v2; os dois continuam lendo o
+formato antigo. Um aparelho com a v0.4.0 na mesma nuvem vê "versão mais nova" e não sobrescreve nada: atualize todos os
+aparelhos. O relay não mudou.
+
+Atenção ao misturar versões:
+- Um backup `.totp` feito na v0.5.0 não abre na v0.4.0 nem na v0.3.1, e o arquivo do cofre da v0.5.0 não abre num app
+  mais antigo.
+- Os pareamentos existentes continuam no protocolo v1 (sem código de confirmação) até você parear de novo.
+
+### Pareamento
+- Protocolo v2: o celular e a extensão mostram o mesmo código de 6 dígitos, e o pareamento só termina depois que você
+  confirma nos dois lados.
+- Cada pedido usa um canal próprio, e remover o computador no celular avisa a extensão.
+- Extensão e app da v0.4.0 continuam funcionando com a v0.5.0. Uma extensão nova pareando com um app antigo mostra um
+  aviso e pede um clique a mais; um app novo pareando com uma extensão antiga usa o v1, sem código de confirmação.
+
+### Contas
+- Fixar contas no topo da lista de códigos.
+- Excluir manda a conta para a Lixeira, que permite restaurar ou apagar de vez. Ela some sozinha depois de 90 dias em
+  todos os aparelhos.
+- Códigos de 6 a 10 dígitos e períodos de 15 a 120 segundos.
+- Ler o QR de uma imagem da galeria.
+- O QR de exportação do Google em várias partes é juntado antes de importar ("QR 2 de 3 lido").
+- "Gerar código novo" pede a biometria uma vez só, e "Editar" não pede para descartar uma mudança vinda da nuvem.
+- O tempo do "Desfazer" fica maior com o TalkBack ligado.
+
+### Dados e backup
+- O arquivo do cofre e o backup `.totp` têm um cabeçalho autenticado. Os arquivos das versões anteriores continuam
+  abrindo.
+- A senha do backup é gravada normalizada (NFC): uma senha com acento abre o arquivo em qualquer aparelho.
+- Senhas fáceis de adivinhar são recusadas no backup.
+- Um backup que falha na conferência é apagado, e a cópia guardada de um cofre ilegível pode ser recuperada pelo app.
+- JSON com BOM é importado.
+- Ajustes › Sobre lista as falhas recentes (só o tipo e a hora, nunca dados do cofre).
+
+### Nuvem
+- As mudanças pendentes são enviadas assim que a conexão volta. Para isso o app passa a declarar a permissão `ACCESS_NETWORK_STATE`
+  (que antes já vinha do ML Kit).
+- Bloquear o app no meio de uma restauração da nuvem não aplica nada pela metade.
+- O desempate entre mudanças com o mesmo carimbo compara os campos, e não mais o texto.
+
+### Extensão
+- Correções de foco no popup, do `z-index` do chip e da ordem de cancelamento de um pedido.
+
+### Build
+- Builds de debug usam outra chave e outro id (`dev.sid.klefki.debug`, "Klefki Debug") e convivem com o app de
+  release.
+- O workflow de release falha se o upload do artefato vier vazio.
+
 ## [0.4.0] - 2026-12-18
 
 Correções da auditoria de segurança e qualidade. Se você hospeda o relay, atualize-o antes (veja "Relay").
@@ -113,7 +164,8 @@ Primeira versão publicada.
 - Releases assinadas com APKs por arquitetura e zips da extensão; CI com testes a cada push.
 - Licença AGPL-3.0-or-later e política de segurança.
 
-[Unreleased]: https://github.com/SidneyRoberto9/klefki/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/SidneyRoberto9/klefki/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/SidneyRoberto9/klefki/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SidneyRoberto9/klefki/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/SidneyRoberto9/klefki/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/SidneyRoberto9/klefki/compare/v0.2.0...v0.3.0

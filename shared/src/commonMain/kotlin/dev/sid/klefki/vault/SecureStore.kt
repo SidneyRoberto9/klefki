@@ -15,7 +15,13 @@ interface SecureStore {
      * keeping only the newest few copies. Does nothing when nothing is stored.
      */
     suspend fun quarantine()
+
+    /** The newest [quarantine] copy that can still be decrypted, as the vault bytes [read] would give; null when there is none. */
+    suspend fun readQuarantined(): ByteArray? = null
 }
 
 /** The stored bytes exist but can never be decrypted (wrong key, damaged file): retrying will not help. */
 class UnreadableVault(cause: Throwable? = null) : Exception("O cofre não pode ser decifrado.", cause)
+
+/** [VaultRepository.restore] could not keep a copy of the unreadable vault, so it wrote nothing (disk full, no access). */
+class QuarantineFailed(cause: Throwable) : Exception("Não foi possível guardar uma cópia do cofre ilegível.", cause)

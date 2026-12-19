@@ -7,6 +7,7 @@ const { document, window } = parseHTML(readFileSync(new URL("../src/options/opti
 const sent: { type: string }[] = [];
 let sure = false;
 let device: string | null = "Pixel 8";
+const legacy = true; // paired by an app before v0.5.0 (protocol v1)
 Object.assign(globalThis, {
   document,
   window,
@@ -17,7 +18,7 @@ Object.assign(globalThis, {
       sendMessage: async (m: { type: string; url?: string }) => {
         sent.push(m);
         if (m.type === "unpair") device = null;
-        if (m.type === "state") return { device, relay: "https://relay.test" };
+        if (m.type === "state") return { device, legacy, relay: "https://relay.test" };
         if (m.type === "relay:set") return { ok: true, relay: m.url };
       },
     },
@@ -27,6 +28,10 @@ await import("../src/options/options.ts");
 const $ = (id: string) => document.getElementById(id)!;
 const settle = () => new Promise((r) => setTimeout(r, 20));
 await settle();
+
+test("a v1 pairing is listed as having no confirmation code", () => {
+  assert.equal($("paired").textContent, "Pixel 8, pareado sem código de confirmação");
+});
 
 test("the paired device is the phone, and the version in use is shown", () => {
   assert.equal(document.querySelector("section h2")!.textContent, "Celular pareado");

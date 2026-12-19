@@ -4,10 +4,11 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
+import dev.sid.klefki.platform.PendingClear
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
-import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.totp.TotpGenerator
 import dev.sid.klefki.ui.components.COPIED_MILLIS
 import dev.sid.klefki.ui.screens.groups.GroupSuggestion
 import dev.sid.klefki.ui.screens.groups.groupSuggestion
@@ -37,11 +38,14 @@ import kotlin.math.abs
 sealed interface CodesItem {
     val key: String
 
-    /** [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). */
+    /**
+     * [code] é null quando o segredo da conta não gera código (a Task 7 mostra "Chave inválida"). Sem os segundos
+     * restantes de propósito: eles mudam a cada segundo e a linha os lê do relógio ([CodesState.tick]), então a
+     * lista fica igual entre as viradas de período.
+     */
     data class Row(
         val account: Account,
         val code: String?,
-        val secondsLeft: Int,
         val copied: Boolean,
         val inSingleServiceGroup: Boolean = false,
         val inGroup: Boolean = false,
@@ -78,8 +82,8 @@ class CodesState(
     /** A busca aberta vive aqui (e não na tela) para sobreviver a ir e voltar de outra tela. */
     val searching = MutableStateFlow(false)
 
-    // Só anda com a lista sendo coletada e a Activity visível; sem coletor o pipeline todo para (ver [items]).
-    private val tick: Flow<Long> = visible.flatMapLatest { isVisible ->
+    /** Segundos desde a época, uma vez por segundo enquanto a Activity está visível; a lista de códigos e o relógio das linhas o coletam. */
+    val tick: Flow<Long> = visible.flatMapLatest { isVisible ->
         if (!isVisible) emptyFlow() else flow {
             while (true) {
                 emit(clock())
@@ -97,7 +101,6 @@ class CodesState(
     private var copyJob: Job? = null
     private var waitJob: Job? = null
     private var clearJob: Job? = null
-    private var pendingClear: PendingClear? = null
 
     /** Recados passageiros ("Código copiado", só antes do Android 13, que já confirma sozinho). */
     val snackbars: SharedFlow<String> = toasts
@@ -106,7 +109,19 @@ class CodesState(
      * Recado deixado por outra tela para a lista mostrar quando voltar ("GitHub adicionada"): sem a lista
      * composta não há quem escute [snackbars], então ele espera aqui até ser mostrado.
      */
-    val pendingToast = MutableStateFlow<String?>(null)
+    val pendingToast: StateFlow<String?> get() = _pendingToast
+
+    private val _pendingToast = MutableStateFlow<String?>(null)
+
+    /** Deixa [text] para a lista mostrar quando voltar a ser composta. */
+    fun postToast(text: String) {
+        _pendingToast.value = text
+    }
+
+    /** A lista mostrou o recado deixado: ele sai da espera. */
+    fun consumeToast() {
+        _pendingToast.value = null
+    }
 
     /** Id da conta que a lista deve rolar até mostrar quando voltar (conta nova, [pendingToast] vem junto). */
     val reveal = MutableStateFlow<String?>(null)
@@ -130,10 +145,13 @@ class CodesState(
         val needle = query.fold()
         val searching = needle.isNotEmpty()
         fun row(a: Account, single: Boolean, grouped: Boolean) =
-            CodesItem.Row(a, cachedCode(a, now), secondsLeft(a, now), a.id == copied, single, grouped)
-        val byGroup = vault.accounts.groupBy { it.groupId }
+            CodesItem.Row(a, cachedCode(a, now), a.id == copied, single, grouped)
+        val (pinned, rest) = vault.accounts.partition { it.pinned }
+        val byGroup = rest.groupBy { it.groupId }
         val out = ArrayList<CodesItem>()
-        // Grupos primeiro, na ordem do cofre; depois as contas soltas (inclui as de um grupo que não existe mais).
+        // Fixadas no topo, fora do grupo; depois os grupos na ordem do cofre; depois as contas soltas (inclui as de um
+        // grupo que não existe mais). Dentro de cada parte, a ordem manual.
+        pinned.filter { !searching || it.matches(needle) }.mapTo(out) { row(it, false, false) }
         for (g in vault.groups) {
             val members = byGroup[g.id].orEmpty()
             val shown = if (searching) members.filter { it.matches(needle) } else members
@@ -144,7 +162,7 @@ class CodesState(
             if (open) shown.mapTo(out) { row(it, single, true) }
         }
         val groupIds = vault.groups.mapTo(HashSet()) { it.id }
-        vault.accounts
+        rest
             .filter { it.groupId == null || it.groupId !in groupIds }
             .filter { !searching || it.matches(needle) }
             .mapTo(out) { row(it, false, false) }
@@ -207,6 +225,8 @@ class CodesState(
     init {
         // Ao voltar ao app (visível e com foco) a limpeza vencida em segundo plano roda.
         scope.launch { combine(windowFocused, visible) { f, v -> f && v }.collect { if (it) clearIfDue() } }
+        // Uma limpeza que a Activity anterior deixou marcada (ela foi destruída) segue valendo para o prazo que falta.
+        platform.clipboard.pendingClear?.let { waitToClear(it.deadline - clock()) }
     }
 
     fun openSearch() {
@@ -231,14 +251,14 @@ class CodesState(
         copyJob?.cancel()
         waitJob?.cancel()
         copiedId.value = null
-        pendingToast.value = null
+        consumeToast()
         reveal.value = null
     }
 
     fun copy(id: String) {
         val account = repo.vault.value.accounts.firstOrNull { it.id == id } ?: return
         waitJob?.cancel()
-        val left = secondsLeft(account, clock())
+        val left = secondsLeftIn(account.periodSeconds, clock())
         if (account.periodSeconds > 0 && left <= COPY_WAIT_SECONDS) {
             waitJob = scope.launch {
                 delay(left * 1_000L - millis() % 1_000)
@@ -281,22 +301,27 @@ class CodesState(
     private fun scheduleClear(code: String, now: Long) {
         val seconds = repo.vault.value.settings.clipboardClearSeconds
         clearJob?.cancel()
-        pendingClear = null
+        platform.clipboard.pendingClear = null
         if (seconds <= 0) return
-        pendingClear = PendingClear(code, now + seconds)
+        platform.clipboard.pendingClear = PendingClear(code, now + seconds)
+        waitToClear(seconds.toLong())
+    }
+
+    private fun waitToClear(seconds: Long) {
+        clearJob?.cancel()
         clearJob = scope.launch {
-            delay(seconds * 1_000L)
+            delay(seconds.coerceAtLeast(0) * 1_000L)
             if (windowFocused.value) clearPending()
         }
     }
 
     private fun clearIfDue() {
-        if (pendingClear?.let { clock() >= it.deadline } == true) clearPending()
+        if (platform.clipboard.pendingClear?.let { clock() >= it.deadline } == true) clearPending()
     }
 
     private fun clearPending() {
-        val pending = pendingClear ?: return
-        pendingClear = null
+        val pending = platform.clipboard.pendingClear ?: return
+        platform.clipboard.pendingClear = null
         platform.clipboard.clearIfStill(pending.code)
     }
 
@@ -306,21 +331,23 @@ class CodesState(
         val window = if (a.periodSeconds > 0) now / a.periodSeconds else -1L
         val hit = cache[a.id]
         if (hit != null && hit.key == key && hit.window == window) return hit.code
-        val params = hit?.takeIf { it.key == key }?.params ?: runCatching { a.params() }.getOrNull()
-        val code = params?.let { runCatching { Totp.code(it, now) }.getOrNull() }
-        cache[a.id] = Cached(key, params, window, code)
+        // A chave HMAC decodificada fica com a conta: na virada do período só se assina de novo.
+        val generator = hit?.takeIf { it.key == key }?.generator ?: runCatching { TotpGenerator(a.params()) }.getOrNull()
+        val code = generator?.let { runCatching { it.code(now) }.getOrNull() }
+        cache[a.id] = Cached(key, generator, window, code)
         return code
     }
 
-    private fun secondsLeft(a: Account, now: Long) =
-        if (a.periodSeconds > 0) a.periodSeconds - (now % a.periodSeconds).toInt() else 0
+    /** A hora agora, em segundos: o ponto de partida do relógio das linhas antes do primeiro [tick]. */
+    fun clockSeconds(): Long = clock()
 
     private data class ParamsKey(val secret: String, val algorithm: HashAlgorithm, val digits: Int, val period: Int)
 
-    private class Cached(val key: ParamsKey, val params: TotpParams?, val window: Long, val code: String?)
-
-    private class PendingClear(val code: String, val deadline: Long)
+    private class Cached(val key: ParamsKey, val generator: TotpGenerator?, val window: Long, val code: String?)
 }
+
+/** Segundos até a conta de período [period] trocar de código; 0 para uma conta sem período. */
+internal fun secondsLeftIn(period: Int, now: Long): Int = if (period > 0) period - (now % period).toInt() else 0
 
 internal fun backupReminderDue(vault: Vault, dismissedAt: Long?, now: Long): Boolean {
     if (vault.accounts.isEmpty() || vault.cloud?.enabled == true) return false

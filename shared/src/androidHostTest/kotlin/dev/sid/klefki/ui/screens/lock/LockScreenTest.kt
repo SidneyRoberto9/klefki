@@ -175,7 +175,7 @@ class LockScreenTest {
 
     @Test
     fun aVaultFromANewerAppSaysToUpdateAndOffersNoReplacement() = runComposeUiTest {
-        val f = Fixture(store = FakeSecureStore("""{"version":2,"pinned":["a1"]}""".encodeToByteArray()))
+        val f = Fixture(store = FakeSecureStore("""{"version":3,"pinned":["a1"]}""".encodeToByteArray()))
         setContent { Phone { LockScreen(f.app) } }
         waitForIdle()
         onNodeWithText("Atualize o app para abrir as contas deste aparelho. Elas foram salvas por uma versão mais nova do Klefki. Nada foi apagado.").assertExists()

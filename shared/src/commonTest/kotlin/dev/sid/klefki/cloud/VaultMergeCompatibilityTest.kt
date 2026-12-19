@@ -150,15 +150,19 @@ class VaultMergeCompatibilityTest {
 
     private fun Random.stamp() = nextLong(now - 60 * day, now)
 
-    private fun Random.vault(): Vault {
+    // [trash]: só os aparelhos novos (esquema 2) têm lixeira.
+    private fun Random.vault(trash: Boolean = true): Vault {
         val ids = pool.shuffled(this)
         val live = ids.take(nextInt(0, 6))
         val dead = ids.drop(live.size).take(nextInt(0, 3))
+        val binned = if (trash) ids.drop(live.size + dead.size).take(nextInt(0, 3)) else emptyList()
         val groups = groupPool.filter { nextBoolean() }.map { Group(it, "G $it", expanded = nextBoolean(), updatedAt = stamp()) }
         val groupIds = groups.map { it.id }.toSet()
         val settingsAt = stamp()
         return Vault(
             accounts = live.map { account(it, stamp()) }.map { if (it.groupId in groupIds) it else it.copy(groupId = null) },
+            trash = binned.map { account(it, stamp()).copy(trashUpdatedAt = stamp()) }
+                .map { if (it.groupId in groupIds) it else it.copy(groupId = null) }.sortedBy { it.id },
             groups = groups,
             settings = VaultSettings(
                 clipboardClearSeconds = CLIPBOARD_CLEAR_OPTIONS[(settingsAt % CLIPBOARD_CLEAR_OPTIONS.size).toInt()],
@@ -200,8 +204,9 @@ class VaultMergeCompatibilityTest {
 
     @Test
     fun anOldAndANewPhoneMergeToTheSameContent() = cases { a, b ->
-        assertEquals(V031Merge.merge(a, b).content(), VaultMerge.merge(a, b, now).content())
-        assertEquals(V031Merge.merge(a, b).accounts.map { it.id }, VaultMerge.merge(a, b, now).accounts.map { it.id })
+        val (x, y) = a.copy(trash = emptyList()) to b.copy(trash = emptyList())
+        assertEquals(V031Merge.merge(x, y).content(), VaultMerge.merge(x, y, now).content())
+        assertEquals(V031Merge.merge(x, y).accounts.map { it.id }, VaultMerge.merge(x, y, now).accounts.map { it.id })
     }
 
     // ---- Ponto fixo: dois aparelhos (relógios quaisquer, um deles talvez v0.3.1) sincronizando pela mesma nuvem param de
@@ -236,17 +241,19 @@ class VaultMergeCompatibilityTest {
     }
 
     // Carimbos de 200 dias atrás até 1 ano à frente; com [ties], poucos valores, para haver empates com conteúdo diferente.
-    private fun Random.skewedVault(ties: Boolean): Vault {
+    private fun Random.skewedVault(ties: Boolean, trash: Boolean = true): Vault {
         fun at() = if (ties) now + 365 * day - nextInt(0, 3) else nextLong(now - 200 * day, now + 365 * day)
         fun text() = if (ties) "v${nextInt(0, 3)}" else ""
         val ids = pool.shuffled(this)
         val live = ids.take(nextInt(0, 6))
         val dead = ids.drop(live.size).take(nextInt(0, 3))
+        val binned = if (trash) ids.drop(live.size + dead.size).take(nextInt(0, 3)) else emptyList()
         val groups = groupPool.filter { nextBoolean() }.map { val t = at(); Group(it, "G $it ${if (ties) text() else t}", expanded = nextBoolean(), updatedAt = t) }
         val settingsAt = at()
         val clip = if (ties) CLIPBOARD_CLEAR_OPTIONS.random(this) else CLIPBOARD_CLEAR_OPTIONS[settingsAt.mod(CLIPBOARD_CLEAR_OPTIONS.size)]
         return Vault(
             accounts = live.map { val t = at(); account(it, t).copy(label = "label ${if (ties) text() else t}", groupId = null) },
+            trash = binned.map { val t = at(); account(it, t).copy(label = "label ${if (ties) text() else t}", groupId = null, trashUpdatedAt = at()) }.sortedBy { it.id },
             groups = groups,
             settings = VaultSettings(clipboardClearSeconds = clip, lastBackupAt = at()),
             deleted = dead.associateWith { at() },
@@ -279,12 +286,27 @@ class VaultMergeCompatibilityTest {
     }
 
     @Test
+    fun aTrashOlderThan90DaysLeavesBothPhonesOnceWhateverTheirClocks() {
+        val shared = Vault(
+            accounts = listOf(account("id0", now)),
+            trash = listOf(account("id1", now - 100 * day).copy(trashUpdatedAt = now - 95 * day)),
+        )
+        val fast = Phone(shared, now + 365 * day, old = false)
+        val slow = Phone(shared, now - 100 * day, old = false)
+        assertSettles(slow, fast)
+        for (phone in listOf(fast, slow)) {
+            assertEquals(emptyList(), phone.vault.trash)
+            assertEquals(now - 5 * day, phone.vault.deleted["id1"])
+        }
+    }
+
+    @Test
     fun aNewAndAnOldPhoneWithAnyClocksStopUploading() {
         val random = Random(20261218)
         repeat(400) {
             // A v0.3.1 carimba com o relógio de parede: empate com conteúdo diferente pede o mesmo segundo, fora daqui.
-            val new = Phone(random.skewedVault(ties = false), now + skews.random(random), old = false)
-            val old = Phone(random.skewedVault(ties = false), now + skews.random(random), old = true)
+            val new = Phone(random.skewedVault(ties = false, trash = false), now + skews.random(random), old = false)
+            val old = Phone(random.skewedVault(ties = false, trash = false), now + skews.random(random), old = true)
             if (it % 2 == 0) assertSettles(new, old) else assertSettles(old, new)
         }
     }

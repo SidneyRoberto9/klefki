@@ -1,5 +1,6 @@
 package dev.sid.klefki.cloud
 
+import dev.sid.klefki.model.CloudConfig
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
@@ -57,7 +58,7 @@ class CloudSyncTest {
         val repo = VaultRepository(FakeSecureStore()) { now() + skew }
         repo.load()
         issuers.forEach { repo.add(parsed(it)) }
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() + skew })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() + skew })
         runCurrent()
         return Phone(repo, sync)
     }
@@ -189,6 +190,36 @@ class CloudSyncTest {
     }
 
     @Test
+    fun restoreTalksToTheServerOfTheStoredConfigNotTheDefault() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server, "AWS")
+        b.repo.setCloud { CloudConfig(b64u.encode(CloudCrypto.newRoot()), "https://self-hosted.example", enabled = false) }
+        server.servers.clear()
+
+        b.sync.restore(words)
+        runCurrent()
+
+        assertTrue(server.servers.isNotEmpty() && server.servers.all { it == "https://self-hosted.example" })
+        assertEquals("https://self-hosted.example", b.cloud.server)
+    }
+
+    @Test
+    fun restoreOnAPhoneWithoutACloudUsesTheDefaultServer() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        val words = a.sync.activate()
+        val b = phone(server)
+        server.servers.clear()
+
+        b.sync.restore(words)
+
+        assertEquals(DEFAULT_CLOUD_SERVER, b.cloud.server)
+        assertTrue(server.servers.all { it == DEFAULT_CLOUD_SERVER })
+    }
+
+    @Test
     fun restoringWithAnotherCodeReportsTheSwitch() = runTest {
         val server = server()
         val a = phone(server, "GitHub")
@@ -211,6 +242,25 @@ class CloudSyncTest {
         assertFailsWith<RecoveryCodeError.UnknownWord> { a.sync.restore(words.toMutableList().also { it[3] = "xyzzy" }) }
         assertFailsWith<RecoveryCodeError.WrongCount> { a.sync.restore(words.drop(1)) }
         assertEquals(0, server.calls)
+    }
+
+    @Test
+    fun theNetworkComingBackSendsThePendingChangeWithoutWaitingForTheBackoff() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = IOException("sem rede")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertIs<CloudStatus.Offline>(a.sync.status.value)
+
+        server.failWith = null
+        a.sync.onConnected()
+        runCurrent()
+
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
     }
 
     @Test
@@ -433,7 +483,7 @@ class CloudSyncTest {
         val store = FakeSecureStore(garbage)
         val repo = VaultRepository(store) { now() }
         assertEquals(LoadResult.Corrupt, repo.load())
-        val b = Phone(repo, CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() }))
+        val b = Phone(repo, CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() }))
 
         b.sync.restore(words)
         assertTrue(b.repo.writable)
@@ -443,15 +493,87 @@ class CloudSyncTest {
         assertTrue(garbage.contentEquals(store.quarantined.single()))
     }
 
+    // Bloquear o app no meio de "Restaurar da nuvem" cancela a corrotina da tela: antes de baixar nada muda.
+    @Test
+    fun lockingDuringTheDownloadAppliesNothing() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val b = phone(server, "AWS")
+        server.getGate = CompletableDeferred()
+        val before = b.repo.vault.value
+
+        val job = launch { b.sync.restore(words) }
+        runCurrent()
+        job.cancel()
+        server.getGate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(before, b.repo.vault.value)
+        assertNull(b.repo.vault.value.cloud)
+    }
+
+    // Cancelar com o cofre já sendo gravado não deixa meio feito: o cofre ilegível volta ligado à nuvem, com as contas.
+    @Test
+    fun lockingWhileTheRestoreIsWrittenStillLinksTheCloud() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        val b = Phone(repo, CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() }))
+        store.gate = CompletableDeferred()
+
+        val job = launch { b.sync.restore(words) }
+        runCurrent()
+        job.cancel()
+        store.gate!!.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf("GitHub"), b.issuers)
+        assertTrue(b.repo.vault.value.cloud?.enabled == true)
+    }
+
+    // O cofre ligado à nuvem e com as contas dela é um passo só: nenhum instante tem uma coisa sem a outra.
+    @Test
+    fun restoringAnUnreadableVaultIsOneWrite() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
+
+        sync.restore(words)
+
+        assertEquals(1, store.writes)
+    }
+
+    @Test
+    fun restoringOverALocalVaultIsOneWriteEvenWithLocalOnlyAccounts() = runTest {
+        val server = server()
+        val words = phone(server, "GitHub").sync.activate()
+        val store = FakeSecureStore()
+        val repo = VaultRepository(store) { now() }
+        repo.load()
+        repo.add(parsed("AWS"))
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
+        val before = store.writes
+
+        sync.restore(words)
+
+        assertEquals(1, store.writes - before)
+        assertNotNull(repo.vault.value.cloud?.dirtySince)
+    }
+
     @Test
     fun restoreFromWordsIsRefusedOverAVaultFromANewerApp() = runTest {
         val server = server()
         val words = phone(server, "GitHub").sync.activate()
-        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val newer = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(newer)
         val repo = VaultRepository(store) { now() }
         assertEquals(LoadResult.UnsupportedVersion, repo.load())
-        val sync = CloudSync(repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val sync = CloudSync(repo, server, outer = backgroundScope, clockSeconds = { now() })
 
         assertFails { sync.restore(words) }
         assertFalse(repo.writable)
@@ -913,7 +1035,7 @@ class CloudSyncTest {
         a.sync.activate()
         // Como um aparelho v0.3.1 depois de fechar um grupo: a marca de pendente fica gravada, o conteúdo é o da nuvem.
         a.repo.setCloud { it!!.copy(dirtySince = now()) }
-        val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
+        val restarted = CloudSync(a.repo, server, outer = backgroundScope, clockSeconds = { now() })
         runCurrent()
 
         restarted.onUnlocked()
@@ -922,6 +1044,32 @@ class CloudSyncTest {
 
         assertEquals(1, server.versionCount())
         assertNull(a.cloud.dirtySince)
+    }
+
+    @Test
+    fun aSchema1CopyWithTheSameContentIsNotRewrittenAsSchema2() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        // A nuvem como a v0.4.0 a deixou: o mesmo conteúdo no esquema 1. Só uma mudança de verdade a leva ao esquema 2,
+        // que tira os aparelhos v0.4.0 da sincronização.
+        val keys = CloudCrypto.keys(b64u.decode(a.cloud.rootB64))
+        val stored = server.vaults.getValue(keys.vaultId)
+        val v1 = VaultCodec.encode(a.repo.vault.value.syncable()).decodeToString()
+            .replace("\"version\":2", "\"version\":1")
+            .replace(",\"pinned\":false,\"pinnedUpdatedAt\":0,\"trashUpdatedAt\":0", "")
+            .replace(",\"trash\":[]", "")
+        stored.versions[0] = Remote(1, CloudCrypto.seal(keys, 1, v1.encodeToByteArray()), now())
+        a.repo.setCloud { it!!.copy(dirtySince = now()) }
+        val restarted = CloudSync(a.repo, server, outer = backgroundScope, clockSeconds = { now() })
+        runCurrent()
+
+        restarted.onUnlocked()
+        advanceTimeBy(3_000)
+        runCurrent()
+
+        assertEquals(1, server.versionCount())
+        assertEquals(v1, CloudCrypto.open(keys, 1, stored.versions.single().blob).decodeToString())
     }
 
     private fun FakeCloudClient.allVersions() = vaults.values.sumOf { it.versions.size }

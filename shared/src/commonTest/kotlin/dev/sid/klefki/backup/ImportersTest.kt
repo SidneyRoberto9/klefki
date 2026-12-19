@@ -25,9 +25,12 @@ class ImportersTest {
           {"type":"totp","name":"bob","issuer":"Beta","info":{"secret":"JBSWY3DPEHPK3PXP"}},
           {"type":"hotp","name":"h","issuer":"H","info":{"secret":"JBSWY3DPEHPK3PXP","counter":1}},
           {"type":"steam","name":"s","issuer":"S","info":{"secret":"JBSWY3DPEHPK3PXP"}},
-          {"type":"totp","name":"bad","issuer":"X","info":{"secret":"JBSWY3DPEHPK3PXP","digits":7}}]}}"""
+          {"type":"totp","name":"bad","issuer":"X","info":{"secret":"JBSWY3DPEHPK3PXP","digits":11}},
+          {"type":"totp","name":"wide","issuer":"W","info":{"secret":"JBSWY3DPEHPK3PXP","digits":7,"period":15}}]}}"""
         val list = accounts(ImportSource.Json(json.encodeToByteArray()))
-        assertEquals(2, list.size)
+        assertEquals(3, list.size)
+        assertEquals(7, list[2].params.digits)
+        assertEquals(15, list[2].params.periodSeconds)
         assertEquals("Acme", list[0].issuer)
         assertEquals("alice", list[0].label)
         assertEquals(HashAlgorithm.SHA256, list[0].params.algorithm)
@@ -38,13 +41,21 @@ class ImportersTest {
     }
 
     @Test
+    fun aJsonExportThatStartsWithAByteOrderMarkStillImports() = runTest {
+        val json = """{"version":1,"header":{},"db":{"version":2,"entries":[
+          {"type":"totp","name":"alice","issuer":"Acme","info":{"secret":"JBSWY3DPEHPK3PXP"}}]}}"""
+        val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + json.encodeToByteArray()
+        assertEquals(listOf("Acme"), read(ImportSource.Json(bytes)).getOrNull()?.accounts?.map { it.issuer })
+    }
+
+    @Test
     fun aegisReportsEveryEntryItCannotImportWithItsReason() = runTest {
         val json = """{"version":1,"header":{},"db":{"version":2,"entries":[
           {"type":"totp","name":"ok","issuer":"Acme","info":{"secret":"JBSWY3DPEHPK3PXP"}},
           {"type":"hotp","name":"h","issuer":"H","info":{"secret":"JBSWY3DPEHPK3PXP","counter":1}},
           {"type":"steam","name":"s","issuer":"S","info":{"secret":"JBSWY3DPEHPK3PXP"}},
-          {"type":"totp","name":"seven","issuer":"X","info":{"secret":"JBSWY3DPEHPK3PXP","digits":7}},
-          {"type":"totp","name":"fast","issuer":"Y","info":{"secret":"JBSWY3DPEHPK3PXP","period":15}},
+          {"type":"totp","name":"eleven","issuer":"X","info":{"secret":"JBSWY3DPEHPK3PXP","digits":11}},
+          {"type":"totp","name":"fast","issuer":"Y","info":{"secret":"JBSWY3DPEHPK3PXP","period":10}},
           {"type":"totp","name":"md5","issuer":"Z","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"MD5"}},
           {"type":"totp","name":"nokey","issuer":"W","info":{"secret":"!!"}},
           "lixo"]}}"""
@@ -54,8 +65,8 @@ class ImportersTest {
             listOf(
                 Skipped("H · h", "HOTP não é suportado"),
                 Skipped("S · s", "Steam não é suportado"),
-                Skipped("X · seven", "7 dígitos não são suportados"),
-                Skipped("Y · fast", "período de 15 s não é suportado"),
+                Skipped("X · eleven", "11 dígitos não são suportados"),
+                Skipped("Y · fast", "período de 10 s não é suportado"),
                 Skipped("Z · md5", "algoritmo MD5 não é suportado"),
                 Skipped("W · nokey", "chave secreta inválida"),
                 Skipped("Entrada 8", "formato não reconhecido"),
@@ -87,9 +98,13 @@ class ImportersTest {
           {"name":"Bare","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"bob"}},
           {"name":"Counter","secret":"JBSWY3DPEHPK3PXP","otp":{"tokenType":"HOTP"}},
           {"name":"Valve","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"gabe","tokenType":"STEAM"}},
-          {"name":"Seven","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"x","digits":7}}],"schemaVersion":4}"""
+          {"name":"Seven","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"x","digits":7,"period":45}},
+          {"name":"Five","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"y","digits":5}},
+          {"name":"Slow","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"z","period":121}}],"schemaVersion":4}"""
         val list = accounts(ImportSource.Json(json.encodeToByteArray()))
-        assertEquals(2, list.size)
+        assertEquals(3, list.size)
+        assertEquals(7, list[2].params.digits)
+        assertEquals(45, list[2].params.periodSeconds)
         assertEquals("GH", list[0].issuer)
         assertEquals("alice", list[0].label)
         assertEquals(HashAlgorithm.SHA512, list[0].params.algorithm)
@@ -99,7 +114,8 @@ class ImportersTest {
             listOf(
                 Skipped("Counter", "HOTP não é suportado"),
                 Skipped("Valve · gabe", "Steam não é suportado"),
-                Skipped("Seven · x", "7 dígitos não são suportados"),
+                Skipped("Five · y", "5 dígitos não são suportados"),
+                Skipped("Slow · z", "período de 121 s não é suportado"),
             ),
             read(ImportSource.Json(json.encodeToByteArray())).getOrThrow().skipped,
         )
@@ -142,16 +158,16 @@ class ImportersTest {
     fun aMixedOtpAuthListImportsTheValidLinesAndReportsTheRest() = runTest {
         val ok = "otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP&issuer=Acme"
         val hotp = "otpauth://hotp/Beta:bob?secret=JBSWY3DPEHPK3PXP&counter=1"
-        val seven = "otpauth://totp/Gama:carol?secret=JBSWY3DPEHPK3PXP&digits=7"
-        val fast = "otpauth://totp/Delta%3Adave?secret=JBSWY3DPEHPK3PXP&period=15"
+        val seven = "otpauth://totp/Gama:carol?secret=JBSWY3DPEHPK3PXP&digits=11"
+        val fast = "otpauth://totp/Delta%3Adave?secret=JBSWY3DPEHPK3PXP&period=10"
         val report = read(ImportSource.OtpAuthList("$ok\n$hotp\n\n$seven\nlixo\n$fast\notpauth://totp/Eta:x")).getOrThrow()
         assertEquals(listOf("Acme"), report.accounts.map { it.issuer })
         assertEquals(
             listOf(
                 Skipped("Beta · bob", "HOTP não é suportado"),
-                Skipped("Gama · carol", "7 dígitos não são suportados"),
+                Skipped("Gama · carol", "11 dígitos não são suportados"),
                 Skipped("Linha 5", "formato não reconhecido"),
-                Skipped("Delta · dave", "período de 15 s não é suportado"),
+                Skipped("Delta · dave", "período de 10 s não é suportado"),
                 Skipped("Eta · x", "sem chave secreta"),
             ),
             report.skipped,
@@ -253,6 +269,13 @@ class ImportersTest {
         val withNick = accounts(ImportSource.KlefkiBackup(BackupFile.write(nicknamed, "pw"), "pw"))
         assertEquals("Pessoal", withNick.single().nickname)
         assertIs<BackupError.NotBackup>(read(ImportSource.KlefkiBackup("{}".encodeToByteArray(), "pw")).exceptionOrNull())
+    }
+
+    @Test
+    fun importingAKlefkiBackupLeavesItsTrashOut() = runTest {
+        val acme = Account("1", "Acme", "alice", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 0L)
+        val vault = Vault(accounts = listOf(acme), trash = listOf(acme.copy(id = "2", issuer = "Lixo", trashUpdatedAt = 5L)))
+        assertEquals(listOf("Acme"), accounts(ImportSource.KlefkiBackup(BackupFile.write(vault, "pw"), "pw")).map { it.issuer })
     }
 
     @Test

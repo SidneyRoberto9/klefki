@@ -8,6 +8,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.pairing.RequestHandler
+import dev.sid.klefki.ui.screens.cloud.CloudActions
 import dev.sid.klefki.ui.screens.cloud.CloudState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.computers.ComputersState
@@ -15,9 +16,9 @@ import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,24 +69,38 @@ class AppState(
         timeSource: TimeSource = TimeSource.Monotonic,
     ) : this(VaultRepository(platform.secureStore, clock), platform, clock, scope, windowFocused, visible, millis, start, timeSource)
 
-    private val _stack = MutableStateFlow(listOf(start))
+    /** As últimas falhas (só o tipo e onde), para Ajustes › Sobre. */
+    val diagnostics = Diagnostics(clock)
+
+    // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um cofre de um app
+    // mais novo (UnsupportedVersion) nunca chega à troca. Dali em diante o topo já é a Importação, que segue livre
+    // (inclusive para Ler QR e Restaurar da nuvem).
+    private val navigator = Navigator(start, scope) { r ->
+        r == Route.Import && (repo.locked == LoadResult.Unavailable || repo.locked == LoadResult.Corrupt)
+    }
 
     /** A pilha inteira, da raiz ao topo. */
-    val stack: StateFlow<List<Route>> = _stack.asStateFlow()
+    val stack: StateFlow<List<Route>> get() = navigator.stack
 
     /** A tela do topo da pilha. */
-    val route: StateFlow<Route> = _stack.map { it.last() }.stateIn(scope + Dispatchers.Unconfined, SharingStarted.Eagerly, start)
+    val route: StateFlow<Route> get() = navigator.route
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
-    val groups = GroupsState(repo) { codes.pendingToast.value = it }
+    val groups = GroupsState(repo, diagnostics) { codes.postToast(it) }
 
     /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
-    val litBounds = MutableStateFlow<Rect?>(null)
+    val litBounds: StateFlow<Rect?> get() = _litBounds
+
+    private val _litBounds = MutableStateFlow<Rect?>(null)
+
+    fun setLitBounds(bounds: Rect?) {
+        _litBounds.value = bounds
+    }
 
     val add = AddState(repo)
 
-    val account = AccountState(repo, platform)
+    val account = AccountState(repo, platform, diagnostics)
 
     val settings = SettingsState(repo, platform, clock)
 
@@ -98,39 +113,22 @@ class AppState(
     /** O pedido de código de um computador: a folha abre sobre a lista (só se ela está no topo) e fecha voltando a ela. */
     val request = RequestState(
         repo, requests, scope, millis,
-        onOpen = { (_stack.value.last() == Route.Codes).also { if (it) push(Route.Request) } },
-        onClose = { if (_stack.value.last() == Route.Request) pop() },
+        onOpen = { (navigator.top == Route.Codes).also { if (it) push(Route.Request) } },
+        onClose = { if (navigator.top == Route.Request) pop() },
     )
 
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
-    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
+    val cloud = CloudSync(repo, platform.cloud, outer = scope, clockSeconds = clock, diagnostics = diagnostics)
+
+    init {
+        scope.launch { platform.networkAvailable.collect { cloud.onConnected() } }
+    }
 
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
 
-    /** "Gerar código novo" em andamento; as telas desligam as ações da nuvem enquanto isso. */
-    val regeneratingCode = MutableStateFlow(false)
-
-    /**
-     * Gera o código novo no escopo do app, não no da tela: a troca de raiz não pode acabar sem que as palavras novas
-     * apareçam, mesmo que a pessoa saia da tela no meio. Ao terminar abre o código; [onFailure] recebe a falha.
-     */
-    fun regenerateCloudCode(onFailure: (Exception) -> Unit) {
-        if (!regeneratingCode.compareAndSet(false, true)) return
-        scope.launch {
-            try {
-                if (!confirmCloudAction("Gerar código novo", "Confirme que é você para trocar o código de recuperação.")) return@launch
-                cloud.regenerate()
-                push(Route.CloudCode)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onFailure(e)
-            } finally {
-                regeneratingCode.value = false
-            }
-        }
-    }
+    /** As ações da nuvem que a pessoa dispara; rodam no escopo do app. */
+    val cloudActions = CloudActions(this, scope)
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: ImportReport? = null
@@ -162,12 +160,12 @@ class AppState(
         }
         val mark = hiddenAt ?: return
         hiddenAt = null
-        val promptOpen = _stack.value.last() == Route.Lock && lock.prompting
+        val promptOpen = navigator.top == Route.Lock && lock.prompting
         val lockAfter = repo.vault.value.settings.lockAfterSeconds.seconds
         val away = mark.elapsedNow()
         val externalHolds = externalFlows > 0 && away < EXTERNAL_HOLD_MAX
         if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
-        if (_stack.value.last() == Route.Codes) {
+        if (navigator.top == Route.Codes) {
             request.check()
             cloud.onReturned()
         }
@@ -199,28 +197,30 @@ class AppState(
     /** [reauthenticate] para as ações da nuvem: true = pode seguir; uma falha do sistema vira recado, cancelar fica em silêncio. */
     suspend fun confirmCloudAction(title: String, subtitle: String): Boolean {
         val auth = reauthenticate(title, subtitle)
-        if (auth is AuthResult.Error) cloudUi.notice.value = AUTH_FAILED
+        if (auth is AuthResult.Error) cloudUi.showNotice(AUTH_FAILED)
         return auth == AuthResult.Success
     }
 
     /** Volta para a tela de bloqueio e esquece o que a tela de códigos mostrava (busca, linha copiada, aviso de grupo). */
     fun lockNow() {
-        _stack.value = listOf(Route.Lock)
+        navigator.resetTo(Route.Lock)
         lock.reset()
         codes.reset()
         groups.clearNotice()
         account.clear()
         request.reset()
-        cloudUi.notice.value = null
-        cloudUi.askAfterRestore.value = null
+        cloudUi.dismissNotice()
+        cloudUi.dismissAsk()
+        cloudActions.reset()
         pendingImport = null
+        add.clearBatch()
     }
 
     /** Troca a pilha por Códigos (com o fade de quando se desbloqueia). */
     internal fun openCodes() {
         fadeCodes = true
         codes.unhide()
-        _stack.value = listOf(Route.Codes)
+        navigator.resetTo(Route.Codes)
         request.check()
         cloud.onUnlocked()
     }
@@ -228,32 +228,15 @@ class AppState(
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */
     fun consumeUnlockFade(): Boolean = fadeCodes.also { fadeCodes = false }
 
-    // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um toque que chega
-    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele, e um
-    // cofre de um app mais novo (UnsupportedVersion) nunca chega à troca. Dali em diante o topo já é a Importação, que
-    // segue livre (inclusive para Ler QR e Restaurar da nuvem).
-    private fun List<Route>.allows(r: Route) =
-        last() != Route.Lock || (r == Route.Import && (repo.locked == LoadResult.Unavailable || repo.locked == LoadResult.Corrupt))
-
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
-    fun push(r: Route) = _stack.update { if (it.last() == r || !it.allows(r)) it else it + r }
+    fun push(r: Route) = navigator.push(r)
 
     /** Troca a tela do topo (a folha de escolha some e o Voltar da nova tela vai direto à lista). */
-    fun replace(r: Route) = _stack.update { if (it.allows(r)) it.dropLast(1) + r else it }
+    fun replace(r: Route) = navigator.replace(r)
 
     /** Desempilha até [r] ficar no topo; sem [r] na pilha não faz nada. */
-    fun popTo(r: Route) = _stack.update { stack ->
-        val i = stack.lastIndexOf(r)
-        if (i < 0) stack else stack.take(i + 1)
-    }
+    fun popTo(r: Route) = navigator.popTo(r)
 
     /** Volta uma tela; false quando já está na raiz (a casca deixa o sistema tratar o Voltar). */
-    fun pop(): Boolean {
-        var popped = false
-        _stack.update {
-            popped = it.size > 1
-            if (popped) it.dropLast(1) else it
-        }
-        return popped
-    }
+    fun pop(): Boolean = navigator.pop()
 }

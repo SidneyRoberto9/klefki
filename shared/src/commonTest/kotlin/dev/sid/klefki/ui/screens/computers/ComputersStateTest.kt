@@ -153,4 +153,29 @@ class ComputersStateTest {
         assertEquals("1 computador · Notebook · Chrome", e.state.summary(listOf(a)))
         assertEquals("2 computadores", e.state.summary(listOf(a, a.copy(channel = "x"))))
     }
+
+    @Test
+    fun aV2QrShowsTheCodeAndCancellingStoresNothing() = runTest {
+        val e = env()
+        val job = launch { e.state.onScan(qr() + "&p=2") }
+        runCurrent()
+        val confirm = e.state.status.value
+        assertTrue(confirm is PairStatus.Confirm && Regex("[0-9]{3} [0-9]{3}").matches(confirm.code), "$confirm")
+        e.state.onScan(qr("Outro", "qAAAAAAAAAAAAAAAAAAAAA")) // outro QR enquanto o código está na tela: ignorado
+        e.state.confirmCode(false)
+        job.join()
+        assertEquals(PairStatus.Failed("Pareamento cancelado."), e.state.status.value)
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+        assertNull(e.platform.relay.slots[CHANNEL to Slot.PAIR])
+    }
+
+    @Test
+    fun aV2ComputerRemovedHereLeavesTheListButWaitsToTellTheExtension() = runTest {
+        val e = env()
+        e.repo.addComputer(Computer(CHANNEL, "Notebook · Chrome", "http://relay", "k", NOW, routeKeyB64 = "r"))
+        e.state.remove(CHANNEL)
+        assertEquals(NOW, e.repo.vault.value.computers.single().revokedAt)
+        assertEquals("Nenhum pareado", e.state.summary(e.repo.vault.value.computers))
+        assertTrue(e.state.listed(e.repo.vault.value.computers).isEmpty())
+    }
 }

@@ -1,7 +1,6 @@
 package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportError
 import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.Skipped
@@ -17,6 +16,7 @@ import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.vault.LoadResult
+import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
@@ -81,10 +81,20 @@ class BackupStateTest {
 
     @Test
     fun aTwelveCharacterMatchingPasswordIsStrongAndExportable() {
-        val c = checkPasswords("123456789012", "123456789012")
+        val c = checkPasswords("cavalo-bateria-9", "cavalo-bateria-9")
         assertTrue(c.canExport)
         assertEquals("Tamanho OK", c.hint)
         assertEquals(1f, c.progress)
+    }
+
+    @Test
+    fun longButTrivialPasswordsAreRefusedWithAReason() {
+        listOf("aaaaaaaaaaaa", "123456789012", "012345678901", "987654321098", "abcdefghijkl", "abababababab", "Password1234", "senha1234567").forEach { weak ->
+            val c = checkPasswords(weak, weak)
+            assertFalse(c.canExport, weak)
+            assertFalse(c.strong, weak)
+            assertEquals(TRIVIAL_PASSWORD, c.hint, weak)
+        }
     }
 
     @Test
@@ -123,6 +133,30 @@ class BackupStateTest {
 
         assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
         assertNull(s.app.repo.vault.value.settings.lastBackupAt)
+    }
+
+    @Test
+    fun aBackupThatFailsVerificationIsDeletedInsteadOfLeftInTheFolder() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.files.truncateTo = 10
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
+        assertTrue(s.platform.files.saved.isEmpty())
+    }
+
+    @Test
+    fun aProviderThatRefusesToDeleteTheBadBackupStillReportsTheOriginalFailure() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.files.truncateTo = 10
+        s.platform.files.deleteError = Exception("recusado")
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
     }
 
     @Test
@@ -389,6 +423,35 @@ class BackupStateTest {
     }
 
     @Test
+    fun aKlefkiBackupIntoAVaultWithOnlyTrashedAccountsIsPreviewedInsteadOfReplacingTheTrash() = runTest {
+        val s = Setup(this, start = Route.Import).load("Lixo")
+        s.app.repo.trash(s.app.repo.vault.value.accounts.single().id)
+        s.platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+
+        import.openBackup(PASSWORD)
+
+        assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(1, s.app.repo.vault.value.trash.size)
+    }
+
+    @Test
+    fun theQuarantinedCopyIntoAVaultWithOnlyTrashedAccountsIsPreviewedInsteadOfReplacingTheTrash() = runTest {
+        val store = FakeSecureStore()
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Import).load("Lixo")
+        s.app.repo.trash(s.app.repo.vault.value.accounts.single().id)
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+
+        import.recoverQuarantine()
+
+        assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(1, s.app.repo.vault.value.trash.size)
+    }
+
+    @Test
     fun aCorruptVaultOnlyOffersTheKlefkiBackupAndRestoresItAfterConfirming() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
@@ -415,7 +478,7 @@ class BackupStateTest {
     // that gets there anyway fails with the file untouched and nothing copied.
     @Test
     fun aVaultFromANewerAppIsNeverReplacedByABackup() = runTest {
-        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val newer = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(newer))
         val s = Setup(this, platform, start = Route.Lock)
         assertEquals(LoadResult.UnsupportedVersion, s.app.repo.load())
@@ -431,6 +494,85 @@ class BackupStateTest {
         assertContentEquals(newer, platform.secureStore.bytes)
         assertEquals(0, platform.secureStore.writes)
         assertTrue(platform.secureStore.quarantined.isEmpty())
+    }
+
+    @Test
+    fun anUnavailableVaultAsksBeforeReplacingAndSaysTheAccountsMayBeIntact() = runTest {
+        val vault = Vault(accounts = listOf(account(1)))
+        val store = FakeSecureStore("cofre".encodeToByteArray()).apply { readError = Exception("Keystore") }
+        val platform = FakePlatform(secureStore = store)
+        val s = Setup(this, platform, start = Route.Lock)
+        assertEquals(LoadResult.Unavailable, s.app.repo.load())
+        platform.files.toOpen = backupOf(vault)
+        val import = ImportState(s.app)
+
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp", restoring = false, mayBeIntact = true), import.ui.value)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
+    fun theQuarantinedCopyOfAnUnreadableVaultRestoresAfterConfirming() = runTest {
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Lock)
+        assertEquals(LoadResult.Corrupt, s.app.repo.load())
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+        assertTrue(import.hasQuarantine.value)
+
+        import.recoverQuarantine()
+        assertEquals(ImportUi.ConfirmReplace(QUARANTINE_NAME, restoring = false), import.ui.value)
+        assertEquals(0, store.writes)
+
+        import.confirmReplace()
+        assertEquals(2, s.app.repo.vault.value.accounts.size)
+        assertTrue(s.app.repo.writable)
+    }
+
+    @Test
+    fun theQuarantinedCopyOfAnOpenVaultIsPreviewedAndOnlyTheMissingAccountsAreOffered() = runTest {
+        val store = FakeSecureStore()
+        val s = Setup(this, FakePlatform(secureStore = store), start = Route.Import).load()
+        s.app.repo.restore(Vault(accounts = listOf(account(1))))
+        store.quarantined += VaultCodec.encode(Vault(accounts = listOf(account(1), account(2))))
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+
+        import.recoverQuarantine()
+
+        val preview = assertIs<ImportUi.Preview>(import.ui.value)
+        assertEquals(listOf(true, false), preview.rows.map { it.duplicate })
+        assertEquals(1, preview.selectedCount)
+    }
+
+    @Test
+    fun noQuarantinedCopyOffersNothing() = runTest {
+        val s = Setup(this, start = Route.Import).load()
+        val import = ImportState(s.app)
+        import.checkQuarantine()
+        assertFalse(import.hasQuarantine.value)
+    }
+
+    @Test
+    fun aRestoreThatCannotKeepACopyOfTheUnreadableVaultSaysSoAndChangesNothing() = runTest {
+        val garbage = "isto não é json".encodeToByteArray()
+        val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
+        val s = Setup(this, platform, start = Route.Lock)
+        s.app.repo.load()
+        platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        platform.secureStore.failQuarantine = true
+
+        import.confirmReplace()
+
+        assertEquals(COPY_FAILED, (import.ui.value as ImportUi.Invalid).message)
+        assertContentEquals(garbage, platform.secureStore.bytes)
+        assertEquals(0, platform.secureStore.writes)
     }
 
     @Test
@@ -549,18 +691,17 @@ class BackupStateTest {
     }
 
     @Test
-    fun theBatchAndTheSkippedEntriesTravelFromTheQrToThePreviewAndTheDoneStep() = runTest {
+    fun theSkippedEntriesTravelFromTheQrToThePreviewAndTheDoneStep() = runTest {
         val s = Setup(this, start = Route.Import).load()
         val skipped = listOf(Skipped("Valve · gabe", "Steam não é suportado"))
-        s.app.pendingImport = ImportReport(listOf(parsedOf(1)), skipped, Batch(1, 3))
+        s.app.pendingImport = ImportReport(listOf(parsedOf(1)), skipped)
 
         val import = ImportState(s.app)
 
         val preview = assertIs<ImportUi.Preview>(import.ui.value)
         assertEquals(skipped, preview.skipped)
-        assertEquals(Batch(1, 3), preview.batch)
         import.importSelected()
-        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0, skipped = skipped, batch = Batch(1, 3)), import.ui.value)
+        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0, skipped = skipped), import.ui.value)
     }
 
     @Test

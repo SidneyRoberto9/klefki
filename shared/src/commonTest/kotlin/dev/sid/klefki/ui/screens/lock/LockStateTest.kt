@@ -113,7 +113,7 @@ class LockStateTest {
 
     @Test
     fun aVaultFromANewerAppStaysOnLockAsUnsupportedVersionWithoutWriting() = runTest {
-        val newer = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val newer = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val s = setup(FakePlatform(secureStore = dev.sid.klefki.testing.FakeSecureStore(newer)))
         s.lock.unlock()
         runCurrent()

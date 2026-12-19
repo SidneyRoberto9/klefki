@@ -43,7 +43,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;37.0.0" > /dev/null
-      # Sem keystore o release é assinado com a chave de debug; aqui só importa que R8, recursos e lint passem.
+      # Sem keystore o release é assinado com a chave de debug do repositório; aqui só importa que R8, recursos e lint passem.
       - run: ./gradlew :androidApp:assembleRelease :androidApp:lintRelease
 
   ios:

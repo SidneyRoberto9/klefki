@@ -242,6 +242,8 @@ class CloudScreensTest {
         onNodeWithText("Gerar novo").performClick()
         waitForText("Código de recuperação")
         assertNotEquals(root, f.cloud!!.rootB64)
+        // Quem acabou de confirmar para gerar o código não confirma de novo só para vê-lo.
+        assertEquals(0, f.platform.biometric.prompts.count { it.first == "Ver código de recuperação" })
         f.scope.cancel()
     }
 
@@ -264,6 +266,39 @@ class CloudScreensTest {
         onNodeWithText("Desativar").performClick()
         waitForText("Ativar nuvem")
         assertFalse(f.cloud!!.enabled)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aSystemErrorOnDisablingKeepsTheCloudOnAndSaysWhy() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.biometric.result = AuthResult.Error("sensor bloqueado")
+
+        onNodeWithText("Desativar nuvem").performClick()
+        waitForText("Desativar a nuvem?")
+        onNodeWithText("Desativar").performClick()
+
+        waitForText("Não foi possível confirmar que é você.")
+        assertTrue(f.cloud!!.enabled)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aSystemErrorOnRecreatingLeavesTheServerAloneAndSaysWhy() = runComposeUiTest {
+        val f = Fixture(Route.Cloud, active = true)
+        show(f)
+        f.platform.cloud.vaults.clear()
+        f.app.cloud.onUnlocked()
+        waitForText("O cofre não existe mais na nuvem.")
+        f.platform.biometric.result = AuthResult.Error("sensor bloqueado")
+
+        onNodeWithText("Criar de novo com este código").performClick()
+        waitForText("Criar o cofre de novo?")
+        onNodeWithText("Criar de novo").performClick()
+
+        waitForText("Não foi possível confirmar que é você.")
+        assertEquals(0, f.platform.cloud.vaults.size)
         f.scope.cancel()
     }
 

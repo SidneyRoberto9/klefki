@@ -205,3 +205,34 @@ test('maxConnections caps open sockets', async (t) => {
   })
   assert.ok(closed)
 })
+
+test('healthz is never rate limited or counted against the per-IP caps', async (t) => {
+  const { base } = await start(t, { ratePerMin: 1 })
+  for (let i = 0; i < 5; i++) assert.equal((await fetch(`${base}/healthz`)).status, 200)
+  assert.equal((await get(base, CH, 'req')).status, 204)
+  assert.equal((await get(base, CH, 'req')).status, 429)
+  assert.equal((await fetch(`${base}/healthz`)).status, 200)
+})
+
+test('an aborted long poll gives its per-IP slot back', async (t) => {
+  const { base } = await start(t, { maxWaitsPerIp: 1 })
+  const ac = new AbortController()
+  const p = get(base, CH, 'req', 25, { signal: ac.signal }).catch(() => {})
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await get(base, CH2, 'req', 1)).status, 429)
+  ac.abort()
+  await p
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal((await get(base, CH2, 'req', 1)).status, 204)
+})
+
+test('X-Forwarded-For edge cases: spaces trimmed, IPv6 kept whole, empty or trailing-comma falls back to the socket', async (t) => {
+  const { base } = await start(t, { ratePerMin: 1, trustProxy: true })
+  const hit = async (xff) => (await get(base, CH, 'req', 0, { headers: { 'x-forwarded-for': xff } })).status
+  assert.equal(await hit(' 9.9.9.9 ,   2001:db8::1  '), 204)
+  assert.equal(await hit('1.1.1.1,2001:db8::1'), 429)
+  assert.equal(await hit('2001:db8::2'), 204)
+  assert.equal(await hit('2001:db8::2'), 429)
+  assert.equal(await hit('1.1.1.1,'), 204)
+  assert.equal(await hit(''), 429)
+})

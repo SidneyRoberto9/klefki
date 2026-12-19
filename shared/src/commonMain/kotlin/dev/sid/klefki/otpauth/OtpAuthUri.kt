@@ -53,8 +53,8 @@ object OtpAuthUri {
         val algorithm = query["algorithm"]?.let { decode(it, false) }?.let { v ->
             HashAlgorithm.entries.firstOrNull { it.name == v.uppercase() } ?: throw OtpAuthError.BadParameter("algorithm")
         } ?: HashAlgorithm.SHA1
-        val digits = query["digits"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it == 6 || it == 8 } ?: throw OtpAuthError.BadParameter("digits") } ?: 6
-        val period = query["period"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it == 30 || it == 60 } ?: throw OtpAuthError.BadParameter("period") } ?: 30
+        val digits = query["digits"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it in TotpParams.DIGITS } ?: throw OtpAuthError.BadParameter("digits") } ?: 6
+        val period = query["period"]?.let { decode(it, false) }?.let { v -> v.toIntOrNull()?.takeIf { it in TotpParams.PERIODS } ?: throw OtpAuthError.BadParameter("period") } ?: 30
 
         val sep = Regex(":|%3A", RegexOption.IGNORE_CASE).find(path)
         val prefix = sep?.let { decode(path.substring(0, it.range.first), true).trim() } ?: ""

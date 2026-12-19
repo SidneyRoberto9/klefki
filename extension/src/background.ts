@@ -1,4 +1,4 @@
-// Service worker: pairing with the phone and code requests through the relay (protocol v1).
+// Service worker: pairing with the phone and code requests through the relay (protocols v1 and v2, protocol/README.md).
 import type { FillReply, Message, PopupState, ProbeReply, RelayReply, RequestReply, Snapshot, ToContent } from "./messages.ts";
 import {
   b64uDecode,
@@ -9,7 +9,11 @@ import {
   newChannel,
   open,
   pairUri,
+  PROTOCOL_MAX,
+  requestChannel,
   seal,
+  v2Keys,
+  v2Secrets,
 } from "./protocol.ts";
 import { DEFAULT_RELAY, idbStore, normalizeRelay, type Pending, type Session, type Store, type Stored } from "./store.ts";
 
@@ -18,12 +22,15 @@ const REQ_TTL = 60_000; // a request is valid for 60 s from its ts
 const RESET_AFTER = 60_000; // finished states fall back to idle
 const POLL_WAIT = 20; // relay long-poll, seconds
 const BACKOFF = 1_000; // before looking at a slot again after a blob we did not accept; doubles while it is the same blob
-const BACKOFF_MAX = 8_000;
+const BACKOFF_MAX = 12_000;
 const RETRY = 3_000; // relay errors while pairing
 const WRITE_TIMEOUT = 5_000; // PUT / DELETE
 const POLL_TIMEOUT = 27_000; // Chrome ends a worker whose fetch has been waiting 30 s: stay under it
 const BURN_TRIES = 3; // DELETE of the pair slot, one second apart, before the session is saved
 const BURN_BUDGET = 8_000; // the phone gives up on a full slot after 10 s: all tries must end well before that
+const CONFIRM_TTL = 60_000; // how long a held reply (v2 code, or v1 "Parear mesmo assim") waits for the click
+const ACK_BUDGET = 8_000; // v2: how long the phone has to take the extension's ack before nothing is stored
+const KEEP_AWAKE = 20_000; // Chrome ends an idle worker after 30 s: poke it while a held reply waits for the click
 
 export const ACCENT = "#A970FF";
 export const OK = "#5FC98A";
@@ -44,6 +51,7 @@ export type Deps = {
 };
 
 type Res = { t?: string; id?: string; c?: unknown; r?: unknown };
+type Version = 1 | 2;
 
 type Req = {
   id: string;
@@ -53,6 +61,8 @@ type Req = {
   nonce: string; // the tab's content script holds the same one; a fill without it writes nothing
   state: PopupState;
   moved?: boolean; // the tab left the origin before the code arrived
+  ch: string; // relay channel: the pairing one (v1) or this request's own (v2)
+  idx: number; // v2 request number; -1 in v1
   ctl: AbortController;
   timer?: unknown; // 60 s deadline
   reset?: unknown; // back to idle
@@ -67,7 +77,18 @@ export const createBackground = (deps: Deps) => {
   const { store, now } = deps;
   const listeners = new Set<() => void>();
   const fields = new Map<number, boolean>(); // tabId -> the content script found an OTP field
-  let pairing: { pending: Pending; ctl: AbortController; timer: unknown } | null = null;
+  // A reply held for the click: `peer` is the phone's name, `sas` its code (v2 only); `confirm` is the click
+  // ("Os códigos são iguais" / "Parear mesmo assim"); `tellCancel` lets a v2 phone stop waiting.
+  let pairing: {
+    pending: Pending;
+    ctl: AbortController;
+    timer: unknown;
+    peer?: string;
+    sas?: string;
+    confirm?: () => void;
+    confirmed?: boolean;
+    tellCancel?: () => void;
+  } | null = null;
   let starting: Promise<void> | null = null;
   let cur: Req | null = null;
   let seq = 0;
@@ -80,7 +101,7 @@ export const createBackground = (deps: Deps) => {
       signal.addEventListener("abort", () => (deps.clearTimeout(h), done()), { once: true });
     });
 
-  // After a blob we did not accept: look again after 1, 2, 4, 8 s while the slot holds the same blob, 1 s when it changes.
+  // After a blob we did not accept: look again after 1, 2, 4, 8, 12 s while the slot holds the same blob, 1 s when it changes.
   const backoff = () => {
     let seen: string | undefined;
     let wait = BACKOFF / 2;
@@ -124,7 +145,9 @@ export const createBackground = (deps: Deps) => {
   const acceptPairing = async (p: Pending, blob: string, signal: AbortSignal): Promise<boolean> => {
     try {
       const j = JSON.parse(new TextDecoder().decode(b64uDecode(blob)));
-      if (j?.v !== 1 || typeof j.k !== "string" || typeof j.m !== "string") return false;
+      if (typeof j?.k !== "string" || typeof j.m !== "string") return false;
+      if (j.v === 2) return await acceptV2(p, j.k, j.m, signal);
+      if (j.v !== 1) return false;
       const key = await deriveSessionKey(p.priv, await importPublic(j.k), p.channel);
       const m = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", j.m);
       if (m?.t !== "pair" || typeof m.n !== "string") return false;
@@ -136,6 +159,10 @@ export const createBackground = (deps: Deps) => {
         return false;
       }
       if (pairing?.pending !== p) return false;
+      // The extension offered v2: a v1 reply is an app before v0.5.0, or someone who saw the QR. The old app already
+      // counts as paired (its slot is empty); here nothing is stored until "Parear mesmo assim".
+      if (!(await holdForClick(p, cleanName(m.n), undefined, signal))) return false;
+      if (pairing?.pending !== p) return false;
       await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(m.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
@@ -144,6 +171,113 @@ export const createBackground = (deps: Deps) => {
     } catch {
       return false;
     }
+  };
+
+  // Puts a reply on screen for the click, for at most CONFIRM_TTL. Resolves true on the click, false if the pairing ends.
+  // The pending record is marked `held`: a worker that restarts meanwhile starts over instead of showing the burned QR.
+  const holdForClick = (p: Pending, peer: string, sas: string | undefined, signal: AbortSignal): Promise<boolean> => {
+    const here = pairing!;
+    here.peer = peer;
+    here.sas = sas;
+    deps.clearTimeout(here.timer);
+    here.timer = deps.setTimeout(onPairExpired, CONFIRM_TTL);
+    void store.set("pending", { ...p, held: true }).catch(() => {});
+    const awake = () => {
+      if (signal.aborted || pairing !== here) return;
+      deps.keepAlive?.();
+      deps.setTimeout(awake, KEEP_AWAKE);
+    };
+    awake();
+    notify();
+    return new Promise<boolean>((done) => {
+      here.confirm = () => {
+        here.confirmed = true;
+        notify();
+        done(true);
+      };
+      signal.addEventListener("abort", () => done(false), { once: true });
+    });
+  };
+
+  // v2: the phone's code goes on screen and nothing is stored until both the click here and the phone's sealed ack (sent
+  // once the code was confirmed there) in the `res` slot. Then the extension acks in `req`, and stores the session only
+  // once the phone has taken that ack (the slot is empty again): the phone stores first, so the extension never ends up
+  // paired with a phone that is not. Either side's cancel is sealed into the other's slot.
+  const acceptV2 = async (p: Pending, appPub: string, m: string, signal: AbortSignal): Promise<boolean> => {
+    const sec = await v2Secrets(p.priv, await importPublic(appPub), p.channel, p.pub, appPub);
+    const { key, route } = await v2Keys(sec);
+    const plain = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", m, 2);
+    if (plain?.t !== "pair" || typeof plain.n !== "string" || pairing?.pending !== p) return false;
+    const base = `${p.relay}/v1/c/${p.channel}`;
+    const put = async (t: string) => {
+      const blob = await seal(key, p.channel, "req", { t }, undefined, 2);
+      const r = await deps.fetch(`${base}/req`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ blob }),
+        signal: AbortSignal.timeout(WRITE_TIMEOUT),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+    };
+    pairing.tellCancel = () => void put("cancel").catch(() => {});
+    const device = cleanName(plain.n);
+    const clicked = holdForClick(p, device, sec.sas, signal);
+    // Consumed; the v2 phone does not watch this slot, so one try is enough.
+    void deps.fetch(`${base}/pair`, { method: "DELETE", signal: within(signal, WRITE_TIMEOUT) }).catch(() => {});
+    const later = backoff();
+    while (!signal.aborted) {
+      deps.keepAlive?.();
+      try {
+        const r = await deps.fetch(`${base}/res?wait=${POLL_WAIT}`, { signal: within(signal, POLL_TIMEOUT) });
+        if (r.status === 204) continue;
+        if (!r.ok) throw new Error(String(r.status));
+        const { blob } = await r.json();
+        const msg = typeof blob === "string" ? await open<{ t?: unknown }>(key, p.channel, "res", blob, 2).catch(() => null) : null;
+        if (msg?.t === "cancel") {
+          if (pairing?.pending === p) {
+            pairing.tellCancel = undefined; // it was the phone
+            onPairExpired();
+          }
+          return false;
+        }
+        if (msg?.t !== "ack") {
+          await later(String(blob), signal);
+          continue;
+        }
+        if (!(await clicked) || signal.aborted) return false;
+        await put("ack");
+        if (!(await phoneTook(`${base}/req`, signal))) {
+          // The phone never took it: withdraw it, so a late phone does not store a pairing this side drops.
+          await deps.fetch(`${base}/req`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
+          if (pairing?.pending === p) onPairExpired();
+          return false;
+        }
+        if (pairing?.pending !== p) return false;
+        await store.set("session", { key, channel: p.channel, relay: p.relay, device, pairedAt: now(), v: 2, route, seq: 0, base: 0 });
+        await store.del("pending");
+        void deps.fetch(`${base}/res`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
+        pairing.tellCancel = undefined;
+        stopPairing();
+        notify();
+        return true;
+      } catch {
+        await sleep(RETRY, signal); // relay trouble, or our ack did not go out: the phone's ack is still there
+      }
+    }
+    return false;
+  };
+
+  // True once the slot is empty (the phone read and deleted our ack), looking once a second for ACK_BUDGET.
+  const phoneTook = async (url: string, signal: AbortSignal) => {
+    const end = now() + ACK_BUDGET;
+    while (!signal.aborted && now() < end) {
+      try {
+        const r = await deps.fetch(`${url}?wait=0`, { signal: within(signal, WRITE_TIMEOUT) });
+        if (r.status === 204) return true;
+      } catch {}
+      await sleep(BACKOFF, signal);
+    }
+    return false;
   };
 
   // A blob that does not open is left in the slot (deleting could eat the real one): back off and look again.
@@ -158,6 +292,7 @@ export const createBackground = (deps: Deps) => {
         if (!r.ok) throw new Error(String(r.status));
         const { blob } = await r.json();
         if (typeof blob === "string" && (await acceptPairing(p, blob, signal))) return;
+        if (signal.aborted) return;
         await later(String(blob), signal);
       } catch {
         await sleep(RETRY, signal);
@@ -172,8 +307,10 @@ export const createBackground = (deps: Deps) => {
     void pollPairing(p, ctl.signal);
   };
 
-  // New channel and key (= new QR) while a popup is open to show it; otherwise stop polling.
+  // New channel and key (= new QR) while a popup is open to show it; otherwise stop polling. A v2 phone waiting on the
+  // code is told.
   const onPairExpired = () => {
+    pairing?.tellCancel?.();
     stopPairing();
     if (listeners.size > 0) void startPairing();
     else void store.del("pending").then(notify);
@@ -182,6 +319,7 @@ export const createBackground = (deps: Deps) => {
   const startPairing = (): Promise<void> => {
     starting ??= (async () => {
       stopPairing();
+      await store.del("revoked");
       const kp = await generateKeyPair();
       const p: Pending = {
         priv: kp.privateKey,
@@ -203,6 +341,12 @@ export const createBackground = (deps: Deps) => {
     if (pairing || starting || (await store.get("session"))) return;
     const p = await store.get("pending");
     if (!p) return;
+    if (p.held) {
+      // The worker restarted while a reply waited for the click: its QR is burned and the click is lost. Start over.
+      await store.del("pending");
+      if (listeners.size > 0) await startPairing();
+      return;
+    }
     if (p.expiresAt > now()) runPairing(p);
     else await store.del("pending");
   };
@@ -254,10 +398,10 @@ export const createBackground = (deps: Deps) => {
 
   const cancelCurrent = () => {
     const r = cur;
-    if (!r) return;
+    if (!r) return Promise.resolve();
     const open = r.state === "waiting" || r.state === "offline";
     drop(r);
-    if (open) deps.tabs.sendMessage(r.tabId, { type: "cancelled" }).catch(() => {});
+    return open ? deps.tabs.sendMessage(r.tabId, { type: "cancelled" }).then(() => {}, () => {}) : Promise.resolve();
   };
 
   const deliver = async (r: Req, code: string) => {
@@ -275,10 +419,28 @@ export const createBackground = (deps: Deps) => {
     settle(r, filled ? "filled" : "notfilled");
   };
 
+  // v2: the next request number. Never more than two past the last answered one: the phone looks at next - 1 .. next + 1,
+  // so a third unanswered request in a row reuses the second's channel.
+  const nextIndex = (s: Session) => Math.min(s.seq ?? 0, (s.base ?? 0) + 1);
+
+  const updateSession = async (channel: string, f: (s: Session) => Session) => {
+    const s = await store.get("session");
+    if (s?.channel === channel) await store.set("session", f(s));
+  };
+
+  // The phone removed this computer (v2): forget the session; the popup says so until the next pairing.
+  const revokedByPhone = async (r: Req) => {
+    await store.set("revoked", now());
+    await store.del("session");
+    if (cur === r) await cancelCurrent();
+    notify();
+  };
+
   // `sent`: the phone already has this request (the worker restarted), only wait for the answer.
   const run = async (s: Session, r: Req, sent = false) => {
     const { signal } = r.ctl;
-    const base = `${s.relay}/v1/c/${s.channel}`;
+    const v: Version = s.v === 2 ? 2 : 1;
+    const base = `${s.relay}/v1/c/${r.ch}`;
     const live = () => cur === r && !signal.aborted;
     const offline = () => live() && settle(r, "offline");
     r.state = "waiting";
@@ -287,8 +449,13 @@ export const createBackground = (deps: Deps) => {
     // The 60 s start before the PUT: a relay that hangs cannot keep the request alive past its validity.
     r.timer = deps.setTimeout(() => settle(r, "expired"), Math.max(0, r.ts + REQ_TTL - now()));
     if (!sent) {
+      // Recorded before the PUT, so a worker that dies in between resumes it (the 60 s still bound it); removed if the PUT fails.
+      await store.set("request", { id: r.id, tabId: r.tabId, origin: r.origin, ts: r.ts, nonce: r.nonce, ch: r.ch, idx: r.idx }).catch(() => {});
       try {
-        const blob = await seal(s.key, s.channel, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts });
+        // Whatever an earlier request left in the answer slot goes first: the phone has not seen this request yet, so it
+        // cannot be our answer, and it would otherwise put a back-off between the phone's real answer and us.
+        await deps.fetch(`${base}/res`, { method: "DELETE", signal: within(signal, WRITE_TIMEOUT) }).catch(() => {});
+        const blob = await seal(s.key, r.ch, "req", { t: "req", id: r.id, o: r.origin, ts: r.ts }, undefined, v);
         const put = await deps.fetch(`${base}/req`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
@@ -297,10 +464,9 @@ export const createBackground = (deps: Deps) => {
         });
         if (!put.ok) throw new Error(String(put.status));
       } catch {
+        if (cur === r) void store.del("request").catch(() => {});
         return offline();
       }
-      // From here the phone has it: a restarted worker resumes from this record instead of sending again.
-      if (live()) await store.set("request", { id: r.id, tabId: r.tabId, origin: r.origin, ts: r.ts, nonce: r.nonce }).catch(() => {});
     }
     const later = backoff();
     while (live()) {
@@ -313,15 +479,21 @@ export const createBackground = (deps: Deps) => {
         if (!res.ok) throw new Error(String(res.status));
         const { blob } = await res.json();
         raw = String(blob);
-        msg = typeof blob === "string" ? await open<Res>(s.key, s.channel, "res", blob).catch(() => null) : null;
+        msg = typeof blob === "string" ? await open<Res>(s.key, r.ch, "res", blob, v).catch(() => null) : null;
       } catch {
         return offline();
       }
       if (!live()) return;
-      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause (1, 2, 4, 8 s).
-      if (!msg || msg.id !== r.id || (msg.t !== "code" && msg.t !== "reject")) {
+      // Not ours (other id, unreadable, unknown type): leave it in the slot and look again after a pause (1, 2, 4, 8, 12 s).
+      const known = msg?.t === "code" || msg?.t === "reject" || (v === 2 && msg?.t === "revoked");
+      if (!msg || msg.id !== r.id || !known) {
         await later(raw, signal);
         continue;
+      }
+      if (v === 2) await updateSession(s.channel, (x) => ({ ...x, base: Math.max(x.base ?? 0, r.idx + 1) })).catch(() => {});
+      if (msg.t === "revoked") {
+        deps.fetch(`${base}/res`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
+        return revokedByPhone(r);
       }
       if (now() >= r.ts + REQ_TTL) return settle(r, "expired");
       if (msg.t === "code") {
@@ -344,7 +516,7 @@ export const createBackground = (deps: Deps) => {
     const session = await store.get("session");
     if (!saved || !session || cur) return;
     if (now() >= saved.ts + REQ_TTL) return void (await store.del("request"));
-    const r: Req = { ...saved, state: "waiting", ctl: new AbortController() };
+    const r: Req = { ...saved, ch: saved.ch ?? session.channel, idx: saved.idx ?? -1, state: "waiting", ctl: new AbortController() };
     cur = r;
     void run(session, r, true);
   };
@@ -363,11 +535,19 @@ export const createBackground = (deps: Deps) => {
       return { ok: false, error: "busy" }; // its tab is still on the page that asked; a gone or moved tab holds nothing
     }
     if (mine !== seq) return { ok: false, error: "superseded" };
-    cancelCurrent();
+    const told = cancelCurrent(); // the old tab hears "cancelled" before any "arm", or the arm of a same-tab request is wiped
     const nonce = crypto.randomUUID();
-    const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, state: "waiting", ctl: new AbortController() };
+    let ch = session.channel;
+    let idx = -1;
+    if (session.v === 2 && session.route) {
+      idx = nextIndex(session);
+      ch = await requestChannel(session.route, idx);
+      await updateSession(session.channel, (x) => ({ ...x, seq: idx + 1 }));
+      if (mine !== seq) return { ok: false, error: "superseded" }; // a newer request started during those awaits; `cur` is still empty, so it could not cancel this one
+    }
+    const r: Req = { id: crypto.randomUUID(), tabId, origin, ts: now(), nonce, ch, idx, state: "waiting", ctl: new AbortController() };
     cur = r;
-    deps.tabs.sendMessage(tabId, { type: "arm", nonce }, { frameId: 0 }).catch(() => {}); // no content script, no fill
+    void told.then(() => deps.tabs.sendMessage(tabId, { type: "arm", nonce }, { frameId: 0 })).catch(() => {}); // no content script, no fill
     void run(session, r);
     return { ok: true, id: r.id };
   };
@@ -404,14 +584,22 @@ export const createBackground = (deps: Deps) => {
       deadline: null,
       pairUri: null,
       pairExpiresAt: null,
+      sas: null,
+      confirmed: false,
+      peer: null,
+      legacy: !!session && session.v !== 2,
       relay: await relayUrl(),
       tabId: null,
       moved: false,
     };
     if (!session) {
-      if (!pairing) return s;
+      if (!pairing) return (await store.get("revoked")) ? { ...s, state: "revoked" } : s;
+      if (pairing.peer) {
+        const { peer, sas = null, confirmed = false } = pairing;
+        return { ...s, state: "confirm", peer, sas, confirmed, legacy: !sas };
+      }
       const p = pairing.pending;
-      return { ...s, state: "pairing", pairUri: pairUri(p), pairExpiresAt: p.expiresAt };
+      return { ...s, state: "pairing", pairUri: pairUri({ ...p, max: PROTOCOL_MAX }), pairExpiresAt: p.expiresAt };
     }
     s.state = "idle";
     if (cur) {
@@ -439,6 +627,22 @@ export const createBackground = (deps: Deps) => {
     if (pairing) await startPairing(); // the QR in front of the user must carry the new address
     notify();
     return { ok: true, relay };
+  };
+
+  // v2: a sealed "revoked" where the phone looks for the next request. Best effort: the relay keeps it for 60 s, so the
+  // phone hears it only if the app is opened within that minute.
+  const tellPhoneUnpaired = async () => {
+    const s = await store.get("session");
+    if (s?.v !== 2 || !s.route) return;
+    try {
+      const ch = await requestChannel(s.route, nextIndex(s));
+      await deps.fetch(`${s.relay}/v1/c/${ch}/req`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ blob: await seal(s.key, ch, "req", { t: "revoked", ts: now() }, undefined, 2) }),
+        signal: AbortSignal.timeout(WRITE_TIMEOUT),
+      });
+    } catch {}
   };
 
   // A message from a web page's content script is taken at the sender, never at the payload; it may only
@@ -479,10 +683,22 @@ export const createBackground = (deps: Deps) => {
         await resumePairing();
         if (!pairing && !(await store.get("session"))) await startPairing();
         return snapshot();
+      case "pair:confirm":
+        pairing?.confirm?.();
+        notify();
+        return snapshot();
+      case "pair:cancel":
+        if (pairing?.peer) {
+          pairing.tellCancel?.();
+          await startPairing(); // a new QR: this reply is never stored
+        }
+        return snapshot();
       case "unpair":
         stopPairing();
         cancelCurrent();
+        await tellPhoneUnpaired();
         await store.del("session");
+        await store.del("revoked");
         await store.del("pending");
         await store.del("request");
         notify();

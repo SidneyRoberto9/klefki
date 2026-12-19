@@ -27,12 +27,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.App
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.platform.CameraStatus
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.testing.FakeCameraAccess
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.HashAlgorithm
@@ -63,6 +65,8 @@ import kotlin.test.assertTrue
 
 private const val GITHUB = "otpauth://totp/GitHub:sidneyroberto9?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
 private const val SECRET = "JBSW Y3DP EHPK 3PXP"
+private const val BATCH_A = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFBIAEoATACEAEYAiAAKAU%3D"
+private const val BATCH_B = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFCIAEoATACEAEYAiABKAU%3D"
 private const val MIGRATION = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFCIAEoATAC"
 
 private val SEEDED = listOf(
@@ -259,6 +263,74 @@ class AddScreensTest {
     }
 
     @Test
+    fun aQrPickedFromAPictureIsPreviewedLikeACameraScanAndWarnsToDeleteIt() = runComposeUiTest {
+        val f = Fixture(seed = SEEDED)
+        f.platform.qrImage.result = QrImageResult.Found(GITHUB)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.qrImage.picks)
+        onNodeWithText("Conta encontrada").assertExists()
+        onNodeWithText("Apague a imagem depois: o QR guarda o segredo da conta.").assertExists()
+        capture("add-3-4-found-image")
+
+        onNodeWithText("Salvar conta").performClick()
+        waitForIdle()
+        assertEquals(6, f.accounts.size)
+        onNodeWithText("GitHub adicionada").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aPictureWithoutAQrShowsAShortMessageAndACanceledPickerShowsNothing() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        onNodeWithText("Conta encontrada").assertDoesNotExist()
+        onNodeWithText("Não encontramos um QR nessa imagem. Tente uma captura mais nítida.").assertDoesNotExist()
+
+        f.platform.qrImage.result = QrImageResult.NoQr
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        onNodeWithText("Não encontramos um QR nessa imagem. Tente uma captura mais nítida.").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aGoogleExportPictureGoesToTheImport() = runComposeUiTest {
+        val f = Fixture()
+        f.platform.qrImage.result = QrImageResult.Found(MIGRATION)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(listOf("B"), f.app.pendingImport?.accounts?.map { it.issuer })
+        assertEquals(Route.Import, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theDeniedCameraScreenStillOffersThePicture() = runComposeUiTest {
+        val f = Fixture(CameraStatus.DeniedForever)
+        f.platform.qrImage.result = QrImageResult.Found(GITHUB)
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        onNodeWithText("Sem acesso à câmera").assertExists()
+        onNodeWithText("Ler QR de uma imagem").performClick()
+        waitForIdle()
+        assertEquals(1, f.platform.qrImage.picks)
+        onNodeWithText("Conta encontrada").assertExists()
+        f.scope.cancel()
+    }
+
+    @Test
     fun aQrThatIsNotAnAccountShowsTheReasonAndKeepsLooking() = runComposeUiTest {
         val f = Fixture()
         f.open(Route.ScanQr)
@@ -383,6 +455,23 @@ class AddScreensTest {
         waitForIdle()
         assertEquals(2, f.accounts.size)
         assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theFirstQrOfAGoogleBatchShowsTheProgressAndTheLastOneOpensTheImport() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        f.platform.qrScanner.scan(BATCH_A)
+        waitForIdle()
+        onNodeWithText("QR 1 de 2 lido. Leia os outros QR da exportação para importar todas as contas.").assertExists()
+        assertEquals(Route.ScanQr, f.app.route.value)
+        f.platform.qrScanner.scan(BATCH_B)
+        waitForIdle()
+        assertEquals(listOf("A", "B"), f.app.pendingImport?.accounts?.map { it.issuer })
+        assertEquals(Route.Import, f.app.route.value)
         f.scope.cancel()
     }
 
@@ -546,14 +635,14 @@ class AddScreensTest {
         onNodeWithText("Algoritmo").assertExists()
         capture("add-3-5-advanced")
 
-        onNodeWithText("8").performClick()
-        onNodeWithText("60 s").performClick()
+        onNodeWithText("7").performClick()
+        onNode(hasFieldLabel("Período")).performTextReplacement("45")
         onNodeWithText("SHA-256").performClick()
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         val saved = f.accounts.single()
-        assertEquals(8, saved.digits)
-        assertEquals(60, saved.periodSeconds)
+        assertEquals(7, saved.digits)
+        assertEquals(45, saved.periodSeconds)
         assertEquals(HashAlgorithm.SHA256, saved.algorithm)
         f.scope.cancel()
     }

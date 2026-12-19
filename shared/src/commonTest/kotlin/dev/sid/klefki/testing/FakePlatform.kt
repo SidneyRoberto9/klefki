@@ -12,12 +12,16 @@ import dev.sid.klefki.platform.ClockSettings
 import dev.sid.klefki.platform.Files
 import dev.sid.klefki.platform.LocalPrefs
 import dev.sid.klefki.platform.NetworkTime
+import dev.sid.klefki.platform.PendingClear
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.platform.QrImageReader
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
 import dev.sid.klefki.vault.SecureStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 // Duplo de teste reutilizável da Platform: tudo em memória, com o que cada teste precisa observar exposto.
 class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
@@ -48,6 +52,8 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
         bytes?.let { quarantined += it.copyOf() }
     }
 
+    override suspend fun readQuarantined(): ByteArray? = quarantined.lastOrNull()
+
     override suspend fun write(bytes: ByteArray) {
         gate?.await()
         if (failWrites) error("Não foi possível gravar.")
@@ -59,6 +65,7 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
 class FakeClipboard : Clipboard {
     val copied = mutableListOf<String>()
     val cleared = mutableListOf<String>()
+    override var pendingClear: PendingClear? = null
 
     override fun copySensitive(text: String) {
         copied += text
@@ -140,6 +147,24 @@ class FakeQrScanner : QrScannerView {
     }
 }
 
+/** O seletor de imagem de mentira: devolve [result] (o que o usuário escolheu) e conta quantas vezes abriu. */
+class FakeQrImage(var result: QrImageResult = QrImageResult.Canceled) : QrImageReader {
+    var picks = 0
+
+    /** Quando não nulo, o seletor fica aberto até este ser completado; [waiting] avisa que chegou lá. */
+    var gate: CompletableDeferred<Unit>? = null
+    val waiting = CompletableDeferred<Unit>()
+
+    override suspend fun pick(): QrImageResult {
+        picks++
+        gate?.let {
+            waiting.complete(Unit)
+            it.await()
+        }
+        return result
+    }
+}
+
 class FakeNetworkTime(var offset: Long? = null) : NetworkTime {
     /** Quando não nulo, a leitura lança (o serviço de hora do sistema falhou). */
     var error: Exception? = null
@@ -212,6 +237,14 @@ class FakeFiles : Files {
 
     override suspend fun readSaved(): ByteArray = saved.last().third.let { b -> truncateTo?.let { b.copyOf(minOf(it, b.size)) } ?: b }
 
+    /** Quando não nulo, apagar o arquivo salvo lança (o provedor recusa). */
+    var deleteError: Exception? = null
+
+    override suspend fun deleteSaved() {
+        deleteError?.let { throw it }
+        saved.removeLastOrNull()
+    }
+
     override suspend fun open(mimes: List<String>): PickedFile? {
         passGate()
         openError?.let { throw it }
@@ -238,9 +271,15 @@ class FakePlatform(
     override val localPrefs: FakeLocalPrefs = FakeLocalPrefs(),
     override val screenSecurity: FakeScreenSecurity = FakeScreenSecurity(),
     override val qrScanner: FakeQrScanner = FakeQrScanner(),
+    override val qrImage: FakeQrImage = FakeQrImage(),
     override val relay: FakeRelayClient = FakeRelayClient(),
     override val cloud: FakeCloudClient = FakeCloudClient(),
+    override val networkAvailable: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1),
     override val deviceName: String = "Pixel de teste",
     override val isAndroid13OrNewer: Boolean = true,
     override val appVersion: String = "1.0.0",
-) : Platform
+    /** What the accessibility settings make of a timeout; the default leaves it alone. */
+    private val accessibleTimeout: (Long) -> Long = { it },
+) : Platform {
+    override fun accessibleTimeoutMillis(baseMillis: Long) = accessibleTimeout(baseMillis)
+}

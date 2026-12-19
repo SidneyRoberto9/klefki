@@ -160,17 +160,95 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun undeleteClearsTheTombstoneAndStampsTheAccount() = runTest {
+    fun pinningStampsOnlyThePinAndNeverGoesBehindTheStampItSaw() = runTest {
         var now = 1_000L
         val r = VaultRepository(FakeSecureStore()) { now }
         r.load()
         val (a) = r.addAll("a")
         now = 2_000L
-        r.delete(a.id)
+        r.setPinned(a.id, true)
+        val pinned = r.vault.value.accounts.single()
+        assertEquals(true, pinned.pinned)
+        assertEquals(2_000L, pinned.pinnedUpdatedAt)
+        assertEquals(1_000L, pinned.updatedAt)
+
+        // Carimbo de outro aparelho adiantado: desafixar depois de vê-lo fica à frente dele.
+        r.applyMerged { v -> v.copy(accounts = v.accounts.map { it.copy(pinnedUpdatedAt = 9_000L) }) }
         now = 3_000L
-        r.undelete(a, 0)
+        r.setPinned(a.id, false)
+        assertEquals(false, r.vault.value.accounts.single().pinned)
+        assertEquals(9_001L, r.vault.value.accounts.single().pinnedUpdatedAt)
+
+        val before = r.vault.value
+        r.setPinned(a.id, false)
+        r.setPinned("missing", true)
+        assertEquals(before, r.vault.value)
+    }
+
+    @Test
+    fun trashingMovesTheAccountOutAndRestoringPutsItBackWhereItWas() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        val (a, b, c) = r.addAll("a", "b", "c")
+        now = 2_000L
+        r.trash(b.id)
+        assertEquals(listOf(a.id, c.id), r.vault.value.accounts.map { it.id })
+        val trashed = r.vault.value.trash.single()
+        assertEquals(b.copy(trashUpdatedAt = 2_000L), trashed) // só o carimbo da lixeira anda
         assertEquals(emptyMap(), r.vault.value.deleted)
-        assertEquals(3_000L, r.vault.value.accounts.single().updatedAt)
+
+        now = 3_000L
+        r.restoreFromTrash(b.id, 1)
+        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
+        assertEquals(emptyList(), r.vault.value.trash)
+        val back = r.vault.value.accounts[1]
+        assertEquals(3_000L, back.trashUpdatedAt)
+        assertEquals(3_000L, back.updatedAt)
+        assertEquals(3_000L, r.vault.value.orderUpdatedAt)
+
+        // Sem posição, volta no fim; o que não está na lixeira é ignorado.
+        r.trash(a.id)
+        r.restoreFromTrash(a.id)
+        assertEquals(listOf(b.id, c.id, a.id), r.vault.value.accounts.map { it.id })
+        val before = r.vault.value
+        r.restoreFromTrash(a.id, 0)
+        r.trash("missing")
+        assertEquals(before, r.vault.value)
+    }
+
+    @Test
+    fun deletingFromTheTrashAndEmptyingItLeaveTombstones() = runTest {
+        var now = 1_000L
+        val r = VaultRepository(FakeSecureStore()) { now }
+        r.load()
+        val (a, b, c) = r.addAll("a", "b", "c")
+        now = 2_000L
+        r.trash(a.id)
+        r.trash(b.id)
+        r.trash(c.id)
+        now = 3_000L
+        r.delete(a.id)
+        assertEquals(setOf(b.id, c.id), r.vault.value.trash.map { it.id }.toSet())
+        assertEquals(3_000L, r.vault.value.deleted[a.id])
+        now = 4_000L
+        r.emptyTrash()
+        assertEquals(emptyList(), r.vault.value.trash)
+        assertEquals(setOf(a.id, b.id, c.id), r.vault.value.deleted.keys)
+        assertEquals(4_000L, r.vault.value.deleted[c.id])
+    }
+
+    @Test
+    fun loadingPurgesWhatWasTrashedMoreThan90DaysAgoIntoATombstone() = runTest {
+        val day = 86_400L
+        fun account(id: String, trashedAt: Long) =
+            Account(id, "X", id, null, "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, null, 1L, updatedAt = 500L, trashUpdatedAt = trashedAt)
+        val store = FakeSecureStore(VaultCodec.encode(Vault(trash = listOf(account("old", 1_000L), account("new", 1_000L + 10 * day)))))
+        val r = VaultRepository(store) { 1_000L + 91 * day }
+        assertEquals(LoadResult.Ok, r.load())
+        assertEquals(listOf("new"), r.vault.value.trash.map { it.id })
+        assertEquals(mapOf("old" to 1_000L + 90 * day), r.vault.value.deleted)
+        assertEquals(r.vault.value, VaultCodec.decode(store.bytes!!).getOrThrow())
     }
 
     @Test
@@ -276,21 +354,6 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun undeleteBringsTheAccountBackAtItsIndexAndIgnoresItWhenPresent() = runTest {
-        val r = repo(FakeSecureStore())
-        r.load()
-        val (a, b, c) = r.addAll("a", "b", "c")
-        r.delete(b.id)
-        r.undelete(b, 1)
-        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
-        r.undelete(b, 0)
-        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
-        r.delete(c.id)
-        r.undelete(c, 99)
-        assertEquals(listOf(a.id, b.id, c.id), r.vault.value.accounts.map { it.id })
-    }
-
-    @Test
     fun twoEditsToDifferentFieldsOfOneAccountBothSurvive() = runTest {
         val r = repo(FakeSecureStore())
         r.load()
@@ -358,20 +421,19 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun undeleteDropsAGroupThatNoLongerExists() = runTest {
+    fun restoringFromTheTrashDropsAGroupThatNoLongerExists() = runTest {
         val r = repo(FakeSecureStore())
         r.load()
         val (a, b) = r.addAll("a", "b")
         r.upsertGroup(Group("g", "G"), listOf(b.id))
-        val grouped = r.vault.value.accounts.first { it.id == b.id }
-        r.delete(b.id)
+        r.trash(b.id)
         r.deleteGroup("g")
-        r.undelete(grouped, 1)
+        r.restoreFromTrash(b.id, 1)
         assertEquals(listOf(a.id, b.id), r.vault.value.accounts.map { it.id })
         assertNull(r.vault.value.accounts.last().groupId)
-        r.delete(b.id)
-        r.upsertGroup(Group("g2", "G2"), listOf(a.id))
-        r.undelete(grouped.copy(groupId = "g2"), 1)
+        r.upsertGroup(Group("g2", "G2"), listOf(b.id))
+        r.trash(b.id)
+        r.restoreFromTrash(b.id, 1)
         assertEquals("g2", r.vault.value.accounts.last().groupId)
     }
 
@@ -390,7 +452,7 @@ class VaultRepositoryTest {
 
     @Test
     fun aNewerVaultIsUnsupportedVersionAndNeverOverwritten() = runTest {
-        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val bytes = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(bytes)
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
@@ -459,7 +521,7 @@ class VaultRepositoryTest {
 
     @Test
     fun restoreIsRefusedOverAVaultFromANewerApp() = runTest {
-        val bytes = """{"version":2,"pinned":["a1"]}""".encodeToByteArray()
+        val bytes = """{"version":3,"pinned":["a1"]}""".encodeToByteArray()
         val store = FakeSecureStore(bytes)
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
@@ -480,7 +542,7 @@ class VaultRepositoryTest {
     // A later read failure must not turn a newer app's vault into one that a restore may replace.
     @Test
     fun aVaultFromANewerAppStaysUnsupportedThroughALaterReadFailure() = runTest {
-        val store = FakeSecureStore("""{"version":2,"pinned":["a1"]}""".encodeToByteArray())
+        val store = FakeSecureStore("""{"version":3,"pinned":["a1"]}""".encodeToByteArray())
         val r = repo(store)
         assertEquals(LoadResult.UnsupportedVersion, r.load())
         store.readError = Exception("IO")
@@ -599,8 +661,8 @@ class VaultRepositoryTest {
                     account("bad-chars", secret = "1!?"),
                     account("empty", secret = ""),
                     account("padding-only", secret = "===="),
-                    account("digits", digits = 7),
-                    account("period", period = 45),
+                    account("digits", digits = 11),
+                    account("period", period = 121),
                 ),
             ),
         )
@@ -745,13 +807,12 @@ class VaultRepositoryTest {
     }
 
     @Test
-    fun undeleteBringsTheSitesBack() = runTest {
+    fun restoringFromTheTrashBringsTheSitesBack() = runTest {
         val r = repo(FakeSecureStore()).also { it.load() }
         val a = r.addAll("GitHub").single()
         r.addSite(a.id, "https://github.com")
-        val withSite = r.vault.value.accounts.single()
-        r.delete(a.id)
-        r.undelete(withSite, 0)
+        r.trash(a.id)
+        r.restoreFromTrash(a.id, 0)
         assertEquals(listOf("https://github.com"), r.vault.value.accounts.single().sites)
     }
 }

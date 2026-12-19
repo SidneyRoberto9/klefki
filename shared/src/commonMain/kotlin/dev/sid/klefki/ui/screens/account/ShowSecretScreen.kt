@@ -81,7 +81,7 @@ fun ShowSecretScreen(id: String, app: AppState) {
             unlocked = true
         } else {
             // A tela volta para a lista, que mostra o recado.
-            if (auth == AuthResult.NoDeviceCredential) app.codes.pendingToast.value = NO_SCREEN_LOCK
+            if (auth == AuthResult.NoDeviceCredential) app.codes.postToast(NO_SCREEN_LOCK)
             app.pop()
         }
     }

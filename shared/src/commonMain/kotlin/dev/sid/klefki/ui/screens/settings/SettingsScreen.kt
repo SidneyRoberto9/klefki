@@ -33,6 +33,7 @@ import dev.sid.klefki.ui.components.Radio
 import dev.sid.klefki.ui.components.SectionLabel
 import dev.sid.klefki.ui.components.Switch
 import dev.sid.klefki.ui.components.TopBar
+import dev.sid.klefki.ui.components.accountsLabel
 import dev.sid.klefki.ui.screens.cloud.rememberMinuteTick
 import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
@@ -113,6 +114,13 @@ fun SettingsScreen(app: AppState) {
                         trailing = { ListItemValue(row.value, if (row.warn) KlefkiColors.warn else KlefkiColors.ok) },
                     )
                 }
+                ListItem(
+                    "Lixeira",
+                    supporting = if (vault.trash.isEmpty()) "Vazia" else accountsLabel(vault.trash.size),
+                    onClick = { app.push(Route.Trash) },
+                    icon = { KIcon(IconName.Trash) },
+                    trailing = { KIcon(IconName.ChevronRight) },
+                )
                 SectionLabel("backup")
                 ListItem(
                     "Exportar backup",
@@ -129,6 +137,16 @@ fun SettingsScreen(app: AppState) {
                 )
                 SectionLabel("sobre")
                 ListItem("Versão", icon = { KIcon(IconName.Info) }, trailing = { ListItemValue(state.appVersion, KlefkiColors.ink) })
+                // Só o tipo e onde falhou, nunca a mensagem: ajuda a descrever um problema sem expor nada do cofre.
+                val failures by app.diagnostics.recent.collectAsState()
+                if (failures.isNotEmpty()) {
+                    ListItem(
+                        "Falhas recentes",
+                        supporting = failures.take(FAILURES_SHOWN).joinToString("\n") { state.failureLine(it) },
+                        supportingMaxLines = FAILURES_SHOWN,
+                        icon = { KIcon(IconName.Info) },
+                    )
+                }
             }
         }
         when (choice) {
@@ -156,6 +174,8 @@ fun SettingsScreen(app: AppState) {
         }
     }
 }
+
+private const val FAILURES_SHOWN = 5
 
 @Composable
 private fun TimeSheet(title: String, subtitle: String?, options: List<Int>, selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {

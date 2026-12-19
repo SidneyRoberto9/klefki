@@ -12,7 +12,6 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.AppRoutes
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Account
@@ -28,6 +27,7 @@ import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.capture
+import dev.sid.klefki.vault.VaultCodec
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -225,22 +225,21 @@ class ImportScreenTest {
     }
 
     @Test
-    fun thePreviewAndTheDoneStepListTheIgnoredEntriesAndFlagAnIncompleteBatch() = runComposeUiTest {
+    fun thePreviewAndTheDoneStepListTheIgnoredEntries() = runComposeUiTest {
         val f = Fixture(Route.Import)
         f.app.pendingImport = ImportReport(
             listOf(parsedOf(1)),
             listOf(Skipped("Valve · gabe", "Steam não é suportado"), Skipped("Acme · x", "7 dígitos não são suportados")),
-            Batch(1, 3),
         )
         show(f)
         listOf(
-            "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
+            "2 ignoradas", "Valve · gabe", "Steam não é suportado",
             "Acme · x", "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         onNodeWithText("Importar 1 conta").performClick()
         waitForText("Importação concluída")
         listOf(
-            "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
+            "2 ignoradas", "Valve · gabe", "Steam não é suportado",
             "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         f.scope.cancel()
@@ -272,6 +271,28 @@ class ImportScreenTest {
         assertEquals(Route.Codes, app.route.value)
         onNodeWithText("Serviço 2").assertExists()
         assertEquals("isto não é json", platform.secureStore.quarantined.single().decodeToString())
+        scope.cancel()
+    }
+
+    @Test
+    fun aCorruptVaultWithAQuarantinedCopyOffersToRecoverItAndRestoresAfterConfirming() = runComposeUiTest {
+        val store = FakeSecureStore("isto não é json".encodeToByteArray())
+        store.quarantined += VaultCodec.encode(Vault(accounts = (1..2).map(::account)))
+        val platform = FakePlatform(secureStore = store)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val app = AppState(platform, { 52_367L }, scope, start = Route.Lock)
+        runBlocking { app.repo.load() }
+        app.push(Route.Import)
+        setContent { Phone { AppRoutes(app) } }
+        waitForIdle()
+        waitForText("Cópia guardada do cofre")
+        onNodeWithText("O cofre que o app guardou antes de ser trocado").assertExists()
+
+        onNodeWithText("Cópia guardada do cofre").performClick()
+        waitForText("Substituir o cofre?")
+        onNodeWithText("Restaurar").performClick()
+        waitForText("Serviço 1")
+        assertEquals(Route.Codes, app.route.value)
         scope.cancel()
     }
 

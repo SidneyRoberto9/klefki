@@ -7,6 +7,7 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
@@ -18,6 +19,8 @@ import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 
 private const val INVALID_QR = "Este QR não é de uma conta 2FA. Use o QR da verificação em duas etapas."
+private const val NO_QR_IMAGE = "Não encontramos um QR nessa imagem. Tente uma captura mais nítida."
+private const val UNREADABLE_IMAGE = "Não foi possível abrir essa imagem."
 private const val MIGRATION_PREFIX = "otpauth-migration://"
 
 internal const val SAVE_FAILED = "Não foi possível salvar a conta."
@@ -33,6 +36,9 @@ sealed interface ScanResult {
 
     /** QR de exportação do Google Authenticator: as contas vão para a importação. */
     data class Migration(val report: ImportReport) : ScanResult
+
+    /** Um QR de um lote de [size]: [scanned] já foram lidos e as contas só entram na importação quando o lote fecha. */
+    data class Partial(val scanned: Int, val size: Int) : ScanResult
 }
 
 /** Ler o QR e gravar a conta; quem desenha as telas decide para onde ir depois. */
@@ -46,10 +52,33 @@ class AddState(private val repo: VaultRepository) {
         )
     }
 
-    private fun migration(uri: String): ScanResult = runCatching { GoogleMigration.parse(uri) }.fold(
-        onSuccess = { if (it.accounts.isEmpty() && it.skipped.isEmpty()) ScanResult.Invalid(ImportError.Empty.message.orEmpty()) else ScanResult.Migration(it) },
-        onFailure = { ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) },
-    )
+    /** O QR de uma imagem escolhida segue o mesmo caminho do da câmera; null quando o usuário fechou o seletor. */
+    fun onImage(r: QrImageResult): ScanResult? = when (r) {
+        QrImageResult.Canceled -> null
+        QrImageResult.NoQr -> ScanResult.Invalid(NO_QR_IMAGE)
+        QrImageResult.Unreadable -> ScanResult.Invalid(UNREADABLE_IMAGE)
+        is QrImageResult.Found -> onScan(r.text)
+    }
+
+    // Os QR de um mesmo lote (mesmo batch_id e tamanho) ficam aqui, por posição, até o último chegar; só então viram uma importação.
+    private var batchId = 0L
+    private var batchParts = mutableMapOf<Int, ImportReport>()
+
+    /** Esquece o lote em andamento (bloquear o app): as contas lidas não ficam na memória. */
+    fun clearBatch() = batchParts.clear()
+
+    private fun migration(uri: String): ScanResult {
+        val report = runCatching { GoogleMigration.parse(uri) }.getOrElse { return ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) }
+        if (report.accounts.isEmpty() && report.skipped.isEmpty()) return ScanResult.Invalid(ImportError.Empty.message.orEmpty())
+        val batch = report.batch ?: return ScanResult.Migration(report).also { clearBatch() }
+        if (batchParts.isNotEmpty() && (report.batchId != batchId || batchParts.values.first().batch?.size != batch.size)) clearBatch()
+        batchId = report.batchId
+        batchParts[batch.index] = report
+        if (batchParts.size < batch.size) return ScanResult.Partial(batchParts.size, batch.size)
+        val parts = batchParts.toList().sortedBy { it.first }.map { it.second }
+        clearBatch()
+        return ScanResult.Migration(ImportReport(parts.flatMap { it.accounts }, parts.flatMap { it.skipped }))
+    }
 
     suspend fun save(p: ParsedAccount): AddResult = repo.add(p)
 
@@ -83,7 +112,7 @@ internal val ParsedAccount.displayName: String
  * rola até a conta [revealId] (a nova entra no fim, fora da tela). A importação, que traz várias, não passa [revealId].
  */
 internal fun AppState.finishAdd(p: ParsedAccount, verb: String, revealId: String? = null) {
-    codes.pendingToast.value = "${p.displayName} $verb"
+    codes.postToast("${p.displayName} $verb")
     codes.reveal.value = revealId
     popTo(Route.Codes)
 }
@@ -101,6 +130,7 @@ internal suspend fun AppState.saveNew(p: ParsedAccount, onDuplicate: (Account) -
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
+    diagnostics.record("conta", e)
     SAVE_FAILED
 }
 
@@ -116,7 +146,8 @@ data class EnterKeyForm(
     val secret: String = "",
     val algorithm: HashAlgorithm = HashAlgorithm.SHA1,
     val digits: Int = 6,
-    val periodSeconds: Int = 30,
+    /** Período digitado, em segundos. */
+    val period: String = "30",
 ) {
     private val key = secret.trimEnd('=')
 
@@ -135,7 +166,11 @@ data class EnterKeyForm(
             return if (key.isNotEmpty() && Base32.decode(key).isEmpty()) "A chave é curta demais. Confira se copiou ela inteira." else null
         }
 
-    val canSave: Boolean get() = issuer.isNotBlank() && key.isNotEmpty() && secretError == null
+    private val periodSeconds: Int? get() = period.trim().toIntOrNull()?.takeIf { it in TotpParams.PERIODS }
 
-    fun toParsed() = ParsedAccount(issuer.trim(), label.trim(), TotpParams(Base32.decode(key), algorithm, digits, periodSeconds))
+    val periodError: String? get() = if (periodSeconds == null) "Use um período de 15 a 120 segundos." else null
+
+    val canSave: Boolean get() = issuer.isNotBlank() && key.isNotEmpty() && secretError == null && periodError == null
+
+    fun toParsed() = ParsedAccount(issuer.trim(), label.trim(), TotpParams(Base32.decode(key), algorithm, digits, periodSeconds!!))
 }

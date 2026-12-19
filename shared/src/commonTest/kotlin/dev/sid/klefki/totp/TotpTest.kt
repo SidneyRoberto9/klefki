@@ -74,4 +74,38 @@ class TotpTest {
         assertEquals("755224", Totp.code(p, 29))
         assertEquals("287082", Totp.code(p, 30))
     }
+
+    // Fora do RFC 6238 (dígitos 7, 9 e 10; períodos 15 e 45 s), com os segredos do Apêndice B. Esperados calculados à
+    // parte com node:crypto (HMAC do contador floor(t / período), truncamento dinâmico, módulo 10^dígitos).
+    private val wider = listOf(
+        Triple(7, 30, listOf(59L to listOf("4287082", "6119246", "0693936"), 2000000000L to listOf("9279037", "0698825", "8618901"))),
+        Triple(9, 30, listOf(59L to listOf("094287082", "746119246", "490693936"), 20000000000L to listOf("465353130", "777737706", "047863826"))),
+        Triple(10, 30, listOf(59L to listOf("1094287082", "0746119246", "0490693936"), 2000000000L to listOf("2069279037", "1790698825", "1938618901"))),
+        Triple(6, 15, listOf(59L to listOf("969429", "975832", "628588"), 1111111109L to listOf("199842", "878183", "411029"))),
+        Triple(8, 15, listOf(1234567890L to listOf("45646852", "32822685", "45563764"))),
+        Triple(6, 45, listOf(1111111111L to listOf("581063", "248663", "727735"), 20000000000L to listOf("539061", "240088", "406746"))),
+        Triple(8, 45, listOf(1111111109L to listOf("05974356", "73856651", "45278384"))),
+        Triple(6, 120, listOf(1111111109L to listOf("177258", "679873", "437428"))),
+    )
+
+    @Test
+    fun widerDigitsAndPeriodsMatchIndependentVectors() {
+        for ((digits, period, cases) in wider) {
+            for ((epoch, expected) in cases) {
+                HashAlgorithm.entries.forEachIndexed { i, a ->
+                    val p = TotpParams(secrets.getValue(a).encodeToByteArray(), a, digits, period)
+                    assertEquals(expected[i], Totp.code(p, epoch), "$a $digits dígitos $period s @ $epoch")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun digitsFrom6To10AndPeriodsFrom15To120AreTheAcceptedRange() {
+        val s = byteArrayOf(1)
+        (6..10).forEach { TotpParams(s, digits = it) }
+        (15..120).forEach { TotpParams(s, periodSeconds = it) }
+        listOf(0, 5, 11).forEach { assertFailsWith<IllegalArgumentException>("$it dígitos") { TotpParams(s, digits = it) } }
+        listOf(0, 14, 121).forEach { assertFailsWith<IllegalArgumentException>("$it s") { TotpParams(s, periodSeconds = it) } }
+    }
 }

@@ -27,6 +27,7 @@ android {
         targetSdk = 37
         versionCode = klefkiVersionCode
         versionName = klefkiVersion
+        manifestPlaceholders["appLabel"] = "Klefki"
     }
 
     // Um APK por arquitetura: o leitor de QR do ML Kit traz ~5 MB de biblioteca nativa por ABI. O celular instala
@@ -46,6 +47,13 @@ android {
     }
 
     signingConfigs {
+        // Chave de debug própria do repositório (senha pública "android"): nunca é o certificado do release.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         check(System.getenv("KLEFKI_REQUIRE_RELEASE_KEY") != "true" || System.getenv("KLEFKI_KEYSTORE_PATH") != null) {
             "KLEFKI_REQUIRE_RELEASE_KEY=true but KLEFKI_KEYSTORE_PATH is not set"
         }
@@ -60,11 +68,16 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "Klefki Debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // A chave de release tem o mesmo certificado da de debug local, então os dois APKs se atualizam.
+            // Sem KLEFKI_KEYSTORE_PATH (só local) o release cai na chave de debug do repositório; o CI exige a de release.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

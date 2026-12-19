@@ -23,6 +23,7 @@ const ICON: Record<ChipState, [string, Record<string, string>][]> = {
 // `tokens` is the :root block of ui.css (same names and values as the popup), re-targeted at :host.
 const css = (tokens: string) => `
 ${tokens}
+:host{z-index:2147483647!important}
 .chip{display:inline-flex;align-items:center;gap:var(--spacing-1);height:32px;padding:0 var(--spacing-2);border-radius:var(--radius-control);
   background:var(--color-accent-soft);color:var(--color-ink);font-family:var(--font-body);font-size:var(--text-xs);line-height:1;white-space:nowrap}
 .chip[data-state=filled]{background:var(--color-surface-2)}
@@ -62,11 +63,12 @@ export function createChip(doc: Document, uiCss: string) {
   let announce: ReturnType<typeof setTimeout> | undefined;
   let target: OtpField | null = null;
 
-  // Inline + !important: a page rule such as `div {…}` or `* {…}` must not move or hide the chip.
+  // Inline + !important: a page rule such as `div {…}` or `* {…}` must not move or hide the chip. The z-index is the one
+  // value unique to this chip, so it lives in the shadow root (`:host`, !important) and not in the host's own style attribute.
   const style = (props: Record<string, string>) => {
     for (const [k, v] of Object.entries(props)) host.style.setProperty(k, v, "important");
   };
-  style({ all: "initial", position: "fixed", "z-index": "2147483647", "pointer-events": "none", display: "none" });
+  style({ all: "initial", position: "fixed", "pointer-events": "none", display: "none" });
 
   // Inside the right end of a wide field (frame 7.5); below the field when it is narrow or split in boxes,
   // so the chip never covers the digits. ponytail: positioned on detect/scroll/resize, not on every layout shift.

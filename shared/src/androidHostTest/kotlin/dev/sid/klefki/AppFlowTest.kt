@@ -89,7 +89,7 @@ class AppFlowTest {
         onNodeWithText("Excluir").performClick()
         waitForText("Nenhuma conta ainda")
 
-        // Importar o backup: a conta volta.
+        // Importar o backup: a conta excluída está na lixeira (o cofre não está vazio), então vai pela prévia e a conta volta.
         platform.files.toOpen = PickedFile(file.first, file.third)
         onNodeWithText("Importar backup").performClick()
         waitForText("Backup do Klefki")
@@ -97,6 +97,8 @@ class AppFlowTest {
         waitForText("Senha do backup")
         onNode(hasFieldLabel("Senha")).performTextInput(PASSWORD)
         onNodeWithText("Abrir").performClick()
+        waitForText("Importar 1 conta")
+        onNodeWithText("Importar 1 conta").performClick()
         waitForText("Importação concluída")
         onNodeWithText("Ver contas").performClick()
         waitForText("Pessoal · sid")

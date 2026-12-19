@@ -3,6 +3,7 @@ package dev.sid.klefki.model
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
+import dev.sid.klefki.vault.VaultCodec
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -21,6 +22,12 @@ data class Account(
     val sites: List<String> = emptyList(),
     /** Última alteração, em segundos (relógio do app); 0 = cofre anterior aos carimbos. Decide a fusão com a nuvem. */
     val updatedAt: Long = 0,
+    /** Fixada no topo da lista de códigos (esquema 2). */
+    val pinned: Boolean = false,
+    /** Quando [pinned] mudou (segundos): o carimbo próprio dele na fusão, à parte de [updatedAt]. */
+    val pinnedUpdatedAt: Long = 0,
+    /** Quando a conta entrou ou saiu da lixeira pela última vez (segundos); para uma conta em [Vault.trash], quando entrou. */
+    val trashUpdatedAt: Long = 0,
 )
 
 fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)
@@ -61,6 +68,10 @@ data class VaultSettings(
  * Um navegador pareado. [sessionKeyB64] é a chave de sessão AES-256 em base64url sem padding.
  * [pairedAt] e [lastRequestAt] são em milissegundos desde a época (como o `ts` do protocolo); [lastRequestAt] é o `ts`
  * do último pedido recebido deste computador, null se nenhum chegou.
+ *
+ * Protocolo v2 (só com [routeKeyB64]): [routeKeyB64] é o segredo dos canais por pedido; [next] é o número do pedido
+ * seguinte ao último respondido; [revokedAt] (ms) marca o computador removido neste celular, que some da lista e só
+ * espera o próximo pedido dele para responder "revoked". Os três são do esquema 2 do cofre.
  */
 @Serializable
 data class Computer(
@@ -70,11 +81,14 @@ data class Computer(
     val sessionKeyB64: String,
     val pairedAt: Long,
     val lastRequestAt: Long? = null,
+    val routeKeyB64: String? = null,
+    val next: Long = 0,
+    val revokedAt: Long? = null,
 )
 
 @Serializable
 data class Vault(
-    val version: Int = 1,
+    val version: Int = VaultCodec.CURRENT_VERSION,
     val accounts: List<Account> = emptyList(),
     val groups: List<Group> = emptyList(),
     val settings: VaultSettings = VaultSettings(),
@@ -83,6 +97,8 @@ data class Vault(
     val siteChoices: Map<String, String> = emptyMap(),
     /** Contas e grupos apagados: id -> segundos em que foram apagados. Some da fusão só o que não foi editado depois. */
     val deleted: Map<String, Long> = emptyMap(),
+    /** Contas na lixeira (esquema 2): não geram código nem aparecem em lugar nenhum além da tela Lixeira; somem 90 dias depois. */
+    val trash: List<Account> = emptyList(),
     /** Quando a ordem das contas mudou pela última vez (segundos). */
     val orderUpdatedAt: Long = 0,
     /** Quando [settings] mudou pela última vez (segundos). */

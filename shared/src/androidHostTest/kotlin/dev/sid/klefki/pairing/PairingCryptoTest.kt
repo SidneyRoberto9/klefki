@@ -3,6 +3,7 @@ package dev.sid.klefki.pairing
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -161,5 +162,70 @@ class PairingCryptoTest {
             assertTrue(PairUri.parse(uri.replace(https, "r=$it")).isSuccess, it)
         }
         assertTrue(PairUri.parse(uri.replace(https, "r=http%3A%2F%2Flocalhost.evil.com")).isFailure)
+    }
+
+    // ---------- v2 (protocol/README.md, "Protocolo v2") ----------
+
+    private fun s2(name: String) = v.getValue("v2").jsonObject.getValue(name).jsonPrimitive.content
+
+    private fun channels() = v.getValue("v2").jsonObject.getValue("channels").jsonArray.map { it.jsonPrimitive.content }
+
+    private suspend fun v2FromApp() = PairingCrypto.v2Secrets(appKey(), s("extensionPub"), s("channel"), s("extensionPub"), s("appPub"))
+
+    @Test
+    fun v2BothSidesDeriveTheVectorKeyRouteAndSas() = runTest {
+        val fromExtension = PairingCrypto.v2Secrets(extensionKey(), s("appPub"), s("channel"), s("extensionPub"), s("appPub"))
+        for (x in listOf(v2FromApp(), fromExtension)) {
+            assertEquals(s2("keyHex"), hex(x.key))
+            assertEquals(s2("routeHex"), hex(x.route))
+            assertEquals(s2("sas"), x.sas)
+        }
+    }
+
+    @Test
+    fun v2RequestChannelsMatchTheVectors() = runTest {
+        val route = v2FromApp().route
+        assertEquals(channels(), (0L..2L).map { PairingCrypto.requestChannel(route, it) })
+    }
+
+    @Test
+    fun v2SealWithTheVectorIvReproducesTheVectorBlobs() = runTest {
+        val key = v2FromApp().key
+        val c = s("channel")
+        val (ch0, ch1) = channels()
+        val iv = s("ivHex").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val cases = listOf(
+            Triple(c to Slot.PAIR, s("pairPlain"), "pairM"),
+            Triple(c to Slot.RES, s2("ackJson"), "ackRes"),
+            Triple(c to Slot.REQ, s2("ackJson"), "ackReq"),
+            Triple(ch0 to Slot.REQ, s("reqJson"), "reqBlob"),
+            Triple(ch0 to Slot.RES, s("resJson"), "resBlob"),
+            Triple(ch1 to Slot.REQ, s2("revokedReqJson"), "revokedReqBlob"),
+            Triple(ch1 to Slot.RES, s2("revokedResJson"), "revokedResBlob"),
+        )
+        for ((where, json, name) in cases) {
+            assertEquals(s2(name), PairingCrypto.seal(key, where.first, where.second, json, iv, v = 2), name)
+            PairingCrypto.seal(key, c, Slot.REQ, json) // um selo com IV aleatório entre os de IV fixo (ver acima)
+            assertEquals(json, PairingCrypto.open(key, where.first, where.second, s2(name), v = 2), name)
+            assertFailsWith<Exception>(name) { PairingCrypto.open(key, where.first, where.second, s2(name)) }
+        }
+    }
+
+    @Test
+    fun v2PairJsonEncodesAsTheVector() {
+        val pair = Messages.json.decodeFromString<PairMsg>(s2("pairJson"))
+        assertEquals(2, pair.v)
+        assertEquals(s2("pairJson"), Messages.json.encodeToString(pair))
+        assertEquals(s2("pairJson"), b64u(s2("pairBlob")).decodeToString())
+    }
+
+    @Test
+    fun theV2QrOffersProtocol2AndTheV1QrDoesNot() {
+        val info = PairUri.parse(s2("pairUri")).getOrThrow()
+        assertEquals(2, info.max)
+        assertEquals(s("channel"), info.channel)
+        assertEquals(1, PairUri.parse(s("pairUri")).getOrThrow().max)
+        assertEquals(2, PairUri.parse(s("pairUri") + "&p=9").getOrThrow().max, "a newer offer is answered with the newest we speak")
+        assertEquals(1, PairUri.parse(s("pairUri") + "&p=x").getOrThrow().max)
     }
 }

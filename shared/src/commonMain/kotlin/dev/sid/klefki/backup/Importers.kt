@@ -1,5 +1,6 @@
 package dev.sid.klefki.backup
 
+import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
 import dev.sid.klefki.otpauth.OtpAuthError
 import dev.sid.klefki.otpauth.OtpAuthUri
@@ -39,7 +40,7 @@ data class Skipped(val label: String, val reason: String)
 data class Batch(val index: Int, val size: Int)
 
 /** O que a origem trouxe: as contas lidas, o que ficou de fora com o motivo e, no Google, o lote (só quando tem mais de um QR). */
-data class ImportReport(val accounts: List<ParsedAccount>, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null)
+data class ImportReport(val accounts: List<ParsedAccount>, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null, val batchId: Long = 0)
 
 private const val UNNAMED = "Conta sem nome"
 
@@ -77,27 +78,14 @@ internal class ReportBuilder {
         skipped += Skipped(label, reason)
     }
 
-    fun build(batch: Batch? = null) = ImportReport(accounts, skipped, batch)
+    fun build(batch: Batch? = null, batchId: Long = 0) = ImportReport(accounts, skipped, batch, batchId)
 }
 
 object Importers {
     suspend fun read(source: ImportSource): Result<ImportReport> {
         val result = try {
             when (source) {
-                is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map { vault ->
-                    ReportBuilder().also { out ->
-                        vault.accounts.forEach { a ->
-                            out.take(skippedLabel(a.issuer, a.label)) {
-                                val params = try {
-                                    a.params()
-                                } catch (e: Exception) {
-                                    secretRejected(empty = false)
-                                }
-                                ParsedAccount(a.issuer, a.label, params, a.nickname)
-                            }
-                        }
-                    }.build()
-                }
+                is ImportSource.KlefkiBackup -> BackupFile.read(source.bytes, source.password).map(::report)
                 is ImportSource.Json -> runCatching { json(source.bytes) }
                 is ImportSource.OtpAuthList -> runCatching { otpAuthList(source.text) }
                 is ImportSource.GoogleMigration -> runCatching { GoogleMigration.parse(source.uri) }
@@ -109,6 +97,20 @@ object Importers {
         }
         return result.mapCatching { if (it.accounts.isEmpty() && it.skipped.isEmpty()) throw ImportError.Empty else it }
     }
+
+    /** As contas de um cofre já aberto (um backup do Klefki ou a cópia de quarentena), com as que não geram código à parte. */
+    fun report(vault: Vault): ImportReport = ReportBuilder().also { out ->
+        vault.accounts.forEach { a ->
+            out.take(skippedLabel(a.issuer, a.label)) {
+                val params = try {
+                    a.params()
+                } catch (e: Exception) {
+                    secretRejected(empty = false)
+                }
+                ParsedAccount(a.issuer, a.label, params, a.nickname)
+            }
+        }
+    }.build()
 
     private fun otpAuthList(text: String): ImportReport {
         val out = ReportBuilder()
@@ -146,7 +148,7 @@ object Importers {
 
     private fun json(bytes: ByteArray): ImportReport {
         val root = try {
-            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
+            Json.parseToJsonElement(bytes.decodeToString().removePrefix("\uFEFF")) as? JsonObject
         } catch (e: Exception) {
             null
         } ?: throw ImportError.UnknownJson
@@ -214,8 +216,8 @@ object Importers {
         } else {
             HashAlgorithm.SHA1
         }
-        val digits = if (o.has("digits")) o.int("digits").let { d -> if (d == 6 || d == 8) d else digitsRejected(d) } else 6
-        val period = if (o.has("period")) o.int("period").let { p -> if (p == 30 || p == 60) p else periodRejected(p) } else 30
+        val digits = if (o.has("digits")) o.int("digits").let { d -> if (d != null && d in TotpParams.DIGITS) d else digitsRejected(d) } else 6
+        val period = if (o.has("period")) o.int("period").let { p -> if (p != null && p in TotpParams.PERIODS) p else periodRejected(p) } else 30
         return TotpParams(bytes, algorithm, digits, period)
     }
 

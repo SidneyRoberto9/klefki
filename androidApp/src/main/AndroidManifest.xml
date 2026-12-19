@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Só para saber quando a rede volta (nuvem). Permissão normal: sem pergunta ao usuário. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature
         android:name="android.hardware.camera"
@@ -12,7 +14,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Klefki"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Klefki">
         <!-- AppState (cofre, pilha, relógio, limpeza da área de transferência) vive na composição e guarda a

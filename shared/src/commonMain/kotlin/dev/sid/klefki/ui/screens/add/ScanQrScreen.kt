@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 internal enum class Access { Scanning, Asking, Denied }
@@ -73,13 +75,71 @@ internal fun CameraStatus.toAccess() = when (this) {
 @Composable
 fun ScanQrScreen(app: AppState) {
     val access by rememberCameraAccess(app)
+    val scan = rememberScanState(app)
     if (access == Access.Denied) {
-        CameraDenied(app, "Ler QR", "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.") {
-            Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
+        Box(Modifier.fillMaxSize()) {
+            CameraDenied(app, "Ler QR", "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.") {
+                (scan.result as? ScanResult.Invalid)?.let { Banner(it.message, tone = BannerTone.Danger) }
+                (scan.result as? ScanResult.Partial)?.let { Banner(it.notice(), tone = BannerTone.Info) }
+                Button("Ler QR de uma imagem", scan::pickImage, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.FileUp)
+                Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
+            }
+            ScanResultSheet(app, scan)
         }
     } else {
-        Scanner(app, scanning = access == Access.Scanning)
+        Scanner(app, scan, scanning = access == Access.Scanning)
     }
+}
+
+internal fun ScanResult.Partial.notice() = "QR $scanned de $size lido. Leia os outros QR da exportação para importar todas as contas."
+
+// O que a leitura de um QR (câmera ou imagem) deixou na tela: a conta à espera de confirmação, a duplicata ou o erro.
+@Stable
+internal class ScanState(private val app: AppState, private val scope: CoroutineScope) {
+    var result by mutableStateOf<ScanResult?>(null)
+    var fromImage by mutableStateOf(false)
+    private var picking = false
+
+    /** Com uma conta à espera de confirmação os outros QR que passam pela câmera não valem. */
+    val busy get() = result is ScanResult.Found || result is ScanResult.Duplicate
+
+    fun onCamera(text: String) {
+        if (busy) return
+        fromImage = false
+        handle(app.add.onScan(text))
+    }
+
+    /** Abre o seletor de fotos do sistema e trata o QR da imagem como o da câmera. */
+    fun pickImage() {
+        if (picking) return
+        picking = true
+        scope.launch {
+            try {
+                app.add.onImage(app.external { app.platform.qrImage.pick() })?.let {
+                    fromImage = true
+                    handle(it)
+                }
+            } finally {
+                picking = false
+            }
+        }
+    }
+
+    private fun handle(r: ScanResult) {
+        when (r) {
+            is ScanResult.Migration -> {
+                app.pendingImport = r.report
+                app.push(Route.Import)
+            }
+            else -> result = r
+        }
+    }
+}
+
+@Composable
+internal fun rememberScanState(app: AppState): ScanState {
+    val scope = rememberCoroutineScope()
+    return remember { ScanState(app, scope) }
 }
 
 // O estado da câmera de uma tela de leitura: pede a permissão quando o app ainda pode perguntar e, quem libera
@@ -99,33 +159,21 @@ internal fun rememberCameraAccess(app: AppState): State<Access> {
 }
 
 @Composable
-private fun Scanner(app: AppState, scanning: Boolean) {
+private fun Scanner(app: AppState, scan: ScanState, scanning: Boolean) {
     var torch by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<ScanResult?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val result = scan.result
     val found = result as? ScanResult.Found
     val duplicate = result as? ScanResult.Duplicate
 
     val state = when {
         !scanning -> ViewfinderState.Off
         result is ScanResult.Invalid -> ViewfinderState.Invalid
-        found != null || duplicate != null -> ViewfinderState.Detected
+        found != null || duplicate != null || result is ScanResult.Partial -> ViewfinderState.Detected
         else -> ViewfinderState.Searching
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(KlefkiColors.camera)) {
         if (scanning) {
-            app.platform.qrScanner.Content(Modifier.fillMaxSize(), torch) { text ->
-                // Com uma conta à espera de confirmação os outros QR que passam pela câmera não valem.
-                if (result is ScanResult.Found || result is ScanResult.Duplicate) return@Content
-                when (val r = app.add.onScan(text)) {
-                    is ScanResult.Migration -> {
-                        app.pendingImport = r.report
-                        app.push(Route.Import)
-                    }
-                    else -> result = r
-                }
-            }
+            app.platform.qrScanner.Content(Modifier.fillMaxSize(), torch, scan::onCamera)
         }
         Viewfinder(state, if (state == ViewfinderState.Searching) "Aponte para o QR que o serviço mostra" else "")
         if (!scanning) {
@@ -150,47 +198,77 @@ private fun Scanner(app: AppState, scanning: Boolean) {
                 tone = BannerTone.Danger,
             )
         }
-        if (scanning && found == null && duplicate == null) {
-            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 32.dp)) {
-                Button("Sem QR? Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, icon = IconName.Keyboard)
-            }
-        }
-        if (found != null) {
-            val p = found.account
-            BottomSheet("Conta encontrada", onDismiss = { result = null }, scrim = false) {
-                ListItem(p.displayName, supporting = p.label.takeIf { p.issuer.isNotBlank() && it.isNotBlank() }, icon = { ServiceIcon(p.issuer.ifBlank { p.label }) })
-                BasicText(
-                    "TOTP · ${p.params.periodSeconds} s · ${p.params.digits} dígitos · ${p.params.algorithm.label}",
-                    Modifier.padding(start = 72.dp, end = KlefkiSpacing.s4),
-                    style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
-                )
-                Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s4), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
-                    Button(
-                        "Salvar conta",
-                        {
-                            saving = true
-                            scope.launch {
-                                val failed = app.saveNew(p) { existing -> result = ScanResult.Duplicate(p, existing) }
-                                if (failed != null) result = ScanResult.Invalid(failed)
-                                saving = false
-                            }
-                        },
-                        width = ButtonWidth.Full,
-                        state = if (saving) ButtonState.Loading else ButtonState.Rest,
-                    )
-                    Button("Ler outro QR", { result = null }, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
-                }
-            }
-        }
-        if (duplicate != null) {
-            DuplicateDialog(
-                duplicate.account,
-                duplicate.existing,
-                app,
-                onDismiss = { result = null },
-                onFailed = { result = ScanResult.Invalid(SAVE_FAILED) },
+        (result as? ScanResult.Partial)?.let {
+            Banner(
+                it.notice(),
+                Modifier.align(Alignment.TopCenter).padding(horizontal = KlefkiSpacing.s4).offset(y = viewfinderHintTop(maxHeight)),
+                tone = BannerTone.Info,
             )
         }
+        if (found == null && duplicate == null) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Button("Ler QR de uma imagem", scan::pickImage, tone = ButtonTone.Secondary, icon = IconName.FileUp)
+                if (scanning) Button("Sem QR? Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, icon = IconName.Keyboard)
+            }
+        }
+        ScanResultSheet(app, scan)
+    }
+}
+
+// A conta encontrada à espera de "Salvar conta", ou o aviso de duplicata (frame 3.4); a mesma para a câmera e a imagem.
+@Composable
+private fun ScanResultSheet(app: AppState, scan: ScanState) {
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    val result = scan.result
+    val found = result as? ScanResult.Found
+    val duplicate = result as? ScanResult.Duplicate
+    if (found != null) {
+        val p = found.account
+        BottomSheet("Conta encontrada", onDismiss = { scan.result = null }, scrim = false) {
+            ListItem(p.displayName, supporting = p.label.takeIf { p.issuer.isNotBlank() && it.isNotBlank() }, icon = { ServiceIcon(p.issuer.ifBlank { p.label }) })
+            BasicText(
+                "TOTP · ${p.params.periodSeconds} s · ${p.params.digits} dígitos · ${p.params.algorithm.label}",
+                Modifier.padding(start = 72.dp, end = KlefkiSpacing.s4),
+                style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
+            )
+            if (scan.fromImage) {
+                BasicText(
+                    "Apague a imagem depois: o QR guarda o segredo da conta.",
+                    Modifier.padding(start = 72.dp, end = KlefkiSpacing.s4, top = KlefkiSpacing.s1),
+                    style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
+                )
+            }
+            Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s4), verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
+                Button(
+                    "Salvar conta",
+                    {
+                        saving = true
+                        scope.launch {
+                            val failed = app.saveNew(p) { existing -> scan.result = ScanResult.Duplicate(p, existing) }
+                            if (failed != null) scan.result = ScanResult.Invalid(failed)
+                            saving = false
+                        }
+                    },
+                    width = ButtonWidth.Full,
+                    state = if (saving) ButtonState.Loading else ButtonState.Rest,
+                )
+                Button("Ler outro QR", { scan.result = null }, tone = ButtonTone.Ghost, width = ButtonWidth.Full)
+            }
+        }
+    }
+    if (duplicate != null) {
+        DuplicateDialog(
+            duplicate.account,
+            duplicate.existing,
+            app,
+            onDismiss = { scan.result = null },
+            onFailed = { scan.result = ScanResult.Invalid(SAVE_FAILED) },
+        )
     }
 }
 

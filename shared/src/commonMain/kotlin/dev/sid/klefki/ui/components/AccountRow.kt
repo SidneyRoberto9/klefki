@@ -92,7 +92,8 @@ private fun String.underlined(needle: String): AnnotatedString {
 fun AccountRow(
     account: Account,
     code: String,
-    secondsLeft: Int,
+    // Lida só dentro do relógio da linha: a cada segundo só ele recompõe, não a linha inteira.
+    secondsLeft: () -> Int,
     copied: Boolean,
     inSingleServiceGroup: Boolean,
     onCopy: () -> Unit,
@@ -183,10 +184,13 @@ fun AccountRow(
                 maxLines = 1,
             )
         } else {
-            PeriodTimer(secondsLeft, account.periodSeconds, Modifier.padding(start = 52.dp))
+            RowTimer(secondsLeft, account.periodSeconds)
         }
     }
 }
+
+@Composable
+private fun RowTimer(secondsLeft: () -> Int, period: Int) = PeriodTimer(secondsLeft(), period, Modifier.padding(start = 52.dp))
 
 // Triângulo e texto em danger; o texto cabe em 9 caracteres de largura e quebra em "Segredo / inválido".
 @Composable

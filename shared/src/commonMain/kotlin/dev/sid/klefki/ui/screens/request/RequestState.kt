@@ -41,6 +41,9 @@ data class NoMatch(override val req: PendingRequest, val canChoose: Boolean) : R
 /** Frame 8.5. */
 data class Expired(override val req: PendingRequest) : RequestUi
 
+/** v2: o computador desfez o pareamento (ele já saiu da lista); só um aviso, nada volta para ele. */
+data class Revoked(override val req: PendingRequest) : RequestUi
+
 private const val SENT_MILLIS = 1_200L
 private const val MINUTE = 60_000L
 
@@ -79,7 +82,12 @@ class RequestState(
         job?.cancel()
         job = scope.launch {
             val found = handler.pending()
-            val req = found.filter { !it.expired }.maxByOrNull { it.msg.ts } ?: found.maxByOrNull { it.msg.ts } ?: return@launch
+            // Um pedido vivo antes do aviso de pareamento desfeito, e este antes de um pedido expirado.
+            val live = found.filter { !it.revoked }
+            val req = live.filter { !it.expired }.maxByOrNull { it.msg.ts }
+                ?: found.firstOrNull { it.revoked }
+                ?: live.maxByOrNull { it.msg.ts }
+                ?: return@launch
             open(req)
         }
     }
@@ -89,6 +97,7 @@ class RequestState(
         val list = req.candidates
         val remembered = list.firstOrNull { it.id == vault.siteChoices[DomainMatch.choiceKey(req.computer.channel, req.msg.o)] }
         val next: RequestUi = when {
+            req.revoked -> Revoked(req)
             req.expired -> Expired(req)
             list.isEmpty() -> NoMatch(req, vault.accounts.isNotEmpty())
             list.size > 1 -> Pick(req, list, remembered?.id)
@@ -112,7 +121,7 @@ class RequestState(
     /** Toque numa conta (o "Enviar" do site novo, uma linha da lista ou "Tentar de novo"): envia e lembra a escolha para o site. */
     fun choose(account: Account) {
         val current = _ui.value ?: return
-        if (current is Sending || current is Sent || current is Expired || current is NoMatch) return
+        if (current is Sending || current is Sent || current is Expired || current is NoMatch || current is Revoked) return
         send(current.req, account)
     }
 
@@ -171,7 +180,7 @@ class RequestState(
     fun dismiss() {
         val current = _ui.value ?: return
         val reason = when (current) {
-            is Sent, is Expired -> null
+            is Sent, is Expired, is Revoked -> null
             is NoMatch -> "nomatch"
             else -> "ignored"
         }

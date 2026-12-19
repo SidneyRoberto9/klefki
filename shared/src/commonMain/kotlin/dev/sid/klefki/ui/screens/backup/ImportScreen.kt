@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +32,6 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.backup.BackupError
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -123,7 +123,15 @@ fun ImportScreen(app: AppState) {
                     },
                     onCancel = { state.back() },
                 )
-                else -> SourcesBody(state.recovering, choose, onCloud = { app.push(Route.CloudRestore) })
+                else -> {
+                    val hasQuarantine by state.hasQuarantine.collectAsState()
+                    LaunchedEffect(Unit) { state.checkQuarantine() }
+                    SourcesBody(
+                        state.recovering, choose,
+                        onCloud = { app.push(Route.CloudRestore) },
+                        onQuarantine = if (hasQuarantine) ({ scope.launch { state.recoverQuarantine() }; Unit }) else null,
+                    )
+                }
             }
         }
         when (current) {
@@ -143,7 +151,7 @@ fun ImportScreen(app: AppState) {
                 },
             ) {
                 BasicText(
-                    "As contas deste aparelho não puderam ser lidas. Restaurar este backup as substitui.",
+                    if (current.mayBeIntact) MAY_BE_INTACT else "As contas deste aparelho não puderam ser lidas. Restaurar este backup as substitui.",
                     style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
                 )
             }
@@ -153,7 +161,7 @@ fun ImportScreen(app: AppState) {
 }
 
 @Composable
-private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit, onCloud: () -> Unit) {
+private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) -> Unit, onCloud: () -> Unit, onQuarantine: (() -> Unit)?) {
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) {
             if (recovering) {
@@ -172,6 +180,15 @@ private fun ColumnScope.SourcesBody(recovering: Boolean, onChoose: (ImportKind) 
             icon = { KIcon(IconName.Cloud) },
             trailing = { KIcon(IconName.ChevronRight) },
         )
+        if (onQuarantine != null) {
+            ListItem(
+                QUARANTINE_NAME,
+                supporting = "O cofre que o app guardou antes de ser trocado",
+                onClick = onQuarantine,
+                icon = { KIcon(IconName.History) },
+                trailing = { KIcon(IconName.ChevronRight) },
+            )
+        }
         ImportKind.entries.filter { !recovering || it == ImportKind.Klefki }.forEach { kind ->
             ListItem(
                 kind.label,
@@ -242,9 +259,9 @@ private fun ColumnScope.PasteBody(step: ImportUi.Paste, onPreview: (String) -> U
     }
 }
 
-private fun ignoredLabel(count: Int) = if (count == 1) "1 ignorada" else "$count ignoradas"
+private const val MAY_BE_INTACT = "Não foi possível ler as contas deste aparelho agora, mas elas podem estar intactas. Tente de novo na tela de bloqueio antes. Restaurar este backup as substitui; uma cópia das atuais fica guardada no aparelho."
 
-private fun Batch.notice() = "QR $index de $size: leia os outros QR para importar todas as contas."
+private fun ignoredLabel(count: Int) = if (count == 1) "1 ignorada" else "$count ignoradas"
 
 private const val KEEP_IGNORED = "Mantenha as ignoradas no app de origem."
 
@@ -264,9 +281,6 @@ private fun ImportUi.Preview.header() = when (kind) {
 private fun ColumnScope.PreviewBody(step: ImportUi.Preview, onToggle: (Int) -> Unit, onImport: () -> Unit) {
     step.error?.let {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it, tone = BannerTone.Danger) }
-    }
-    step.batch?.let {
-        Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it.notice(), tone = BannerTone.Warn) }
     }
     Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s3)) {
         BasicText(step.header(), style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold))
@@ -334,7 +348,6 @@ private fun ColumnScope.DoneBody(done: ImportUi.Done, onSeeAccounts: () -> Unit)
             verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
         ) {
             Banner("Importação concluída", tone = BannerTone.Ok)
-            done.batch?.let { Banner(it.notice(), tone = BannerTone.Warn) }
             KeyValueCard(
                 buildList {
                     add("Origem" to done.kind.label)

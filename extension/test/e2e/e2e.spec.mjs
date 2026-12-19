@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pairPhone } from "./fake-phone.mjs";
+import { pairPhone, pairPhoneV2 } from "./fake-phone.mjs";
 
 const here = new URL(".", import.meta.url).pathname;
 const need = (name, ok = (v) => v) => {
@@ -119,9 +119,15 @@ try {
   const uri = await popup.getAttribute("[data-pair-uri]", "data-pair-uri");
   await shot(popup, "1-pairing");
   const phone = await pairPhone(uri);
+  await popup.waitForSelector(`text=Parear com ${phone.name}?`, { timeout: 15_000 });
+  await shot(popup, "1b-v1-ask");
+  ok("v1: the reply waits for a click, with a warning", (await text(popup)).includes("não tem código de confirmação") && (await popup.locator("#device").innerText()) === "não pareado", await text(popup));
+  await popup.getByRole("button", { name: "Parear mesmo assim", exact: true }).click();
   await popup.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
   await shot(popup, "2-idle");
-  ok("pair", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
+  ok("pair (v1 phone, as v0.4.0 answers the v2 QR)", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
+  ok("the QR offers v2 and keeps v=1", uri.startsWith("klefki://pair?v=1&") && uri.endsWith("&p=2"), uri);
+  ok("v1: the popup warns there was no confirmation code", (await text(popup)).includes("Pareamento sem código de confirmação. Atualize o Klefki no celular"), await text(popup));
   await popup.close();
 
   // --- 2. page asks, phone answers with the code
@@ -178,6 +184,49 @@ try {
   ok("nomatch", shown.includes(`O celular não tem conta para ${new URL(C).host}`), shown);
   ok("nomatch: field empty", (await pageC.inputValue("#otp")) === "", "value=''");
   ok("nomatch: form never submitted", (await pageC.evaluate(() => window.__submits)) === 0, "submits=0");
+  await pop.close();
+
+  // --- 5. unpair, then pair a v2 phone: the code shows on both screens, nothing is stored before the phone confirms
+  pop = await openPopup();
+  await pop.evaluate(() => chrome.runtime.sendMessage({ type: "request:cancel" })); // the nomatch of step 4 is still on screen
+  await pop.waitForSelector("text=Nenhum pedido aberto");
+  await pop.getByRole("button", { name: "Desparear", exact: true }).last().click();
+  await pop.getByRole("button", { name: "Desparear", exact: true }).last().click();
+  await pop.waitForSelector("text=Parear com o celular");
+  await pop.getByRole("button", { name: "Parear", exact: true }).click();
+  await pop.waitForSelector("[data-pair-uri]");
+  const phone2 = await pairPhoneV2(await pop.getAttribute("[data-pair-uri]", "data-pair-uri"));
+  await pop.waitForSelector("text=Confira se o código no celular é o mesmo", { timeout: 15_000 });
+  await shot(pop, "7-confirm");
+  const shownSas = (await pop.locator(".sas").innerText()).replace(/\s/g, "");
+  ok("v2: the popup shows the phone's code", shownSas === phone2.sas, `popup=${shownSas} phone=${phone2.sas}`);
+  const phoneConfirmed = phone2.confirm(90_000); // the person taps "Confirmar" on the phone; it waits for the extension's ack
+  await new Promise((r) => setTimeout(r, 35_000)); // longer than Chrome's 30 s idle limit for the service worker
+  ok("v2: the phone's confirmation alone does not pair", (await pop.locator("#device").innerText()) === "não pareado" && (await text(pop)).includes("Confira se o código"), await text(pop));
+  await pop.getByRole("button", { name: "Os códigos são iguais", exact: true }).click();
+  await phoneConfirmed; // the phone took the extension's ack; only then does the extension store the session
+  await pop.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
+  ok("v2: no warning on a confirmed pairing", !(await text(pop)).includes("sem código de confirmação"), await text(pop));
+  ok("v2: paired after the phone's ack", (await pop.locator("#device").innerText()).includes(`${phone2.name} · pareado`), await text(pop));
+  await pop.close();
+
+  // --- 6. v2 request on its own channel
+  await pageA.reload();
+  const reqA2 = await phone2.waitRequest(A);
+  ok("v2: request arrives on a per-request channel", reqA2.t === "req" && reqA2.ch !== phone2.info.channel, `i=${reqA2.i}`);
+  await phone2.respond(reqA2, { code: "135790" });
+  await pageA.waitForFunction(() => document.getElementById("otp").value === "135790", null, { timeout: 15_000 });
+  ok("v2: code filled", (await pageA.inputValue("#otp")) === "135790", "value=135790");
+  await pageA.reload();
+  const reqA3 = await phone2.waitRequest(A);
+  ok("v2: the next request uses another channel", reqA3.ch !== reqA2.ch && reqA3.i === reqA2.i + 1, `i=${reqA3.i}`);
+
+  // --- 7. the phone removed this computer: the extension forgets it and says so
+  await phone2.respond(reqA3, { revoked: true });
+  pop = await openPopup(await siteOf(A));
+  await pop.waitForSelector("text=O pareamento foi removido no celular", { timeout: 15_000 });
+  await shot(pop, "8-revoked");
+  ok("v2: revoked by the phone", (await pop.locator("#device").innerText()) === "não pareado", await text(pop));
   await pop.close();
 
   ok("no page or console errors", errors.length === 0, JSON.stringify(errors));

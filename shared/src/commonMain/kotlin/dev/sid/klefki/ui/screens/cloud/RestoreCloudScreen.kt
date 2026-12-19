@@ -73,7 +73,7 @@ fun RestoreCloudScreen(app: AppState) {
             try {
                 app.cloud.restore(RecoveryCode.parse(text))
                 val after = app.repo.vault.value.accounts.map { it.id }
-                app.codes.pendingToast.value = state.restoredText(after.size, after.count { it !in before })
+                app.codes.postToast(state.restoredText(after.size, after.count { it !in before }))
                 if (!recovering) {
                     app.popTo(Route.Codes)
                 } else if (app.route.value == Route.CloudRestore) {

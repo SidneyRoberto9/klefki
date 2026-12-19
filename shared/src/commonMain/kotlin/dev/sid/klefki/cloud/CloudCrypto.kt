@@ -17,7 +17,6 @@ import kotlin.io.encoding.Base64
 /** Chaves derivadas da raiz. `vaultId`, `writeToken` e `deleteToken` seguem em base64url sem padding (43 caracteres). */
 class CloudKeys(val vaultId: String, val writeToken: String, val deleteToken: String, val encKey: ByteArray)
 
-private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 private const val ROOT_BYTES = 16
 private const val IV_BYTES = 12
 private const val ENVELOPE_VERSION = 1

@@ -5,7 +5,9 @@ import dev.sid.klefki.model.Vault
 import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import dev.sid.klefki.vault.Diagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -47,8 +49,14 @@ private const val UNDO_FAILED = "Não foi possível desfazer."
  * disco nunca derruba a corrotina da tela que chamou.
  */
 @OptIn(ExperimentalUuidApi::class)
-class GroupsState(private val repo: VaultRepository, private val onFailure: (String) -> Unit = {}) {
-    val notice = MutableStateFlow<GroupNotice?>(null)
+class GroupsState(
+    private val repo: VaultRepository,
+    private val diagnostics: Diagnostics? = null,
+    private val onFailure: (String) -> Unit = {},
+) {
+    val notice: StateFlow<GroupNotice?> get() = _notice
+
+    private val _notice = MutableStateFlow<GroupNotice?>(null)
 
     private suspend fun attempt(failure: String, block: suspend () -> Unit): Boolean = try {
         block()
@@ -56,6 +64,7 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        diagnostics?.record("grupo", e)
         onFailure(failure)
         false
     }
@@ -72,7 +81,7 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
             .filter { it.id in accountIds && it.groupId != null }
             .associate { it.id to it.groupId!! }
         repo.upsertGroup(group, accountIds)
-        notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
+        _notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
     }
 
     suspend fun rename(id: String, name: String): Boolean = attempt(SAVE_FAILED) {
@@ -113,11 +122,11 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
                 }
             }
         }
-        if (this.notice.value == notice) this.notice.value = null
+        if (_notice.value == notice) _notice.value = null
         return done
     }
 
     fun clearNotice() {
-        notice.value = null
+        _notice.value = null
     }
 }

@@ -2,10 +2,16 @@ package dev.sid.klefki.pairing
 
 import kotlin.io.encoding.Base64
 
-data class PairInfo(val relay: String, val channel: String, val extensionPub: String, val name: String)
+/** [max]: o protocolo mais novo que a extensão fala e que este app também fala (`p` do QR; ausente = 1). */
+data class PairInfo(val relay: String, val channel: String, val extensionPub: String, val name: String, val max: Int = 1)
 
-/** `klefki://pair?v=1&r=<repasse>&c=<canal>&k=<chave da extensão>&n=<nome>` (ver protocol/README.md). */
+/**
+ * `klefki://pair?v=1&r=<repasse>&c=<canal>&k=<chave da extensão>&n=<nome>[&p=2]` (ver protocol/README.md). O `v` fica 1
+ * mesmo no QR da extensão v2: a v0.3.1 e a v0.4.0 recusam outro valor e ignoram parâmetros que não conhecem.
+ */
 object PairUri {
+    /** O protocolo mais novo que este app fala. */
+    const val PROTOCOL_MAX = 2
     private const val PREFIX = "klefki://pair?"
     private val channelRe = Regex("^[A-Za-z0-9_-]{22}$")
     private val b64u = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
@@ -35,7 +41,8 @@ object PairUri {
         if (channel == null || !channelRe.matches(channel) || !relayRe.matches(relay) || !isUncompressedPoint(pub)) {
             return Result.failure(invalid())
         }
-        return Result.success(PairInfo(relay, channel, pub, cleanName(name)))
+        val max = q["p"]?.toIntOrNull()?.coerceIn(1, PROTOCOL_MAX) ?: 1
+        return Result.success(PairInfo(relay, channel, pub, cleanName(name), max))
     }
 
     // Ponto P-256 não comprimido: 65 bytes, o primeiro é 4.

@@ -33,7 +33,8 @@ private const val RENEW_MILLIS = 220
 private const val RENEW_STAGGER_MILLIS = 20
 private const val HIDDEN_SPOKEN = "Código oculto. Toque para mostrar."
 
-// Agrupa 3+3 (6 dígitos) ou 4+4 (long, 8 dígitos, 28sp). Cada dígito é uma célula: quando o código muda,
+// Agrupa 3+3 (6 dígitos), 4+3 e 4+4 (long, 7 e 8 dígitos, 28sp), 3+3+3 (9) ou 5+5 (10).
+// Cada dígito é uma célula: quando o código muda,
 // o antigo sobe e some e o novo entra de baixo, 220 ms, 20 ms de atraso por dígito. Não há estado de aviso:
 // nos últimos 5 s os dígitos continuam tinta, só o PeriodTimer fica warn.
 @Composable
@@ -46,7 +47,11 @@ fun CodeDigits(
     val reduceMotion = LocalReduceMotion.current
     val hidden = state == CodeState.Hidden
     val digits = if (hidden) "•".repeat(code.length) else code
-    val groupSize = if (long) 4 else 3
+    val groupSize = when (code.length) {
+        9 -> 3
+        10 -> 5
+        else -> if (long) 4 else 3
+    }
     val groups = digits.chunked(groupSize)
     val color by animateColorAsState(
         when (state) {

@@ -1,13 +1,19 @@
 package dev.sid.klefki.ui
 
 import dev.sid.klefki.model.Computer
+import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.pairing.Messages
+import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RequestMsg
 import dev.sid.klefki.pairing.Slot
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
+import dev.sid.klefki.vault.VaultFailure
 import dev.sid.klefki.vault.VaultRepository
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +124,146 @@ class AppStateTest {
         runCurrent()
 
         assertEquals(listOf(Route.Codes, Route.Request), app.stack.value)
+    }
+
+    @Test
+    fun theNetworkComingBackMakesTheCloudSendWhatItKept() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 1_700_000_000L + testScheduler.currentTime / 1_000 }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+        app.repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA1, 6, 30)))
+        advanceTimeBy(2_100)
+        runCurrent()
+        val versions = platform.cloud.vaults.values.single().versions.size
+
+        platform.cloud.failWith = null
+        platform.networkAvailable.emit(Unit)
+        runCurrent()
+
+        assertEquals(versions + 1, platform.cloud.vaults.values.single().versions.size)
+    }
+
+    @Test
+    fun aFailedVaultWriteLeavesItsKindInTheDiagnostics() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA1, 6, 30)))
+        platform.secureStore.failWrites = true
+
+        assertFalse(app.account.setPinned(app.repo.vault.value.accounts.single().id, true))
+
+        assertEquals(listOf("conta" to VaultFailure.Locked), app.diagnostics.recent.value.map { it.where to it.failure })
+    }
+
+    @Test
+    fun aCloudFailureLeavesItsKindInTheDiagnostics() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+
+        runCatching { app.cloud.activate() }
+
+        assertEquals(listOf("nuvem" to VaultFailure.Io), app.diagnostics.recent.value.map { it.where to it.failure })
+    }
+
+    @Test
+    fun aSystemErrorOnConfirmingACloudActionRefusesItAndSaysWhy() = runTest {
+        val platform = FakePlatform()
+        platform.biometric.result = AuthResult.Error("sensor bloqueado")
+        val app = AppState(platform, { 5L }, backgroundScope)
+
+        assertFalse(app.confirmCloudAction("Desativar nuvem", "Confirme."))
+
+        assertEquals(AUTH_FAILED, app.cloudUi.notice.value)
+    }
+
+    @Test
+    fun regeneratingTheCodeAfterASystemErrorChangesNothing() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        val root = app.repo.vault.value.cloud!!.rootB64
+        platform.biometric.result = AuthResult.Error("sensor bloqueado")
+
+        app.cloudActions.regenerate()
+        runCurrent()
+
+        assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
+        assertEquals(AUTH_FAILED, app.cloudUi.notice.value)
+        assertEquals(null, app.cloudActions.failure.value)
+        assertFalse(app.cloudActions.regenerating.value)
+    }
+
+    @Test
+    fun regeneratingTheCodeWhileOfflineReportsTheFailureAndKeepsTheOldCode() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        val root = app.repo.vault.value.cloud!!.rootB64
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+
+        app.cloudActions.regenerate()
+        runCurrent()
+
+        assertEquals(
+            "Não foi possível gerar o código novo. Sem conexão com o servidor. O código antigo continua valendo.",
+            app.cloudActions.failure.value,
+        )
+        assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
+        assertFalse(app.cloudActions.regenerating.value)
+    }
+
+    @Test
+    fun aCodeRegeneratedAfterTheAppLockedDoesNotSkipThePromptOnTheNextReveal() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.biometric.hold = true
+
+        app.cloudActions.regenerate()
+        runCurrent()
+        app.lockNow()
+        platform.biometric.complete(AuthResult.Success)
+        runCurrent()
+
+        assertFalse(app.cloudActions.consumeCodeConfirmation())
+    }
+
+    @Test
+    fun disablingTheCloudRunsInTheAppScopeAndKeepsTheCode() = runTest {
+        val app = AppState(FakePlatform(), { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+
+        app.cloudActions.disable()
+        runCurrent()
+
+        assertFalse(app.repo.vault.value.cloud!!.enabled)
+        assertEquals(null, app.cloudActions.failure.value)
+    }
+
+    @Test
+    fun aFailedCloudActionKeepsItsReasonUntilItIsCleared() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+
+        app.cloudActions.recreate()
+        runCurrent()
+
+        assertEquals("Não foi possível criar a nuvem de novo. Sem conexão com o servidor.", app.cloudActions.failure.value)
+        assertFalse(app.cloudActions.recreating.value)
+        app.lockNow()
+        assertEquals(null, app.cloudActions.failure.value)
     }
 
     @Test

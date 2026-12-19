@@ -118,8 +118,8 @@ private fun ColumnScope.Form(
                 action = if (saving) null else ({ EyeButton(showPassword) { showPassword = !showPassword } }),
             )
             Column(verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s2)) {
-                ProgressBar(check.progress, tone = if (check.strong) ProgressTone.Ok else ProgressTone.Neutral)
-                BasicText(check.hint, style = KlefkiType.xs.copy(color = if (check.strong) KlefkiColors.ok else KlefkiColors.inkDim))
+                ProgressBar(check.progress, tone = if (check.strong) ProgressTone.Ok else if (check.trivial) ProgressTone.Danger else ProgressTone.Neutral)
+                BasicText(check.hint, style = KlefkiType.xs.copy(color = if (check.strong) KlefkiColors.ok else if (check.trivial) KlefkiColors.danger else KlefkiColors.inkDim))
             }
         }
         val mismatch = check.mismatch && !saving

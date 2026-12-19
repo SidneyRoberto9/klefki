@@ -2,6 +2,7 @@ package dev.sid.klefki.ui.screens.add
 
 import dev.sid.klefki.otpauth.OtpAuthUri
 import dev.sid.klefki.otpauth.ParsedAccount
+import dev.sid.klefki.platform.QrImageResult
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
@@ -65,7 +66,7 @@ class AddStateTest {
     @Test
     fun anUnsupportedParameterIsNamedInTheMessage() = runTest {
         val add = setup().add
-        listOf("digits=7" to "dígitos", "period=15" to "período", "algorithm=MD5" to "algoritmo").forEach { (q, name) ->
+        listOf("digits=11" to "dígitos", "period=10" to "período", "algorithm=MD5" to "algoritmo").forEach { (q, name) ->
             val r = add.onScan("otpauth://totp/Beta:bob?secret=JBSWY3DPEHPK3PXP&$q")
             assertEquals(ScanResult.Invalid("Não foi possível usar o parâmetro $name."), r)
         }
@@ -91,6 +92,58 @@ class AddStateTest {
     fun aGoogleExportQrCarriesItsAccountsToTheImport() = runTest {
         val r = assertIs<ScanResult.Migration>(setup().add.onScan(MIGRATION))
         assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
+    }
+
+    // Um QR de um lote do Google Authenticator: a conta [issuer] e os campos batch_size, batch_index e batch_id.
+    private fun part(issuer: String, index: Int, size: Int = 3, id: Int = 77): String {
+        val otp = byteArrayOf(0x0A, 0x05, 1, 2, 3, 4, 5, 0x12, 0x01, 0x61, 0x1A, issuer.length.toByte()) + issuer.encodeToByteArray() +
+            byteArrayOf(0x20, 0x01, 0x28, 0x01, 0x30, 0x02)
+        val payload = byteArrayOf(0x0A, otp.size.toByte()) + otp + byteArrayOf(0x10, 0x01, 0x18, size.toByte(), 0x20, index.toByte(), 0x28, id.toByte())
+        return "otpauth-migration://offline?data=" + Base64.encode(payload).replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
+    }
+
+    @Test
+    fun theQrCodesOfOneGoogleBatchAreHeldUntilTheLastArrivesThenImportedTogether() = runTest {
+        val add = setup().add
+        assertEquals(ScanResult.Partial(1, 3), add.onScan(part("C", index = 2)))
+        assertEquals(ScanResult.Partial(2, 3), add.onScan(part("A", index = 0)))
+        assertEquals(ScanResult.Partial(2, 3), add.onScan(part("A", index = 0)))
+        val done = assertIs<ScanResult.Migration>(add.onScan(part("B", index = 1)))
+        assertEquals(listOf("A", "B", "C"), done.report.accounts.map { it.issuer })
+        assertNull(done.report.batch)
+        assertEquals(ScanResult.Partial(1, 3), add.onScan(part("A", index = 0)))
+    }
+
+    @Test
+    fun aQrFromAnotherGoogleExportDropsTheBatchBeingCollected() = runTest {
+        val add = setup().add
+        add.onScan(part("A", index = 0))
+        assertEquals(ScanResult.Partial(1, 2), add.onScan(part("X", index = 1, size = 2, id = 5)))
+        val done = assertIs<ScanResult.Migration>(add.onScan(part("Y", index = 0, size = 2, id = 5)))
+        assertEquals(listOf("Y", "X"), done.report.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun aQrFoundInAPictureGoesThroughTheSamePathAsTheCamera() = runTest {
+        val s = setup()
+        assertEquals(s.add.onScan(GITHUB), s.add.onImage(QrImageResult.Found(GITHUB)))
+        s.repo.add(parsed())
+        assertIs<ScanResult.Duplicate>(s.add.onImage(QrImageResult.Found(GITHUB)))
+        assertEquals(s.add.onScan("https://example.com"), s.add.onImage(QrImageResult.Found("https://example.com")))
+    }
+
+    @Test
+    fun aGoogleExportQrInAPictureCarriesItsAccountsToTheImport() = runTest {
+        val r = assertIs<ScanResult.Migration>(setup().add.onImage(QrImageResult.Found(MIGRATION)))
+        assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
+    }
+
+    @Test
+    fun aPictureWithoutAQrOrUnreadableExplainsAndACanceledPickerSaysNothing() = runTest {
+        val add = setup().add
+        assertEquals(ScanResult.Invalid("Não encontramos um QR nessa imagem. Tente uma captura mais nítida."), add.onImage(QrImageResult.NoQr))
+        assertEquals(ScanResult.Invalid("Não foi possível abrir essa imagem."), add.onImage(QrImageResult.Unreadable))
+        assertNull(add.onImage(QrImageResult.Canceled))
     }
 
     @Test
@@ -167,11 +220,24 @@ class AddStateTest {
     fun theAdvancedOptionsReachTheAccount() {
         val p = EnterKeyForm(
             issuer = "GitHub", label = " sid ", secret = "JBSWY3DPEHPK3PXP",
-            algorithm = HashAlgorithm.SHA512, digits = 8, periodSeconds = 60,
+            algorithm = HashAlgorithm.SHA512, digits = 9, period = "45",
         ).toParsed()
         assertEquals("sid", p.label)
         assertEquals(HashAlgorithm.SHA512, p.params.algorithm)
-        assertEquals(8, p.params.digits)
-        assertEquals(60, p.params.periodSeconds)
+        assertEquals(9, p.params.digits)
+        assertEquals(45, p.params.periodSeconds)
+    }
+
+    @Test
+    fun thePeriodIsTypedInSecondsFrom15To120() {
+        val form = EnterKeyForm(issuer = "GitHub", secret = "JBSWY3DPEHPK3PXP")
+        assertEquals(30, form.toParsed().params.periodSeconds)
+        assertEquals(15, form.copy(period = "15").toParsed().params.periodSeconds)
+        assertEquals(120, form.copy(period = " 120 ").toParsed().params.periodSeconds)
+        for (bad in listOf("", "14", "121", "abc", "30.5")) {
+            assertEquals(false, form.copy(period = bad).canSave, bad)
+            assertEquals("Use um período de 15 a 120 segundos.", form.copy(period = bad).periodError, bad)
+        }
+        assertNull(form.periodError)
     }
 }

@@ -11,7 +11,10 @@ import {
   importPublic,
   open,
   parsePairUri,
+  requestChannel,
   seal,
+  v2Keys,
+  v2Secrets,
 } from "../src/protocol.ts";
 
 const RELAY = "https://relay.test";
@@ -91,6 +94,7 @@ const makeRelay = () => {
       }
       const blob = slots.get(key);
       if (blob) return Response.json({ blob });
+      if (u.searchParams.get("wait") === "0") return new Response(null, { status: 204 });
       return new Promise<Response>((ok, fail) => {
         const w = (b: string) => ok(Response.json({ blob: b }));
         const set = waiters.get(key) ?? new Set();
@@ -106,7 +110,7 @@ const makeRelay = () => {
   return r;
 };
 
-const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null }) =>
+const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null; gateCancelled?: Promise<void>; pokes?: number }) =>
   createBackground({
     store: env.store,
     fetch: env.relay.fetch as typeof fetch,
@@ -128,6 +132,7 @@ const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<ty
           env.armed.push({ tabId, nonce: msg.nonce });
           return undefined;
         }
+        if (msg.type === "cancelled" && env.gateCancelled) await env.gateCancelled;
         env.sent.push({ tabId, msg });
         env.sentOpts.push(opts);
         return msg.type === "fill" ? env.fillReply : undefined;
@@ -136,6 +141,7 @@ const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<ty
     badge: (text, color) => void env.badges.push([text, color]),
     deviceName: () => "Chrome · Linux",
     defaultRelay: RELAY,
+    keepAlive: () => void (env.pokes = (env.pokes ?? 0) + 1),
   });
 
 const setup = () => {
@@ -151,6 +157,8 @@ const setup = () => {
     fillReply: { filled: true } as { filled: boolean },
     probed: [] as number[],
     probeReply: null as { found: boolean } | null,
+    gateCancelled: undefined as Promise<void> | undefined,
+    pokes: 0,
     changes: 0,
   };
   return Object.assign(env, { bg: makeBg(env) });
@@ -176,6 +184,8 @@ const pair = async () => {
   await e.bg.handle({ type: "pair:start" });
   await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
   const phone = await phonePairs(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
   let s: Snapshot | undefined;
   for (let i = 0; i < 400 && s?.state !== "idle"; i++) {
     s = await state(e);
@@ -334,7 +344,7 @@ test("reject nomatch shows nomatch and deletes the res slot", async () => {
   await phoneAnswers(e, phone, { t: "reject", id, r: "nomatch" });
   await waitState(e, "nomatch");
   assert.equal((await state(e)).site, "github-login.co");
-  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  await until(() => e.relay.count("DELETE", "res") === 2, "delete res"); // one clears the slot before the request, one consumes the answer
   assert.equal(e.sent.length, 0);
   assert.equal(e.badges.at(-1)?.[0], "");
 });
@@ -374,7 +384,7 @@ test("a code is filled only through the tab on the same origin and shows filled 
   assert.deepEqual(e.sent, [{ tabId: 7, msg: { type: "fill", code: "482913", origin: "https://github.com", nonce: e.armed[0].nonce } }]);
   assert.deepEqual(e.sentOpts, [{ frameId: 0 }]); // top frame only
   assert.deepEqual(e.badges.at(-1), [" ", OK]);
-  await until(() => e.relay.count("DELETE", "res") === 1, "delete res");
+  await until(() => e.relay.count("DELETE", "res") === 2, "delete res"); // one clears the slot before the request, one consumes the answer
   // the filled state fades back to idle
   e.clock.advance(60_000);
   await waitState(e, "idle");
@@ -443,7 +453,7 @@ test("a response with a foreign id is ignored and the request keeps waiting", as
   await new Promise((r) => setTimeout(r, 50));
   assert.equal((await state(e)).state, "waiting");
   assert.equal(e.sent.length, 0);
-  assert.equal(e.relay.count("DELETE", "res"), 0);
+  assert.equal(e.relay.count("DELETE", "res"), 1, "only the clearing before the request");
   await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
   e.clock.advance(1000); // end of the back-off
   await waitState(e, "filled");
@@ -701,15 +711,58 @@ test("fill carries the nonce the tab was armed with, new for each request", asyn
   assert.notEqual(e.armed[1].nonce, e.armed[0].nonce);
 });
 
-test("a foreign blob that stays in the res slot is looked at no more than 10 times in 60 s", async () => {
+test("a foreign blob that stays in the res slot is looked at no more than 8 times in 60 s", async () => {
   const { e, phone } = await pair();
   await request(e, 1, "https://github.com");
   await readReq(e, phone);
   await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
   for (let i = 0; i < 59; i++) (e.clock.advance(1000), await settle(4));
   const gets = e.relay.count("GET", "res");
-  assert.ok(gets >= 5 && gets <= 10, `${gets} GETs`);
+  assert.ok(gets >= 5 && gets <= 8, `${gets} GETs`);
   assert.equal((await state(e)).state, "waiting");
+});
+
+test("a stale answer left in the res slot is cleared before the request goes out, so the real answer is delivered at once", async () => {
+  const { e, phone } = await pair();
+  await phoneAnswers(e, phone, { t: "code", id: "00000000-0000-4000-8000-000000000000", c: "999999" });
+  const id = await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  assert.equal(e.relay.slots.has(`${phone.channel}/res`), false);
+  await phoneAnswers(e, phone, { t: "code", id, c: "482913" });
+  await waitState(e, "filled"); // no clock advance: nothing is waiting in a back-off
+});
+
+test("the in-flight record is stored before the PUT and removed when the PUT fails", async () => {
+  const { e } = await pair();
+  e.relay.hangPut = true;
+  e.urls.set(1, "https://github.com/x");
+  const r = (await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" })) as RequestReply;
+  assert.equal(r.ok, true);
+  await until(() => e.relay.count("PUT", "req") === 1, "PUT started");
+  assert.equal((await e.store.get("request"))?.id, r.ok ? r.id : "");
+  await e.bg.handle({ type: "request:cancel" }); // frees the hung PUT
+  const down = await pair();
+  down.e.relay.down = true;
+  down.e.urls.set(1, "https://github.com/x");
+  await down.e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await waitState(down.e, "offline");
+  assert.equal(await down.e.store.get("request"), undefined, "a PUT that failed leaves no record to resume");
+});
+
+test("the cancelled for the old request of a tab reaches it before the arm of the new one", async () => {
+  const { e, phone } = await pair();
+  await request(e, 1, "https://github.com");
+  await readReq(e, phone);
+  let release!: () => void;
+  e.gateCancelled = new Promise<void>((r) => (release = r));
+  const armed = e.armed.length;
+  e.urls.set(1, "https://github.com/other");
+  await e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await settle(30);
+  assert.equal(e.armed.length, armed, "arm waits for the cancelled to be delivered");
+  release();
+  await until(() => e.armed.length === armed + 1, "arm after cancelled");
+  assert.equal(e.sent.at(-1)!.msg.type, "cancelled");
 });
 
 // ---------- fix round ----------
@@ -768,3 +821,348 @@ test("a popup opened after the worker restarted asks the tab whether it has a fi
   e.probeReply = null; // no content script in that tab
   assert.equal((await state(e, 5)).state, "idle");
 });
+
+// ---------- protocol v2 ----------
+
+// Plays a v2 phone: answers the QR with a v2 blob. Returns what the phone knows.
+const phonePairsV2 = async (e: Env, device = "Pixel 8") => {
+  const p = parsePairUri((await state(e)).pairUri!);
+  const kp = await generateKeyPair();
+  const appPub = await exportPublic(kp.publicKey);
+  const sec = await v2Secrets(kp.privateKey, await importPublic(p.pub), p.channel, p.pub, appPub);
+  const { key, route } = await v2Keys(sec);
+  const m = await seal(key, p.channel, "pair", { t: "pair", n: device }, undefined, 2);
+  e.relay.put(p.channel, "pair", b64uEncode(new TextEncoder().encode(JSON.stringify({ v: 2, k: appPub, m }))));
+  return { key, route, channel: p.channel, sas: sec.sas };
+};
+type PhoneV2 = Awaited<ReturnType<typeof phonePairsV2>>;
+
+const phoneAcks = async (e: Env, phone: PhoneV2) =>
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "ack" }, undefined, 2));
+
+// The phone reads the extension's ack and deletes it (that is how the extension knows the phone stored the pairing).
+const phoneTakesAck = async (e: Env, phone: PhoneV2) => {
+  const key = `${phone.channel}/req`;
+  await until(() => e.relay.slots.has(key), "extension ack");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(key)!, 2), { t: "ack" });
+  e.relay.slots.delete(key);
+  e.clock.advance(1000); // the extension looks at the slot again after a second
+};
+
+const pairV2 = async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
+  await phoneAcks(e, phone);
+  await phoneTakesAck(e, phone);
+  await waitState(e, "idle");
+  return { e, phone };
+};
+
+// The request the extension put on channel `i` (v2).
+const readReqV2 = async (e: Env, phone: PhoneV2, i: number) => {
+  const ch = await requestChannel(phone.route, i);
+  await until(() => e.relay.slots.has(`${ch}/req`), `req blob on channel ${i}`);
+  return { ch, msg: await open<{ t: string; id: string; o: string; ts: number }>(phone.key, ch, "req", e.relay.slots.get(`${ch}/req`)!, 2) };
+};
+
+const answerV2 = async (e: Env, phone: PhoneV2, ch: string, body: Record<string, unknown>) =>
+  e.relay.put(ch, "res", await seal(phone.key, ch, "res", { ...body, ts: e.clock.now() }, undefined, 2));
+
+test("the QR offers protocol 2 and keeps v=1 for older apps", async () => {
+  const e = setup();
+  const snap = (await e.bg.handle({ type: "pair:start" })) as Snapshot;
+  assert.match(snap.pairUri!, /^klefki:\/\/pair\?v=1&/);
+  assert.equal(parsePairUri(snap.pairUri!).max, 2);
+});
+
+test("v2: the popup shows the phone's code and nothing is stored until the phone's ack, then the extension acks back", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  const s = await state(e);
+  assert.equal(s.sas, phone.sas);
+  assert.equal(s.pairUri, null, "the QR is gone while the code is shown");
+  assert.equal(await e.store.get("session"), undefined);
+  await until(() => !e.relay.slots.has(`${phone.channel}/pair`), "pair slot emptied");
+  await phoneAcks(e, phone);
+  await settle(30);
+  assert.equal((await state(e)).state, "confirm", "the phone's ack alone does not pair");
+  assert.equal(await e.store.get("session"), undefined);
+  assert.equal(e.relay.slots.has(`${phone.channel}/req`), false, "no ack from the extension before its own click");
+  assert.equal((await state(e)).confirmed, false);
+  await e.bg.handle({ type: "pair:confirm" });
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "extension ack");
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined, "not stored before the phone takes the ack");
+  await phoneTakesAck(e, phone);
+  await waitState(e, "idle");
+  assert.equal((await state(e)).device, "Pixel 8");
+  assert.equal((await e.store.get("session"))?.v, 2);
+});
+
+test("v2: without the phone's ack nothing is stored and a new QR replaces the code after 60 s", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.clock.advance(60_000);
+  await waitState(e, "pairing");
+  assert.notEqual(parsePairUri((await state(e)).pairUri!).channel, phone.channel);
+  await phoneAcks(e, phone); // too late
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: a phone ack that does not open is ignored", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "ack" })); // v1 AAD
+  await settle(30);
+  assert.equal((await state(e)).state, "confirm");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("a v1 phone answering the v2 QR still pairs, as v1", async () => {
+  const { e } = await pair();
+  assert.equal((await e.store.get("session"))?.v, undefined);
+});
+
+test("v2: each request goes on its own channel, never the pairing one; the answer comes back on it", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const first = await readReqV2(e, phone, 0);
+  assert.deepEqual({ t: first.msg.t, id: first.msg.id, o: first.msg.o }, { t: "req", id, o: "https://github.com" });
+  await answerV2(e, phone, first.ch, { t: "code", id, c: "482913" });
+  await waitState(e, "filled");
+  const id2 = await request(e, 7, "https://github.com");
+  const second = await readReqV2(e, phone, 1);
+  assert.equal(second.msg.id, id2);
+  assert.notEqual(second.ch, first.ch);
+  const used = new Set(e.relay.log.filter((l) => l.slot === "req" || l.slot === "res").map((l) => l.channel));
+  assert.equal(used.has(phone.channel), true, "only the pairing acks used the pairing channel");
+  assert.deepEqual([...used].filter((c) => c !== phone.channel).sort(), [first.ch, second.ch].sort());
+});
+
+test("v2: unanswered requests use at most two channels ahead of the last answer", async () => {
+  const { e, phone } = await pairV2();
+  const chs: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await request(e, 7, "https://github.com");
+    await until(() => e.relay.count("PUT", "req") === i + 2, "put"); // + the pairing ack
+    chs.push(e.relay.log.filter((l) => l.method === "PUT" && l.slot === "req").at(-1)!.channel);
+  }
+  const c0 = await requestChannel(phone.route, 0);
+  const c1 = await requestChannel(phone.route, 1);
+  assert.deepEqual(chs, [c0, c1, c1, c1]);
+});
+
+test("v2: a request superseded while it reserves its channel never reaches the phone", async () => {
+  const { e, phone } = await pairV2();
+  e.urls.set(1, "https://github.com/x");
+  e.urls.set(2, "https://gitlab.com/x");
+  const set = e.store.set.bind(e.store);
+  let release!: () => void;
+  const held = new Promise<void>((ok) => (release = ok));
+  let reserving = false;
+  e.store.set = async (k, v) => {
+    if (k === "session" && !reserving) {
+      reserving = true;
+      await held;
+    }
+    return set(k, v);
+  };
+  const base = e.relay.count("PUT", "req");
+  const first = e.bg.handle({ type: "request", tabId: 1, origin: "https://github.com" });
+  await until(() => reserving, "first request reserving its channel");
+  const second = (await e.bg.handle({ type: "request", tabId: 2, origin: "https://gitlab.com" })) as RequestReply;
+  assert.equal(second.ok, true);
+  await until(() => e.relay.count("PUT", "req") === base + 1, "second request on the relay");
+  release();
+  assert.deepEqual(await first, { ok: false, error: "superseded" });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(e.relay.count("PUT", "req"), base + 1, "the superseded request put nothing on the relay");
+  await readReqV2(e, phone, 0);
+});
+
+test("v2: the phone's revoked answer forgets the session and the popup says so until a new pairing", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const { ch } = await readReqV2(e, phone, 0);
+  await answerV2(e, phone, ch, { t: "revoked", id });
+  await waitState(e, "revoked");
+  assert.equal(await e.store.get("session"), undefined);
+  assert.deepEqual(e.sent.at(-1), { tabId: 7, msg: { type: "cancelled" } });
+  assert.equal(((await e.bg.handle({ type: "request", tabId: 7, origin: "https://github.com" })) as RequestReply).ok, false);
+  await e.bg.handle({ type: "pair:start" });
+  assert.equal((await state(e)).state, "pairing");
+});
+
+test("v2: unpairing tells the phone with a sealed revoked on the next request channel", async () => {
+  const { e, phone } = await pairV2();
+  await e.bg.handle({ type: "unpair" });
+  assert.equal((await state(e)).state, "unpaired");
+  const { msg } = await readReqV2(e, phone, 0);
+  assert.equal(msg.t, "revoked");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: a request survives a worker restart on its own channel", async () => {
+  const { e, phone } = await pairV2();
+  const id = await request(e, 7, "https://github.com");
+  const { ch } = await readReqV2(e, phone, 0);
+  const bg2 = makeBg(e);
+  assert.equal(((await bg2.handle({ type: "state" })) as Snapshot).state, "waiting");
+  const puts = e.relay.count("PUT", "req");
+  await answerV2(e, phone, ch, { t: "code", id, c: "482913" });
+  await until(() => e.sent.some((x) => x.msg.type === "fill"), "fill");
+  assert.equal(e.relay.count("PUT", "req"), puts);
+});
+
+test("v2: confirming in the popup first still waits for the phone's ack", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
+  assert.equal((await state(e)).confirmed, true);
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+  await phoneAcks(e, phone);
+  await phoneTakesAck(e, phone);
+  await waitState(e, "idle");
+});
+
+test("v2: Cancelar in the popup stores nothing, sends no ack and shows a new QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await phoneAcks(e, phone);
+  const s = (await e.bg.handle({ type: "pair:cancel" })) as Snapshot;
+  assert.equal(s.state, "pairing");
+  assert.notEqual(parsePairUri(s.pairUri!).channel, phone.channel);
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+  const told = e.relay.slots.get(`${phone.channel}/req`);
+  assert.ok(told, "the phone is told");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", told!, 2), { t: "cancel" }, "a cancel, never an ack");
+});
+
+test("a v1 pairing is flagged as having no confirmation code; a v2 one is not", async () => {
+  const { e } = await pair();
+  assert.equal((await state(e)).legacy, true);
+  const v2 = await pairV2();
+  assert.equal((await state(v2.e)).legacy, false);
+});
+
+// ---------- fix round (P1 review) ----------
+
+test("v1: the reply is held until Parear mesmo assim, with the phone's name and no code", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  await phonePairs(e, { device: "Galaxy" });
+  await waitState(e, "confirm");
+  const s = await state(e);
+  assert.equal(s.sas, null);
+  assert.equal(s.peer, "Galaxy");
+  assert.equal(s.legacy, true);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "the old app still sees its slot emptied");
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined, "nothing stored without the click");
+  await e.bg.handle({ type: "pair:confirm" });
+  await waitState(e, "idle");
+  assert.equal((await state(e)).device, "Galaxy");
+});
+
+test("v1: Cancelar on the held reply stores nothing and shows a new QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  await phonePairs(e);
+  await waitState(e, "confirm");
+  assert.equal(((await e.bg.handle({ type: "pair:cancel" })) as Snapshot).state, "pairing");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: if the phone never takes the extension's ack, nothing is stored, the ack is withdrawn and a new QR shows", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
+  await phoneAcks(e, phone);
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "extension ack");
+  for (let i = 0; i < 10; i++) (e.clock.advance(1000), await settle());
+  await waitState(e, "pairing");
+  assert.equal(await e.store.get("session"), undefined);
+  const left = e.relay.slots.get(`${phone.channel}/req`);
+  if (left) assert.deepEqual(await open(phone.key, phone.channel, "req", left, 2), { t: "cancel" }, "the unread ack is withdrawn");
+});
+
+test("v2: a cancel from the phone ends the code screen with a new QR", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {});
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "cancel" }, undefined, 2));
+  await waitState(e, "pairing");
+  assert.notEqual(parsePairUri((await state(e)).pairUri!).channel, phone.channel);
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: the code screen running out tells the phone", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.clock.advance(60_000);
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "cancel to the phone");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(`${phone.channel}/req`)!, 2), { t: "cancel" });
+});
+
+test("the worker is kept awake while the code waits for the click", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await phoneAcks(e, phone);
+  await settle(30);
+  const before = e.pokes;
+  for (let i = 0; i < 2; i++) (e.clock.advance(20_000), await settle());
+  assert.ok(e.pokes >= before + 2, `pokes ${before} -> ${e.pokes}`);
+});
+
+test("a worker restart while the code is on screen starts a clean new pairing, never the burned QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  const bg2 = makeBg(e);
+  bg2.subscribe(() => {}); // the popup reconnects
+  const s = (await bg2.handle({ type: "state" })) as Snapshot;
+  assert.notEqual(s.state, "confirm");
+  if (s.pairUri) assert.notEqual(parsePairUri(s.pairUri).channel, phone.channel);
+  assert.equal(await e.store.get("session"), undefined);
+});
+

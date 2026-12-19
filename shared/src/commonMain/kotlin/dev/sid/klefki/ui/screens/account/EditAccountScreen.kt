@@ -65,7 +65,9 @@ fun EditAccountScreen(id: String, app: AppState) {
     var failure by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
-    val dirty = form != EditForm(account)
+    // A nuvem pode mudar a conta com a tela aberta: o que a pessoa não digitou acompanha, e isso não é uma edição dela.
+    LaunchedEffect(account) { form = form.rebase(account) }
+    val dirty = form.touched
     val back: () -> Unit = { if (dirty) confirmDiscard = true else app.pop() }
     BackHandler(enabled = dirty && !confirmDiscard && !confirmDelete, onBack = back)
     val scroll = rememberScrollState()

@@ -93,7 +93,7 @@ fun AccountActionsSheet(id: String, app: AppState) {
 
 // A falha aparece como recado na lista de códigos, que é para onde a folha fecha.
 private suspend fun moveToGroup(app: AppState, id: String, groupId: String?) {
-    if (!app.account.moveToGroup(id, groupId)) app.codes.pendingToast.value = "Não foi possível mover a conta."
+    if (!app.account.moveToGroup(id, groupId)) app.codes.postToast("Não foi possível mover a conta.")
 }
 
 @Composable
@@ -103,14 +103,28 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     val usable = remember(account) { runCatching { account.params() }.isSuccess }
     val state = if (usable) ListItemState.Rest else ListItemState.Disabled
     val close = { app.pop(); Unit }
+    val scope = rememberCoroutineScope()
     val lit by app.litBounds.collectAsState()
-    DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
+    DisposableEffect(Unit) { onDispose { app.setLitBounds(null) } }
     BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, scrimHole = lit, header = {
         ListItem(title, supporting = subtitle, emphasis = ListItemEmphasis.Strong, icon = { ServiceIcon(account.issuer) })
         Divider(KlefkiSpacing.s2)
     }) {
         ListItem("Copiar código", onClick = { app.codes.copy(account.id); close() }, state = state, icon = { Slot { KIcon(IconName.Copy) } })
         ListItem("Editar", onClick = { app.replace(Route.EditAccount(account.id)) }, icon = { Slot { KIcon(IconName.Pencil) } })
+        ListItem(
+            if (account.pinned) "Desafixar" else "Fixar no topo",
+            onClick = {
+                scope.launch {
+                    val pin = !account.pinned
+                    if (!app.account.setPinned(account.id, pin)) {
+                        app.codes.postToast(if (pin) "Não foi possível fixar a conta." else "Não foi possível desafixar a conta.")
+                    }
+                    close()
+                }
+            },
+            icon = { Slot { KIcon(if (account.pinned) IconName.PinOff else IconName.Pin) } },
+        )
         ListItem("Mover para grupo", onClick = onMoveToGroup, icon = { Slot { KIcon(IconName.FolderInput) } })
         ListItem(
             "Mostrar segredo",
@@ -129,8 +143,8 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
 private fun Divider(margin: Dp) =
     Box(Modifier.padding(vertical = margin).fillMaxWidth().height(1.dp).background(KlefkiColors.line))
 
-// Confirmação de excluir (frame 4.5), da folha e da tela de edição: pede o nome da conta, exclui e volta à lista,
-// que mostra "Conta X excluída" com Desfazer.
+// Confirmação de excluir (frame 4.5), da folha e da tela de edição: pede o nome da conta, manda para a lixeira e volta à lista,
+// que mostra "Conta X na lixeira" com Desfazer.
 @Composable
 internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -143,7 +157,7 @@ internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () 
                 "Excluir",
                 {
                     scope.launch {
-                        if (!app.account.delete(account.id)) app.codes.pendingToast.value = DELETE_FAILED
+                        if (!app.account.delete(account.id)) app.codes.postToast(DELETE_FAILED)
                         app.popTo(Route.Codes)
                     }
                 },
@@ -152,7 +166,7 @@ internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () 
         },
     ) {
         BasicText(
-            "A conta deixa de gerar códigos neste aparelho. Você pode desfazer por alguns segundos; depois disso o segredo só volta com um backup.",
+            "A conta vai para a lixeira e deixa de gerar códigos. Você pode restaurá-la em Ajustes › Lixeira por 90 dias.",
             style = KlefkiType.md.copy(color = KlefkiColors.inkDim),
         )
     }

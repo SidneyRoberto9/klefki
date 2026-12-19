@@ -142,6 +142,14 @@ class PatternsTest {
     }
 
     @Test
+    fun sevenNineAndTenDigitCodesAreGroupedEvenly() = runComposeUiTest {
+        setContent(still { Column { CodeDigits("4829130"); CodeDigits("482913017"); CodeDigits("4829130175") } })
+        onNodeWithText("4829 130").assertExists()
+        onNodeWithText("482 913 017").assertExists()
+        onNodeWithText("48291 30175").assertExists()
+    }
+
+    @Test
     fun hiddenCodeShowsBulletsAndNeverSpeaksTheDigits() = runComposeUiTest {
         setContent(still { CodeDigits("482913", state = CodeState.Hidden) })
         onNodeWithText("••• •••").assertContentDescriptionEquals("Código oculto. Toque para mostrar.")
@@ -186,7 +194,7 @@ class PatternsTest {
                 AccountRow(
                     account = account("GitHub", "sidneyroberto9"),
                     code = "482913",
-                    secondsLeft = 18,
+                    secondsLeft = { 18 },
                     copied = false,
                     inSingleServiceGroup = false,
                     onCopy = { copies++ },
@@ -346,7 +354,7 @@ class PatternsTest {
         setContent(
             still {
                 Column {
-                    AccountRow(account("GitHub", "sidneyroberto9"), "482913", 18, true, false, {}, {})
+                    AccountRow(account("GitHub", "sidneyroberto9"), "482913", { 18 }, true, false, {}, {})
                     Snackbar("Código copiado", Modifier.testTag("snack"))
                     TopBar("Códigos")
                 }
@@ -364,7 +372,7 @@ class PatternsTest {
         setContent(
             still {
                 Box(Modifier.width(360.dp)) {
-                    AccountRow(account(issuer, email), "309241", 18, false, false, {}, {})
+                    AccountRow(account(issuer, email), "309241", { 18 }, false, false, {}, {})
                 }
             },
         )
@@ -385,7 +393,7 @@ class PatternsTest {
                 val density = LocalDensity.current
                 CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
                     Box(Modifier.width(360.dp)) {
-                        AccountRow(account("Google", "sidney@gmail.com", nickname = "Pessoal"), "309241", left, copied, false, {}, {})
+                        AccountRow(account("Google", "sidney@gmail.com", nickname = "Pessoal"), "309241", { left }, copied, false, {}, {})
                     }
                 }
             },
@@ -416,7 +424,7 @@ class PatternsTest {
             KlefkiTheme {
                 CompositionLocalProvider(LocalReduceMotion provides false) {
                     Column {
-                        AccountRow(account("GitHub", "sidneyroberto9"), code, left, copied, false, {}, {})
+                        AccountRow(account("GitHub", "sidneyroberto9"), code, { left }, copied, false, {}, {})
                         GroupHeader(Group("g1", "Google", expanded = expanded), 5, "Google", {}, {})
                         Fab("Adicionar", {}, expanded = fabOpen)
                         Box(Modifier.size(390.dp, 300.dp)) { Dialog("Excluir?", onDismiss = {}, actions = {}) { BasicText("corpo") } }
@@ -609,7 +617,7 @@ private fun ViewfinderPreview(state: ViewfinderState, hint: String) {
 private fun AccountRowsSheet() {
     Column(Modifier.width(360.dp).background(KlefkiColors.ground)) {
         val row = @Composable { a: Account, code: String, left: Int, copied: Boolean, group: Boolean ->
-            AccountRow(a, code, left, copied, group, {}, {})
+            AccountRow(a, code, { left }, copied, group, {}, {})
         }
         Cap("normal · 18 s")
         row(account("GitHub", "sidneyroberto9"), "482913", 18, false, false)

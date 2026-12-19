@@ -363,3 +363,17 @@ test('a failing access update does not fail a read', { skip }, async (t) => {
   assert.equal((await get(base, v, '/versions')).status, 200)
   assert.ok(err.mock.callCount() >= 2)
 })
+
+test('concurrent PUTs with the same If-Match: exactly one wins, the other is 409', { skip }, async (t) => {
+  const { base } = await start(t)
+  const v = newVault(t)
+  await put(base, v, 0)
+  const res = await Promise.all([put(base, v, 1, 'a'), put(base, v, 1, 'b'), put(base, v, 1, 'c')])
+  assert.deepEqual(res.map((r) => r.status).sort(), [200, 409, 409])
+  assert.equal((await (await get(base, v)).json()).version, 2)
+})
+
+test('concurrent migrate calls all succeed and leave the schema usable', { skip }, async () => {
+  await Promise.all(Array.from({ length: 5 }, () => migrate(pool)))
+  assert.equal((await pool.query('SELECT 1 FROM vaults LIMIT 1')).rowCount >= 0, true)
+})

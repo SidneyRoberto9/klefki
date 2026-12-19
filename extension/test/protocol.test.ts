@@ -12,8 +12,11 @@ import {
   open,
   pairUri,
   parsePairUri,
+  requestChannel,
   seal,
   sessionKeyBytes,
+  v2Keys,
+  v2Secrets,
 } from "../src/protocol.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../protocol/vectors.json", import.meta.url), "utf8"));
@@ -103,4 +106,63 @@ test("channel is 22 base64url chars of 16 bytes", () => {
   assert.match(c, /^[A-Za-z0-9_-]{22}$/);
   assert.equal(b64uDecode(c).length, 16);
   assert.equal(b64uEncode(new Uint8Array([251, 255])), "-_8");
+});
+
+// ---------- v2 (protocol/README.md, "Protocolo v2") ----------
+
+const v2 = v.v2;
+const extPriv = () => importPriv(v.extensionPrivPkcs8);
+const appPriv = () => importPriv(v.appPrivPkcs8);
+
+test("v2: both sides derive the vector key, route secret and SAS", async () => {
+  const a = await v2Secrets(await extPriv(), await importPublic(v.appPub), v.channel, v.extensionPub, v.appPub);
+  const b = await v2Secrets(await appPriv(), await importPublic(v.extensionPub), v.channel, v.extensionPub, v.appPub);
+  for (const s of [a, b]) {
+    assert.equal(hex(s.key), v2.keyHex);
+    assert.equal(hex(s.route), v2.routeHex);
+    assert.equal(s.sas, v2.sas);
+  }
+  assert.match(v2.sas, /^[0-9]{6}$/);
+  assert.notEqual(v2.keyHex, v.sessionKeyHex, "v2 keys are separated from v1");
+});
+
+test("v2: the SAS changes with either public key", async () => {
+  const other = await exportPublic((await generateKeyPair()).publicKey);
+  const s = await v2Secrets(await extPriv(), await importPublic(v.appPub), v.channel, other, v.appPub);
+  assert.notEqual(s.sas, v2.sas);
+});
+
+test("v2: seal with the fixed IV reproduces the vector blobs, under the v2 AAD", async () => {
+  const { key } = await v2Keys(await v2Secrets(await extPriv(), await importPublic(v.appPub), v.channel, v.extensionPub, v.appPub));
+  const [ch0, ch1] = v2.channels;
+  assert.equal(await seal(key, v.channel, "pair", JSON.parse(v.pairPlain), iv, 2), v2.pairM);
+  assert.equal(await seal(key, v.channel, "res", JSON.parse(v2.ackJson), iv, 2), v2.ackRes);
+  assert.equal(await seal(key, v.channel, "req", JSON.parse(v2.ackJson), iv, 2), v2.ackReq);
+  assert.equal(await seal(key, ch0, "req", JSON.parse(v.reqJson), iv, 2), v2.reqBlob);
+  assert.equal(await seal(key, ch0, "res", JSON.parse(v.resJson), iv, 2), v2.resBlob);
+  assert.equal(await seal(key, ch1, "req", JSON.parse(v2.revokedReqJson), iv, 2), v2.revokedReqBlob);
+  assert.equal(await seal(key, ch1, "res", JSON.parse(v2.revokedResJson), iv, 2), v2.revokedResBlob);
+  await assert.rejects(open(key, ch0, "req", v2.reqBlob), "a v2 blob does not open as v1");
+  assert.deepEqual(await open(key, ch0, "req", v2.reqBlob, 2), JSON.parse(v.reqJson));
+});
+
+test("v2: the pair blob carries v 2 and the sealed name", async () => {
+  assert.equal(new TextDecoder().decode(b64uDecode(v2.pairBlob)), v2.pairJson);
+  assert.deepEqual(JSON.parse(v2.pairJson), { v: 2, k: v.appPub, m: v2.pairM });
+});
+
+test("v2: request channels are 22 chars, one per index, from the route secret", async () => {
+  const { route } = await v2Keys(await v2Secrets(await appPriv(), await importPublic(v.extensionPub), v.channel, v.extensionPub, v.appPub));
+  const got = [await requestChannel(route, 0), await requestChannel(route, 1), await requestChannel(route, 2)];
+  assert.deepEqual(got, v2.channels);
+  assert.equal(new Set(got).size, 3, "two requests in a row use different channels");
+  for (const c of got) assert.match(c, /^[A-Za-z0-9_-]{22}$/);
+});
+
+test("v2: the QR offers p=2 and keeps v=1, so a v1 parser still pairs", () => {
+  const p = { relay: v.relay, channel: v.channel, pub: v.extensionPub, name: v.name, max: 2 };
+  assert.equal(pairUri(p), v2.pairUri);
+  assert.ok(v2.pairUri.startsWith(v.pairUri + "&"), "the v1 fields are unchanged");
+  assert.deepEqual(parsePairUri(v2.pairUri), p);
+  assert.equal(parsePairUri(v.pairUri).max, undefined, "absent p means 1");
 });

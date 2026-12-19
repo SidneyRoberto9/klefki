@@ -327,7 +327,7 @@ class GroupsStateTest {
         val ids = s.ids("Google")
         s.groups.save(null, "Google", ids)
         val group = s.repo.vault.value.groups.single().id
-        s.groups.notice.value = null
+        s.groups.clearNotice()
 
         s.platform.secureStore.failWrites = true
         assertEquals(false, s.groups.save(null, "Novo", ids))
