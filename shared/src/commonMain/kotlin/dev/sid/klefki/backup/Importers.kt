@@ -146,7 +146,7 @@ object Importers {
 
     private fun json(bytes: ByteArray): ImportReport {
         val root = try {
-            Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject
+            Json.parseToJsonElement(bytes.decodeToString().removePrefix("\uFEFF")) as? JsonObject
         } catch (e: Exception) {
             null
         } ?: throw ImportError.UnknownJson

@@ -41,6 +41,14 @@ class ImportersTest {
     }
 
     @Test
+    fun aJsonExportThatStartsWithAByteOrderMarkStillImports() = runTest {
+        val json = """{"version":1,"header":{},"db":{"version":2,"entries":[
+          {"type":"totp","name":"alice","issuer":"Acme","info":{"secret":"JBSWY3DPEHPK3PXP"}}]}}"""
+        val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + json.encodeToByteArray()
+        assertEquals(listOf("Acme"), read(ImportSource.Json(bytes)).getOrNull()?.accounts?.map { it.issuer })
+    }
+
+    @Test
     fun aegisReportsEveryEntryItCannotImportWithItsReason() = runTest {
         val json = """{"version":1,"header":{},"db":{"version":2,"entries":[
           {"type":"totp","name":"ok","issuer":"Acme","info":{"secret":"JBSWY3DPEHPK3PXP"}},
