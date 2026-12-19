@@ -6,9 +6,10 @@ This file lists the third-party software and assets Klefki uses. Names and licen
 only; versions are pinned in gradle/libs.versions.toml, extension/package-lock.json
 and relay/package-lock.json. This is a good-faith list, not legal advice.
 
-== Assets bundled in the Android app ==
+== Assets bundled in the Android app and the browser extension ==
 
-JetBrains Mono (font)            SIL Open Font License 1.1   shared/src/commonMain/composeResources/files/OFL.txt
+JetBrains Mono (font; also bundled as WOFF2 in the browser extension)
+                                 SIL Open Font License 1.1   shared/src/commonMain/composeResources/files/OFL.txt
 Lucide (icons, via lucide-static) ISC                         shared/src/commonMain/composeResources/files/LUCIDE-LICENSE.txt
 Simple Icons (brand logos)       CC0 1.0                     see "Trademarks" below
 
@@ -29,7 +30,7 @@ Android Gradle Plugin                                   Apache-2.0
 Test only: Robolectric (MIT), Roborazzi (Apache-2.0), AndroidX Compose UI test and
 AndroidX Test (Apache-2.0).
 
-The ML Kit SDK is not covered by the AGPL. It sends usage metrics to Google; see PRIVACY.md.
+The ML Kit SDK is not covered by the AGPL. Its library ships a metrics transport that can send usage metrics to Google; what it sends has not been measured. See PRIVACY.md.
 
 == Browser extension (extension/package.json) ==
 
@@ -41,6 +42,7 @@ TypeScript             Apache-2.0
 @types/node            MIT
 linkedom               ISC
 uqr                    MIT  (bundled into the extension)
+wawoff2                MIT  (build time only: converts the bundled fonts to WOFF2)
 
 == Relay (relay/package.json) ==
 

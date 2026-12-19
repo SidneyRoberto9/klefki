@@ -40,10 +40,11 @@ O Klefki não tem conta de usuário, anúncios nem telemetria própria.
 - O app sela o cofre antes de enviar. As chaves de cifra e os tokens são derivados de uma raiz que existe só no aparelho e
   nas 12 palavras de recuperação. O servidor nunca recebe a raiz.
 - O que o servidor guarda por cofre: um identificador derivado, o hash SHA-256 dos tokens de escrita e de apagar, a versão,
-  a data de criação e o blob selado. Não guarda o IP.
-- **Retenção:** as últimas 10 versões cifradas de cada cofre; um cofre sem uso por 400 dias é apagado. Você pode apagar o
-  cofre a qualquer momento desativando a nuvem no app. (A retenção atual da v0.3.1 é de 2 versões e sem prazo; a mudança
-  para 10 versões e 400 dias entra com a versão que acompanha este documento.)
+  a data de criação, o horário do último acesso (`last_access_at`, atualizado no máximo uma vez por dia e usado só para
+  a expiração abaixo) e o blob selado. Não guarda o IP.
+- **Retenção:** as últimas 10 versões cifradas de cada cofre; um cofre sem acesso por 400 dias é apagado. "Desativar
+  nuvem" no app só para de enviar: a cópia cifrada continua no servidor. "Gerar código novo" cria um cofre novo e apaga o
+  antigo.
 - Quem tem as 12 palavras abre o cofre, restaura todos os códigos e apaga a nuvem. Guarde-as fora do celular.
 
 ### Leitor de QR do app (Google ML Kit)
@@ -54,8 +55,8 @@ Datatransport, `TransportBackendDiscovery` e `CctBackendFactory` no manifesto me
 `ACCESS_NETWORK_STATE`). Segundo a divulgação de dados do ML Kit, o SDK pode enviar ao Google, por HTTPS, métricas de
 desempenho e uso, configuração da API, versão do SDK, códigos de erro e identificadores por instalação. O ML Kit não
 documenta uma forma de desligar isso. O que o SDK de fato envia a partir deste APK **ainda não foi medido**; o roteiro
-está em [docs/validacao-em-aparelho.md](docs/validacao-em-aparelho.md). Segundo a documentação do Google, nenhum conteúdo do
-seu cofre entra nesse envio.
+está em [docs/validacao-em-aparelho.md](docs/validacao-em-aparelho.md). A divulgação do Google não lista o conteúdo dos QR
+lidos como dado enviado, mas isso também não foi verificado.
 
 ### Extensão de navegador
 
