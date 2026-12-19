@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as it should. / Algo não funciona como deveria.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Portuguese. **Never paste a secret key, an `otpauth://` link, a QR code, the 12 words or a backup file.**
+        For a vulnerability, use the private report instead.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      options: [Android app, Browser extension, Pairing between the two, Cloud copy, Relay]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In the app, Ajustes › Sobre. In the extension, the options page.
+      placeholder: 0.5.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Phone and browser
+      placeholder: Pixel 8, Android 16, Firefox 140
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open…
+        2. Tap…
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what you expected
+      description: Include the message on the screen and, if there is any, what Ajustes › Sobre lists as recent failures.
+    validations:
+      required: true
