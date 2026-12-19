@@ -15,6 +15,7 @@ import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
@@ -68,6 +69,9 @@ class AppState(
         timeSource: TimeSource = TimeSource.Monotonic,
     ) : this(VaultRepository(platform.secureStore, clock), platform, clock, scope, windowFocused, visible, millis, start, timeSource)
 
+    /** As últimas falhas (só o tipo e onde), para Ajustes › Sobre. */
+    val diagnostics = Diagnostics(clock)
+
     private val _stack = MutableStateFlow(listOf(start))
 
     /** A pilha inteira, da raiz ao topo. */
@@ -78,14 +82,14 @@ class AppState(
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
-    val groups = GroupsState(repo) { codes.pendingToast.value = it }
+    val groups = GroupsState(repo, diagnostics) { codes.pendingToast.value = it }
 
     /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
     val litBounds = MutableStateFlow<Rect?>(null)
 
     val add = AddState(repo)
 
-    val account = AccountState(repo, platform)
+    val account = AccountState(repo, platform, diagnostics)
 
     val settings = SettingsState(repo, platform, clock)
 
@@ -103,7 +107,7 @@ class AppState(
     )
 
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
-    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
+    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock, diagnostics = diagnostics)
 
     init {
         scope.launch { platform.networkAvailable.collect { cloud.onConnected() } }

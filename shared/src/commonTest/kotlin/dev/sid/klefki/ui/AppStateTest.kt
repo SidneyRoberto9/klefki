@@ -8,6 +8,7 @@ import dev.sid.klefki.pairing.RequestMsg
 import dev.sid.klefki.pairing.Slot
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
+import dev.sid.klefki.vault.VaultFailure
 import dev.sid.klefki.vault.VaultRepository
 import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
@@ -141,6 +142,31 @@ class AppStateTest {
         runCurrent()
 
         assertEquals(versions + 1, platform.cloud.vaults.values.single().versions.size)
+    }
+
+    @Test
+    fun aFailedVaultWriteLeavesItsKindInTheDiagnostics() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA1, 6, 30)))
+        platform.secureStore.failWrites = true
+
+        assertFalse(app.account.setPinned(app.repo.vault.value.accounts.single().id, true))
+
+        assertEquals(listOf("conta" to VaultFailure.Locked), app.diagnostics.recent.value.map { it.where to it.failure })
+    }
+
+    @Test
+    fun aCloudFailureLeavesItsKindInTheDiagnostics() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+
+        runCatching { app.cloud.activate() }
+
+        assertEquals(listOf("nuvem" to VaultFailure.Io), app.diagnostics.recent.value.map { it.where to it.failure })
     }
 
     @Test

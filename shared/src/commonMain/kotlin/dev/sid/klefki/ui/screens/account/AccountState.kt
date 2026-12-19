@@ -6,6 +6,7 @@ import dev.sid.klefki.model.Vault
 import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.components.accountDisplayName
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -65,7 +66,7 @@ data class EditForm(
 }
 
 /** Ações da conta sobre o cofre: editar, excluir (com desfazer), reordenar e pedir a digital para mostrar o segredo. */
-class AccountState(private val repo: VaultRepository, private val platform: Platform) {
+class AccountState(private val repo: VaultRepository, private val platform: Platform, private val diagnostics: Diagnostics? = null) {
     /** Recado "Conta X excluída" com Desfazer; vive aqui para sobreviver à volta à lista (ela pode nem estar composta). */
     val deleted = MutableStateFlow<DeletedAccount?>(null)
 
@@ -82,6 +83,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        diagnostics?.record("conta", e)
         false
     }
 

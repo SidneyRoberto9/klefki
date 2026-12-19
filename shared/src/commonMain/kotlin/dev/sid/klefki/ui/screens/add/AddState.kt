@@ -112,6 +112,7 @@ internal suspend fun AppState.saveNew(p: ParsedAccount, onDuplicate: (Account) -
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
+    diagnostics.record("conta", e)
     SAVE_FAILED
 }
 

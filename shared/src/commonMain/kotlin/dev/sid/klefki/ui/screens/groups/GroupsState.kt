@@ -5,6 +5,7 @@ import dev.sid.klefki.model.Vault
 import dev.sid.klefki.ui.screens.codes.fold
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import dev.sid.klefki.vault.Diagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -47,7 +48,11 @@ private const val UNDO_FAILED = "Não foi possível desfazer."
  * disco nunca derruba a corrotina da tela que chamou.
  */
 @OptIn(ExperimentalUuidApi::class)
-class GroupsState(private val repo: VaultRepository, private val onFailure: (String) -> Unit = {}) {
+class GroupsState(
+    private val repo: VaultRepository,
+    private val diagnostics: Diagnostics? = null,
+    private val onFailure: (String) -> Unit = {},
+) {
     val notice = MutableStateFlow<GroupNotice?>(null)
 
     private suspend fun attempt(failure: String, block: suspend () -> Unit): Boolean = try {
@@ -56,6 +61,7 @@ class GroupsState(private val repo: VaultRepository, private val onFailure: (Str
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
+        diagnostics?.record("grupo", e)
         onFailure(failure)
         false
     }

@@ -5,6 +5,7 @@ import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.shared
 import dev.sid.klefki.model.syncable
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultError
 import dev.sid.klefki.vault.VaultRepository
@@ -99,6 +100,7 @@ class CloudSync(
     private val crypto: CloudCrypto = CloudCrypto,
     scope: CoroutineScope,
     private val clockSeconds: () -> Long,
+    private val diagnostics: Diagnostics? = null,
 ) {
     // O estado simples abaixo (synced, seen, failures, pending) só é tocado com no máximo uma tarefa por vez, qualquer que seja o
     // dispatcher de [scope]. O [mutex] ordena o trabalho de rede; isto cobre o resto (observador do cofre, agendamento).
@@ -380,6 +382,7 @@ class CloudSync(
     }
 
     private suspend fun failed(e: Exception) {
+        diagnostics?.record("nuvem", e)
         val (status, message) = when {
             e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
             e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }
