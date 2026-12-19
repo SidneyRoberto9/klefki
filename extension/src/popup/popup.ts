@@ -114,7 +114,14 @@ const views = (s: Snapshot): Kid[] => {
         el("p", "hint", "O QR vale por 2 min. O pareamento é cifrado de ponta a ponta."),
       ];
     case "confirm": {
-      const sas = s.sas ?? "";
+      if (!s.sas)
+        return [
+          el("p", "title", `Parear com ${s.peer ?? "o celular"}?`),
+          el("p", "sub", "Este pareamento não tem código de confirmação (versão antiga do Klefki no celular). Só continue se você acabou de ler o QR."),
+          button("Parear mesmo assim", "primary", act({ type: "pair:confirm" })),
+          button("Cancelar", "secondary", act({ type: "pair:cancel" })),
+        ];
+      const sas = s.sas;
       return [
         el("p", "title", "Confira se o código no celular é o mesmo"),
         el("p", "sas", `${sas.slice(0, 3)} ${sas.slice(3)}`),

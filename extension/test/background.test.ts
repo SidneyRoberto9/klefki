@@ -94,6 +94,7 @@ const makeRelay = () => {
       }
       const blob = slots.get(key);
       if (blob) return Response.json({ blob });
+      if (u.searchParams.get("wait") === "0") return new Response(null, { status: 204 });
       return new Promise<Response>((ok, fail) => {
         const w = (b: string) => ok(Response.json({ blob: b }));
         const set = waiters.get(key) ?? new Set();
@@ -109,7 +110,7 @@ const makeRelay = () => {
   return r;
 };
 
-const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null; gateCancelled?: Promise<void> }) =>
+const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<typeof makeRelay>; store: ReturnType<typeof memoryStore>; urls: Map<number, string | undefined>; sent: { tabId: number; msg: any }[]; sentOpts: unknown[]; armed: { tabId: number; nonce: string }[]; badges: [string, string | undefined][]; fillReply: { filled: boolean }; probed: number[]; probeReply: { found: boolean } | null; gateCancelled?: Promise<void>; pokes?: number }) =>
   createBackground({
     store: env.store,
     fetch: env.relay.fetch as typeof fetch,
@@ -140,6 +141,7 @@ const makeBg = (env: { clock: ReturnType<typeof makeClock>; relay: ReturnType<ty
     badge: (text, color) => void env.badges.push([text, color]),
     deviceName: () => "Chrome · Linux",
     defaultRelay: RELAY,
+    keepAlive: () => void (env.pokes = (env.pokes ?? 0) + 1),
   });
 
 const setup = () => {
@@ -156,6 +158,7 @@ const setup = () => {
     probed: [] as number[],
     probeReply: null as { found: boolean } | null,
     gateCancelled: undefined as Promise<void> | undefined,
+    pokes: 0,
     changes: 0,
   };
   return Object.assign(env, { bg: makeBg(env) });
@@ -181,6 +184,8 @@ const pair = async () => {
   await e.bg.handle({ type: "pair:start" });
   await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
   const phone = await phonePairs(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
   let s: Snapshot | undefined;
   for (let i = 0; i < 400 && s?.state !== "idle"; i++) {
     s = await state(e);
@@ -835,6 +840,15 @@ type PhoneV2 = Awaited<ReturnType<typeof phonePairsV2>>;
 const phoneAcks = async (e: Env, phone: PhoneV2) =>
   e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "ack" }, undefined, 2));
 
+// The phone reads the extension's ack and deletes it (that is how the extension knows the phone stored the pairing).
+const phoneTakesAck = async (e: Env, phone: PhoneV2) => {
+  const key = `${phone.channel}/req`;
+  await until(() => e.relay.slots.has(key), "extension ack");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(key)!, 2), { t: "ack" });
+  e.relay.slots.delete(key);
+  e.clock.advance(1000); // the extension looks at the slot again after a second
+};
+
 const pairV2 = async () => {
   const e = setup();
   await e.bg.handle({ type: "pair:start" });
@@ -843,6 +857,7 @@ const pairV2 = async () => {
   await waitState(e, "confirm");
   await e.bg.handle({ type: "pair:confirm" });
   await phoneAcks(e, phone);
+  await phoneTakesAck(e, phone);
   await waitState(e, "idle");
   return { e, phone };
 };
@@ -882,10 +897,13 @@ test("v2: the popup shows the phone's code and nothing is stored until the phone
   assert.equal(e.relay.slots.has(`${phone.channel}/req`), false, "no ack from the extension before its own click");
   assert.equal((await state(e)).confirmed, false);
   await e.bg.handle({ type: "pair:confirm" });
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "extension ack");
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined, "not stored before the phone takes the ack");
+  await phoneTakesAck(e, phone);
   await waitState(e, "idle");
   assert.equal((await state(e)).device, "Pixel 8");
   assert.equal((await e.store.get("session"))?.v, 2);
-  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(`${phone.channel}/req`)!, 2), { t: "ack" });
 });
 
 test("v2: without the phone's ack nothing is stored and a new QR replaces the code after 60 s", async () => {
@@ -994,6 +1012,7 @@ test("v2: confirming in the popup first still waits for the phone's ack", async 
   await settle(30);
   assert.equal(await e.store.get("session"), undefined);
   await phoneAcks(e, phone);
+  await phoneTakesAck(e, phone);
   await waitState(e, "idle");
 });
 
@@ -1009,7 +1028,9 @@ test("v2: Cancelar in the popup stores nothing, sends no ack and shows a new QR"
   assert.notEqual(parsePairUri(s.pairUri!).channel, phone.channel);
   await settle(30);
   assert.equal(await e.store.get("session"), undefined);
-  assert.equal(e.relay.slots.has(`${phone.channel}/req`), false);
+  const told = e.relay.slots.get(`${phone.channel}/req`);
+  assert.ok(told, "the phone is told");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", told!, 2), { t: "cancel" }, "a cancel, never an ack");
 });
 
 test("a v1 pairing is flagged as having no confirmation code; a v2 one is not", async () => {
@@ -1017,5 +1038,103 @@ test("a v1 pairing is flagged as having no confirmation code; a v2 one is not", 
   assert.equal((await state(e)).legacy, true);
   const v2 = await pairV2();
   assert.equal((await state(v2.e)).legacy, false);
+});
+
+// ---------- fix round (P1 review) ----------
+
+test("v1: the reply is held until Parear mesmo assim, with the phone's name and no code", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  await phonePairs(e, { device: "Galaxy" });
+  await waitState(e, "confirm");
+  const s = await state(e);
+  assert.equal(s.sas, null);
+  assert.equal(s.peer, "Galaxy");
+  assert.equal(s.legacy, true);
+  await until(() => e.relay.count("DELETE", "pair") === 1, "the old app still sees its slot emptied");
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined, "nothing stored without the click");
+  await e.bg.handle({ type: "pair:confirm" });
+  await waitState(e, "idle");
+  assert.equal((await state(e)).device, "Galaxy");
+});
+
+test("v1: Cancelar on the held reply stores nothing and shows a new QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  await phonePairs(e);
+  await waitState(e, "confirm");
+  assert.equal(((await e.bg.handle({ type: "pair:cancel" })) as Snapshot).state, "pairing");
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: if the phone never takes the extension's ack, nothing is stored, the ack is withdrawn and a new QR shows", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {}); // a popup is open
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
+  await phoneAcks(e, phone);
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "extension ack");
+  for (let i = 0; i < 10; i++) (e.clock.advance(1000), await settle());
+  await waitState(e, "pairing");
+  assert.equal(await e.store.get("session"), undefined);
+  const left = e.relay.slots.get(`${phone.channel}/req`);
+  if (left) assert.deepEqual(await open(phone.key, phone.channel, "req", left, 2), { t: "cancel" }, "the unread ack is withdrawn");
+});
+
+test("v2: a cancel from the phone ends the code screen with a new QR", async () => {
+  const e = setup();
+  e.bg.subscribe(() => {});
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.relay.put(phone.channel, "res", await seal(phone.key, phone.channel, "res", { t: "cancel" }, undefined, 2));
+  await waitState(e, "pairing");
+  assert.notEqual(parsePairUri((await state(e)).pairUri!).channel, phone.channel);
+  assert.equal(await e.store.get("session"), undefined);
+});
+
+test("v2: the code screen running out tells the phone", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  e.clock.advance(60_000);
+  await until(() => e.relay.slots.has(`${phone.channel}/req`), "cancel to the phone");
+  assert.deepEqual(await open(phone.key, phone.channel, "req", e.relay.slots.get(`${phone.channel}/req`)!, 2), { t: "cancel" });
+});
+
+test("the worker is kept awake while the code waits for the click", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await phoneAcks(e, phone);
+  await settle(30);
+  const before = e.pokes;
+  for (let i = 0; i < 2; i++) (e.clock.advance(20_000), await settle());
+  assert.ok(e.pokes >= before + 2, `pokes ${before} -> ${e.pokes}`);
+});
+
+test("a worker restart while the code is on screen starts a clean new pairing, never the burned QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  const bg2 = makeBg(e);
+  bg2.subscribe(() => {}); // the popup reconnects
+  const s = (await bg2.handle({ type: "state" })) as Snapshot;
+  assert.notEqual(s.state, "confirm");
+  if (s.pairUri) assert.notEqual(parsePairUri(s.pairUri).channel, phone.channel);
+  assert.equal(await e.store.get("session"), undefined);
 });
 

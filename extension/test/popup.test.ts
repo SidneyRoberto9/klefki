@@ -12,7 +12,7 @@ const focused: string[] = [];
 let ping: () => void = () => {};
 let snapshot: Record<string, unknown>;
 const base = {
-  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null, confirmed: false, legacy: false,
+  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null, confirmed: false, peer: null, legacy: false,
   relay: "https://relay.test", tabId: null, moved: false,
 };
 snapshot = { ...base };
@@ -121,6 +121,18 @@ test("v2: the phone's code is shown in two groups of three, and confirmed here w
   await show({ state: "confirm", sas: "451140", confirmed: true });
   assert.equal(button("Os códigos são iguais"), undefined);
   assert.match(document.getElementById("status")!.textContent ?? "", /Confirme também no celular/);
+  await click(button("Cancelar"));
+  assert.ok(sent.some((m) => m.type === "pair:cancel"));
+});
+
+test("v1: a reply without a code asks first, with a warning, before pairing", async () => {
+  await show({ state: "confirm", sas: null, peer: "Galaxy", legacy: true });
+  assert.match(text(), /Parear com Galaxy\?/);
+  assert.match(text(), /não tem código de confirmação/);
+  assert.equal(body().querySelector(".sas"), null);
+  assert.deepEqual(focused, ["Parear mesmo assim"]);
+  await click(button("Parear mesmo assim"));
+  assert.ok(sent.some((m) => m.type === "pair:confirm"));
   await click(button("Cancelar"));
   assert.ok(sent.some((m) => m.type === "pair:cancel"));
 });

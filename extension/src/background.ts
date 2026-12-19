@@ -28,7 +28,9 @@ const WRITE_TIMEOUT = 5_000; // PUT / DELETE
 const POLL_TIMEOUT = 27_000; // Chrome ends a worker whose fetch has been waiting 30 s: stay under it
 const BURN_TRIES = 3; // DELETE of the pair slot, one second apart, before the session is saved
 const BURN_BUDGET = 8_000; // the phone gives up on a full slot after 10 s: all tries must end well before that
-const CONFIRM_TTL = 60_000; // v2: how long the phone's code stays on screen waiting for the phone's ack
+const CONFIRM_TTL = 60_000; // how long a held reply (v2 code, or v1 "Parear mesmo assim") waits for the click
+const ACK_BUDGET = 8_000; // v2: how long the phone has to take the extension's ack before nothing is stored
+const KEEP_AWAKE = 20_000; // Chrome ends an idle worker after 30 s: poke it while a held reply waits for the click
 
 export const ACCENT = "#A970FF";
 export const OK = "#5FC98A";
@@ -75,14 +77,17 @@ export const createBackground = (deps: Deps) => {
   const { store, now } = deps;
   const listeners = new Set<() => void>();
   const fields = new Map<number, boolean>(); // tabId -> the content script found an OTP field
-  // v2: `sas` is on screen; `confirm` resolves on "Os códigos são iguais" (`confirmed` once clicked).
+  // A reply held for the click: `peer` is the phone's name, `sas` its code (v2 only); `confirm` is the click
+  // ("Os códigos são iguais" / "Parear mesmo assim"); `tellCancel` lets a v2 phone stop waiting.
   let pairing: {
     pending: Pending;
     ctl: AbortController;
     timer: unknown;
+    peer?: string;
     sas?: string;
     confirm?: () => void;
     confirmed?: boolean;
+    tellCancel?: () => void;
   } | null = null;
   let starting: Promise<void> | null = null;
   let cur: Req | null = null;
@@ -154,6 +159,10 @@ export const createBackground = (deps: Deps) => {
         return false;
       }
       if (pairing?.pending !== p) return false;
+      // The extension offered v2: a v1 reply is an app before v0.5.0, or someone who saw the QR. The old app already
+      // counts as paired (its slot is empty); here nothing is stored until "Parear mesmo assim".
+      if (!(await holdForClick(p, cleanName(m.n), undefined, signal))) return false;
+      if (pairing?.pending !== p) return false;
       await store.set("session", { key, channel: p.channel, relay: p.relay, device: cleanName(m.n), pairedAt: now() });
       await store.del("pending");
       stopPairing();
@@ -164,26 +173,57 @@ export const createBackground = (deps: Deps) => {
     }
   };
 
-  // v2: the phone's code goes on screen and nothing is stored until both the person clicked "Os códigos são iguais" here
-  // and the phone's sealed ack (sent once the code was confirmed there) arrived in the `res` slot; then the extension
-  // acks in `req` and stores the session.
+  // Puts a reply on screen for the click, for at most CONFIRM_TTL. Resolves true on the click, false if the pairing ends.
+  // The pending record is marked `held`: a worker that restarts meanwhile starts over instead of showing the burned QR.
+  const holdForClick = (p: Pending, peer: string, sas: string | undefined, signal: AbortSignal): Promise<boolean> => {
+    const here = pairing!;
+    here.peer = peer;
+    here.sas = sas;
+    deps.clearTimeout(here.timer);
+    here.timer = deps.setTimeout(onPairExpired, CONFIRM_TTL);
+    void store.set("pending", { ...p, held: true }).catch(() => {});
+    const awake = () => {
+      if (signal.aborted || pairing !== here) return;
+      deps.keepAlive?.();
+      deps.setTimeout(awake, KEEP_AWAKE);
+    };
+    awake();
+    notify();
+    return new Promise<boolean>((done) => {
+      here.confirm = () => {
+        here.confirmed = true;
+        notify();
+        done(true);
+      };
+      signal.addEventListener("abort", () => done(false), { once: true });
+    });
+  };
+
+  // v2: the phone's code goes on screen and nothing is stored until both the click here and the phone's sealed ack (sent
+  // once the code was confirmed there) in the `res` slot. Then the extension acks in `req`, and stores the session only
+  // once the phone has taken that ack (the slot is empty again): the phone stores first, so the extension never ends up
+  // paired with a phone that is not. Either side's cancel is sealed into the other's slot.
   const acceptV2 = async (p: Pending, appPub: string, m: string, signal: AbortSignal): Promise<boolean> => {
     const sec = await v2Secrets(p.priv, await importPublic(appPub), p.channel, p.pub, appPub);
     const { key, route } = await v2Keys(sec);
     const plain = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", m, 2);
     if (plain?.t !== "pair" || typeof plain.n !== "string" || pairing?.pending !== p) return false;
-    const here = pairing;
-    const clicked = new Promise<void>((done) => {
-      here.confirm = () => ((here.confirmed = true), done());
-      signal.addEventListener("abort", () => done(), { once: true });
-    });
-    pairing.sas = sec.sas;
-    deps.clearTimeout(pairing.timer);
-    pairing.timer = deps.setTimeout(onPairExpired, CONFIRM_TTL);
-    notify();
-    // Consumed; the v2 phone does not watch this slot, so one try is enough.
-    void deps.fetch(`${p.relay}/v1/c/${p.channel}/pair`, { method: "DELETE", signal: within(signal, WRITE_TIMEOUT) }).catch(() => {});
     const base = `${p.relay}/v1/c/${p.channel}`;
+    const put = async (t: string) => {
+      const blob = await seal(key, p.channel, "req", { t }, undefined, 2);
+      const r = await deps.fetch(`${base}/req`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ blob }),
+        signal: AbortSignal.timeout(WRITE_TIMEOUT),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+    };
+    pairing.tellCancel = () => void put("cancel").catch(() => {});
+    const device = cleanName(plain.n);
+    const clicked = holdForClick(p, device, sec.sas, signal);
+    // Consumed; the v2 phone does not watch this slot, so one try is enough.
+    void deps.fetch(`${base}/pair`, { method: "DELETE", signal: within(signal, WRITE_TIMEOUT) }).catch(() => {});
     const later = backoff();
     while (!signal.aborted) {
       deps.keepAlive?.();
@@ -192,31 +232,50 @@ export const createBackground = (deps: Deps) => {
         if (r.status === 204) continue;
         if (!r.ok) throw new Error(String(r.status));
         const { blob } = await r.json();
-        const ack = typeof blob === "string" ? await open<{ t?: unknown }>(key, p.channel, "res", blob, 2).catch(() => null) : null;
-        if (ack?.t !== "ack") {
+        const msg = typeof blob === "string" ? await open<{ t?: unknown }>(key, p.channel, "res", blob, 2).catch(() => null) : null;
+        if (msg?.t === "cancel") {
+          if (pairing?.pending === p) {
+            pairing.tellCancel = undefined; // it was the phone
+            onPairExpired();
+          }
+          return false;
+        }
+        if (msg?.t !== "ack") {
           await later(String(blob), signal);
           continue;
         }
-        await clicked;
-        if (signal.aborted) return false;
-        const put = await deps.fetch(`${base}/req`, {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ blob: await seal(key, p.channel, "req", { t: "ack" }, undefined, 2) }),
-          signal: within(signal, WRITE_TIMEOUT),
-        });
-        if (!put.ok) throw new Error(String(put.status));
+        if (!(await clicked) || signal.aborted) return false;
+        await put("ack");
+        if (!(await phoneTook(`${base}/req`, signal))) {
+          // The phone never took it: withdraw it, so a late phone does not store a pairing this side drops.
+          await deps.fetch(`${base}/req`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
+          if (pairing?.pending === p) onPairExpired();
+          return false;
+        }
         if (pairing?.pending !== p) return false;
-        const device = cleanName(plain.n);
         await store.set("session", { key, channel: p.channel, relay: p.relay, device, pairedAt: now(), v: 2, route, seq: 0, base: 0 });
         await store.del("pending");
         void deps.fetch(`${base}/res`, { method: "DELETE", signal: AbortSignal.timeout(WRITE_TIMEOUT) }).catch(() => {});
+        pairing.tellCancel = undefined;
         stopPairing();
         notify();
         return true;
       } catch {
         await sleep(RETRY, signal); // relay trouble, or our ack did not go out: the phone's ack is still there
       }
+    }
+    return false;
+  };
+
+  // True once the slot is empty (the phone read and deleted our ack), looking once a second for ACK_BUDGET.
+  const phoneTook = async (url: string, signal: AbortSignal) => {
+    const end = now() + ACK_BUDGET;
+    while (!signal.aborted && now() < end) {
+      try {
+        const r = await deps.fetch(`${url}?wait=0`, { signal: within(signal, WRITE_TIMEOUT) });
+        if (r.status === 204) return true;
+      } catch {}
+      await sleep(BACKOFF, signal);
     }
     return false;
   };
@@ -248,8 +307,10 @@ export const createBackground = (deps: Deps) => {
     void pollPairing(p, ctl.signal);
   };
 
-  // New channel and key (= new QR) while a popup is open to show it; otherwise stop polling.
+  // New channel and key (= new QR) while a popup is open to show it; otherwise stop polling. A v2 phone waiting on the
+  // code is told.
   const onPairExpired = () => {
+    pairing?.tellCancel?.();
     stopPairing();
     if (listeners.size > 0) void startPairing();
     else void store.del("pending").then(notify);
@@ -280,6 +341,12 @@ export const createBackground = (deps: Deps) => {
     if (pairing || starting || (await store.get("session"))) return;
     const p = await store.get("pending");
     if (!p) return;
+    if (p.held) {
+      // The worker restarted while a reply waited for the click: its QR is burned and the click is lost. Start over.
+      await store.del("pending");
+      if (listeners.size > 0) await startPairing();
+      return;
+    }
     if (p.expiresAt > now()) runPairing(p);
     else await store.del("pending");
   };
@@ -518,6 +585,7 @@ export const createBackground = (deps: Deps) => {
       pairExpiresAt: null,
       sas: null,
       confirmed: false,
+      peer: null,
       legacy: !!session && session.v !== 2,
       relay: await relayUrl(),
       tabId: null,
@@ -525,7 +593,10 @@ export const createBackground = (deps: Deps) => {
     };
     if (!session) {
       if (!pairing) return (await store.get("revoked")) ? { ...s, state: "revoked" } : s;
-      if (pairing.sas) return { ...s, state: "confirm", sas: pairing.sas, confirmed: pairing.confirmed === true };
+      if (pairing.peer) {
+        const { peer, sas = null, confirmed = false } = pairing;
+        return { ...s, state: "confirm", peer, sas, confirmed, legacy: !sas };
+      }
       const p = pairing.pending;
       return { ...s, state: "pairing", pairUri: pairUri({ ...p, max: PROTOCOL_MAX }), pairExpiresAt: p.expiresAt };
     }
@@ -616,7 +687,10 @@ export const createBackground = (deps: Deps) => {
         notify();
         return snapshot();
       case "pair:cancel":
-        if (pairing?.sas) await startPairing(); // a new QR: this code is never confirmed
+        if (pairing?.peer) {
+          pairing.tellCancel?.();
+          await startPairing(); // a new QR: this reply is never stored
+        }
         return snapshot();
       case "unpair":
         stopPairing();

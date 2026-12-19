@@ -1,7 +1,8 @@
 // Persistent state for the service worker. IndexedDB because it can hold non-extractable CryptoKeys.
 export const DEFAULT_RELAY = "https://relay.naofoibugfoifeature.com.br";
 
-export type Pending = { priv: CryptoKey; pub: string; channel: string; relay: string; name: string; expiresAt: number };
+// `held`: a reply to this QR is on screen waiting for the click (its pair slot is already burned).
+export type Pending = { priv: CryptoKey; pub: string; channel: string; relay: string; name: string; expiresAt: number; held?: boolean };
 // v2 (`v: 2`): `route` names the per-request channels; `seq` is the number of the next request, `base` the one after the
 // last answered. A v1 session (stored by v0.4.0) has none of them and keeps working unchanged.
 export type Session = {
