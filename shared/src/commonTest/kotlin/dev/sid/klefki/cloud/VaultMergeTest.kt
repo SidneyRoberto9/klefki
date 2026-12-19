@@ -205,4 +205,16 @@ class VaultMergeTest {
         val remote = Vault(groups = listOf(Group("g", "Trabalho", expanded = true, updatedAt = 9)))
         assertEquals(listOf(Group("g", "Trabalho", expanded = false, updatedAt = 9)), merge(local, remote).groups)
     }
+
+    @Test
+    fun anEditMadeAfterADeleteWinsEvenWhenTheAccountIsAheadOfBothClocks() = kotlinx.coroutines.test.runTest {
+        val start = Vault(accounts = listOf(acct("x", 1_000)))
+        fun phone() = dev.sid.klefki.vault.VaultRepository(dev.sid.klefki.testing.FakeSecureStore(dev.sid.klefki.vault.VaultCodec.encode(start))) { 500L }
+        val deleter = phone().also { it.load() }
+        val editor = phone().also { it.load() }
+        deleter.delete("x")
+        editor.updateAccount("x") { it.copy(label = "depois") } // uma hora depois, sem ter visto a exclusão: mesmo carimbo + 1
+        assertEquals(listOf("depois"), merge(deleter.vault.value, editor.vault.value).accounts.map { it.label })
+        assertEquals(listOf("depois"), merge(editor.vault.value, deleter.vault.value).accounts.map { it.label })
+    }
 }

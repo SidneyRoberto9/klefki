@@ -85,13 +85,20 @@ object VaultMerge {
     fun after(previous: Long, now: Long): Long = maxOf(now, minOf(previous, Long.MAX_VALUE - 1) + 1)
 
     /** [after] o carimbo mais novo que [v] tem para a conta ou o grupo [id]: a edição ou a marca de apagado. */
-    fun stampFor(v: Vault, id: String, now: Long): Long = after(
-        maxOf(
-            v.accounts.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
-            v.groups.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
-            v.deleted[id] ?: Long.MIN_VALUE,
-        ),
-        now,
+    fun stampFor(v: Vault, id: String, now: Long): Long = after(newestStamp(v, id), now)
+
+    /**
+     * A marca de apagado de [id] em [now]: o carimbo mais novo que [v] tem para ele, sem o + 1 de [after] (`gone` usa
+     * `>=`). Assim uma edição feita sem ter visto a exclusão, carimbada [after] o mesmo valor, vence mesmo com os
+     * relógios atrás desse carimbo, como venceria com relógios certos. Um carimbo em `Long.MAX_VALUE` (forjado) não sai
+     * mais: nada passa dele.
+     */
+    fun deleteStamp(v: Vault, id: String, now: Long): Long = maxOf(now, newestStamp(v, id))
+
+    private fun newestStamp(v: Vault, id: String) = maxOf(
+        v.accounts.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
+        v.groups.firstOrNull { it.id == id }?.updatedAt ?: Long.MIN_VALUE,
+        v.deleted[id] ?: Long.MIN_VALUE,
     )
 
     /**

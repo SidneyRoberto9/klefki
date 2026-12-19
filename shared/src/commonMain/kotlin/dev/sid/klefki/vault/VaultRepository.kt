@@ -142,9 +142,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         locked = null
     }
 
-    /** Marks [id] deleted, stamped past every stamp [v] holds for it (see [VaultMerge.after]); old marks go by [now]. */
+    /** Marks [id] deleted, stamped at least the newest stamp [v] holds for it (see [VaultMerge.deleteStamp]); old marks go by [now]. */
     private fun tombstone(v: Vault, id: String, now: Long) =
-        VaultMerge.pruneTombstones(v.deleted, now) + (id to VaultMerge.stampFor(v, id, now))
+        VaultMerge.pruneTombstones(v.deleted, now) + (id to VaultMerge.deleteStamp(v, id, now))
 
     // A cancellation that lands after the bytes reach the disk must not leave memory on the old vault: write and publish as one step.
     private suspend fun commit(next: Vault) = withContext(NonCancellable) {
