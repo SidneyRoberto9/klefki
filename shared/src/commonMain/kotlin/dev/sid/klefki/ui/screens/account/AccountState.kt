@@ -45,6 +45,21 @@ data class EditForm(
     private val changed: Boolean
         get() = issuer.trim() != original.issuer || label.trim() != original.label || nickname.trim() != original.nickname.orEmpty()
 
+    /** A pessoa mexeu em algum campo (o que a nuvem muda por baixo da tela não conta). */
+    val touched: Boolean get() = issuerTouched || labelTouched || nicknameTouched
+
+    internal val issuerTouched get() = issuer != original.issuer
+    internal val labelTouched get() = label != original.label
+    internal val nicknameTouched get() = nickname != original.nickname.orEmpty()
+
+    /** O mesmo formulário sobre a conta como ela está agora: o que a pessoa não digitou acompanha a mudança de fundo. */
+    fun rebase(now: Account): EditForm = EditForm(
+        now,
+        issuer = if (issuerTouched) issuer else now.issuer,
+        label = if (labelTouched) label else now.label,
+        nickname = if (nicknameTouched) nickname else now.nickname.orEmpty(),
+    )
+
     /** Salvar fica ligado só com o serviço nomeado e algo diferente do que já está salvo. */
     val canSave: Boolean get() = !issuerMissing && changed
 }
@@ -72,10 +87,11 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
 
     suspend fun save(form: EditForm): Boolean = attempt {
         repo.updateAccount(form.original.id) {
+            // Só o que a pessoa mexeu: o resto fica como está agora (uma fusão da nuvem pode tê-lo mudado).
             it.copy(
-                issuer = form.issuer.trim(),
-                label = form.label.trim(),
-                nickname = form.nickname.trim().ifEmpty { null },
+                issuer = if (form.issuerTouched) form.issuer.trim() else it.issuer,
+                label = if (form.labelTouched) form.label.trim() else it.label,
+                nickname = if (form.nicknameTouched) form.nickname.trim().ifEmpty { null } else it.nickname,
             )
         }
     }

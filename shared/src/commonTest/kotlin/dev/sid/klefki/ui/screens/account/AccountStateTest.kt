@@ -102,6 +102,33 @@ class AccountStateTest {
         assertEquals(listOf(a, b, c), s.accounts().filter { it.groupId == "g1" }.map { it.id })
     }
 
+    // Uma fusão da nuvem muda o apelido enquanto a tela está aberta: quem não digitou nele não o desfaz ao salvar.
+    @Test
+    fun savingLeavesAFieldTheUserDidNotTouchAsTheMergeLeftIt() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        val form = EditForm(s.first(), label = "sid pessoal")
+        s.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { it.copy(nickname = "da nuvem") }) }
+
+        assertTrue(s.account.save(form))
+
+        assertEquals(listOf("sid pessoal", "da nuvem"), listOf(s.first().label, s.first().nickname))
+    }
+
+    @Test
+    fun aBackgroundChangeIsNotAnEditByTheUser() {
+        val old = Account("a", "GitHub", "sid", null, SECRET, HashAlgorithm.SHA1, 6, 30, null, 1L)
+        val changed = old.copy(label = "da nuvem", nickname = "Pessoal")
+        val untouched = EditForm(old)
+        assertFalse(untouched.touched)
+        assertFalse(untouched.rebase(changed).touched)
+        assertEquals("da nuvem", untouched.rebase(changed).label)
+
+        val typed = EditForm(old, nickname = "meu").rebase(changed)
+        assertTrue(typed.touched)
+        assertEquals(listOf("da nuvem", "meu"), listOf(typed.label, typed.nickname))
+    }
+
     @Test
     fun aBlankNicknameClearsIt() = runTest {
         val s = setup()

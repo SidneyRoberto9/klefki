@@ -26,6 +26,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -355,6 +356,21 @@ class AccountScreensTest {
         assertEquals(Route.EditAccount(f.id("GitHub")), f.app.route.value)
         onNodeWithText("Descartar").performClick()
         waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aBackgroundChangeDoesNotMakeBackAskToDiscard() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EditAccount(f.id("GitHub")))
+        show(f)
+        runBlocking { f.app.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { if (it.issuer == "GitHub") it.copy(label = "da nuvem") else it }) } }
+        waitForIdle()
+        onNode(hasFieldLabel("Conta")).assertTextContains("da nuvem")
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        onNodeWithText("Descartar o que digitou?").assertDoesNotExist()
         assertEquals(Route.Codes, f.app.route.value)
         f.scope.cancel()
     }
