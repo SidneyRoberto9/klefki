@@ -77,6 +77,7 @@ test("unpairing asks first and explains that the phone is where the pairing is r
   assert.match(text(), /Ajustes › Computadores pareados/);
   await click(button("Voltar"));
   assert.match(text(), /Nenhum pedido aberto/);
+  assert.equal(focused.at(-1), "Desparear", "the focus the replaced Voltar took with it goes back to the button that opened the question");
   assert.equal(sent.filter((m) => m.type === "unpair").length, 0);
   await click(button("Desparear"));
   await click(button("Desparear"));

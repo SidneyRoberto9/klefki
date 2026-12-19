@@ -10,6 +10,7 @@ const status = document.getElementById("status")!; // the live region: what a st
 let shown = "";
 let tick: number | undefined;
 let confirming = false; // "Desparear" was pressed and the confirmation is on screen
+let backFromConfirm = false; // "Voltar" was pressed: the focus goes back to the button that opened the question
 const FRESH_MS = 10 * 60_000; // a pairing this young still shows "Não foi você?"
 const NEEDS_ACTION = new Set<PopupState>(["unpaired", "expired", "nomatch", "notfilled", "nofield", "offline"]);
 
@@ -119,6 +120,7 @@ const views = (s: Snapshot): Kid[] => {
           el("p", "sub", UNPAIR_NOTE),
           button("Voltar", "secondary", () => {
             confirming = false;
+            backFromConfirm = true;
             void refresh();
           }),
           button("Desparear", "danger", async () => {
@@ -211,7 +213,8 @@ const refresh = async () => {
   status.textContent = [...body.querySelectorAll(".title, .sub")].map((n) => n.textContent).join(". ");
   // The new state is announced by the live region (#body); a state that waits for a click also gets the focus, which the
   // replaced buttons took with them. The confirmation puts it on "Voltar", the safe answer.
-  if (NEEDS_ACTION.has(s.state) || confirming) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
+  if (NEEDS_ACTION.has(s.state) || confirming || backFromConfirm) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
+  backFromConfirm = false;
 };
 
 // The open port tells the service worker a popup is showing (it keeps renewing the QR) and pings on every change.
