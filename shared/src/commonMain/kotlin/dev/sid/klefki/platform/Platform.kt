@@ -27,6 +27,12 @@ interface Platform {
     val deviceName: String
     val isAndroid13OrNewer: Boolean
     val appVersion: String
+
+    /**
+     * How long a message the person may need to act on (an Undo) should stay, given the [baseMillis] the design asks for:
+     * longer, or without limit, when the system says an accessibility service needs more time.
+     */
+    fun accessibleTimeoutMillis(baseMillis: Long): Long
 }
 
 interface Biometric {

@@ -260,4 +260,8 @@ class FakePlatform(
     override val deviceName: String = "Pixel de teste",
     override val isAndroid13OrNewer: Boolean = true,
     override val appVersion: String = "1.0.0",
-) : Platform
+    /** What the accessibility settings make of a timeout; the default leaves it alone. */
+    private val accessibleTimeout: (Long) -> Long = { it },
+) : Platform {
+    override fun accessibleTimeoutMillis(baseMillis: Long) = accessibleTimeout(baseMillis)
+}

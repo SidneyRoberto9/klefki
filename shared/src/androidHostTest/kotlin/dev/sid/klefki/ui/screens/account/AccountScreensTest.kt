@@ -87,9 +87,8 @@ private val SEED = listOf(
     "Discord" to "sidroberto",
 )
 
-private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? = null) {
+private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? = null, val platform: FakePlatform = FakePlatform()) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val platform = FakePlatform()
     val visible = MutableStateFlow(true)
     val time = TestTimeSource()
     val app: AppState
@@ -793,6 +792,24 @@ class AccountScreensTest {
         mainClock.advanceTimeBy(50)
         onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(8_000)
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
+        mainClock.advanceTimeBy(600)
+        onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)
+        f.scope.cancel()
+    }
+
+    // Com um serviço de acessibilidade que pede mais tempo, o Desfazer fica pelo tempo que o sistema recomenda.
+    @Test
+    fun theUndoSnackbarStaysAsLongAsAccessibilityRecommends() = runComposeUiTest {
+        val f = Fixture(platform = FakePlatform(accessibleTimeout = { it * 3 }))
+        show(f, reduceMotion = false)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        runBlocking { f.app.account.delete(f.id("GitHub")) }
+        mainClock.advanceTimeBy(50)
+        mainClock.advanceTimeBy(8_600)
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
+        mainClock.advanceTimeBy(15_500)
         onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(600)
         onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)
