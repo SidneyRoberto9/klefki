@@ -118,7 +118,10 @@ const views = (s: Snapshot): Kid[] => {
       return [
         el("p", "title", "Confira se o código no celular é o mesmo"),
         el("p", "sas", `${sas.slice(0, 3)} ${sas.slice(3)}`),
-        el("p", "sub", "Confirme no celular para concluir. Se o código for outro, cancele lá."),
+        ...(s.confirmed
+          ? [el("p", "sub", "Confirme também no celular para concluir.")]
+          : [button("Os códigos são iguais", "primary", act({ type: "pair:confirm" }))]),
+        button("Cancelar", "secondary", act({ type: "pair:cancel" })),
       ];
     }
     case "revoked":
@@ -151,6 +154,7 @@ const views = (s: Snapshot): Kid[] => {
         el("p", "title", "Nenhum pedido aberto"),
         el("p", "sub", "Quando uma página pedir o código, o pedido aparece aqui."),
         el("div", "device", icon("phone"), `Pareado com ${s.device ?? "o celular"}`, el("span", "when", `em ${d.getDate()} ${month[d.getMonth()]}`)),
+        ...(s.legacy ? [el("p", "hint", "Pareamento sem código de confirmação. Atualize o Klefki no celular e pareie de novo.")] : []),
         ...(fresh ? [el("p", "sub", "Não foi você? ", notYou, ".")] : []),
         button("Desparear", "ghost", askUnpair),
       ];
@@ -227,7 +231,7 @@ const refresh = async () => {
   status.textContent = [...body.querySelectorAll(".title, .sub")].map((n) => n.textContent).join(". ");
   // The new state is announced by the live region (#body); a state that waits for a click also gets the focus, which the
   // replaced buttons took with them. The confirmation puts it on "Voltar", the safe answer.
-  if (NEEDS_ACTION.has(s.state) || confirming || backFromConfirm) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
+  if (NEEDS_ACTION.has(s.state) || (s.state === "confirm" && !s.confirmed) || confirming || backFromConfirm) (body.querySelector("button.bt") as HTMLButtonElement | null)?.focus();
   backFromConfirm = false;
 };
 

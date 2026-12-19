@@ -22,6 +22,8 @@ export type Snapshot = {
   pairUri: string | null; // `pairing`: klefki://pair?... shown as QR
   pairExpiresAt: number | null; // `pairing`: epoch ms when the QR is replaced
   sas: string | null; // `confirm`: the 6 digits both screens show
+  confirmed: boolean; // `confirm`: "Os códigos são iguais" was clicked here; waiting for the phone
+  legacy: boolean; // paired with protocol v1 (an app before v0.5.0): no confirmation code was shown
   relay: string; // relay used for the NEXT pairing
   tabId: number | null; // tab that owns the open request
   moved: boolean; // `notfilled`: the tab left the request origin (otherwise there was no free field to fill)
@@ -32,6 +34,8 @@ export type Snapshot = {
 export type Message =
   | { type: "state"; tabId?: number }
   | { type: "pair:start" }
+  | { type: "pair:confirm" } // v2: the person saw the same code on both screens
+  | { type: "pair:cancel" } // v2: the codes differ, or the person gave up: new QR
   | { type: "unpair" }
   | { type: "request"; tabId?: number; origin: string }
   | { type: "retry" }

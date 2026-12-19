@@ -75,7 +75,15 @@ export const createBackground = (deps: Deps) => {
   const { store, now } = deps;
   const listeners = new Set<() => void>();
   const fields = new Map<number, boolean>(); // tabId -> the content script found an OTP field
-  let pairing: { pending: Pending; ctl: AbortController; timer: unknown; sas?: string } | null = null;
+  // v2: `sas` is on screen; `confirm` resolves on "Os códigos são iguais" (`confirmed` once clicked).
+  let pairing: {
+    pending: Pending;
+    ctl: AbortController;
+    timer: unknown;
+    sas?: string;
+    confirm?: () => void;
+    confirmed?: boolean;
+  } | null = null;
   let starting: Promise<void> | null = null;
   let cur: Req | null = null;
   let seq = 0;
@@ -156,13 +164,19 @@ export const createBackground = (deps: Deps) => {
     }
   };
 
-  // v2: the phone's code goes on screen and nothing is stored until the phone's sealed ack (sent once the person confirmed
-  // the code there) arrives in the `res` slot; then the extension acks in `req` and stores the session.
+  // v2: the phone's code goes on screen and nothing is stored until both the person clicked "Os códigos são iguais" here
+  // and the phone's sealed ack (sent once the code was confirmed there) arrived in the `res` slot; then the extension
+  // acks in `req` and stores the session.
   const acceptV2 = async (p: Pending, appPub: string, m: string, signal: AbortSignal): Promise<boolean> => {
     const sec = await v2Secrets(p.priv, await importPublic(appPub), p.channel, p.pub, appPub);
     const { key, route } = await v2Keys(sec);
     const plain = await open<{ t?: unknown; n?: unknown }>(key, p.channel, "pair", m, 2);
     if (plain?.t !== "pair" || typeof plain.n !== "string" || pairing?.pending !== p) return false;
+    const here = pairing;
+    const clicked = new Promise<void>((done) => {
+      here.confirm = () => ((here.confirmed = true), done());
+      signal.addEventListener("abort", () => done(), { once: true });
+    });
     pairing.sas = sec.sas;
     deps.clearTimeout(pairing.timer);
     pairing.timer = deps.setTimeout(onPairExpired, CONFIRM_TTL);
@@ -183,6 +197,8 @@ export const createBackground = (deps: Deps) => {
           await later(String(blob), signal);
           continue;
         }
+        await clicked;
+        if (signal.aborted) return false;
         const put = await deps.fetch(`${base}/req`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
@@ -501,13 +517,15 @@ export const createBackground = (deps: Deps) => {
       pairUri: null,
       pairExpiresAt: null,
       sas: null,
+      confirmed: false,
+      legacy: !!session && session.v !== 2,
       relay: await relayUrl(),
       tabId: null,
       moved: false,
     };
     if (!session) {
       if (!pairing) return (await store.get("revoked")) ? { ...s, state: "revoked" } : s;
-      if (pairing.sas) return { ...s, state: "confirm", sas: pairing.sas };
+      if (pairing.sas) return { ...s, state: "confirm", sas: pairing.sas, confirmed: pairing.confirmed === true };
       const p = pairing.pending;
       return { ...s, state: "pairing", pairUri: pairUri({ ...p, max: PROTOCOL_MAX }), pairExpiresAt: p.expiresAt };
     }
@@ -592,6 +610,13 @@ export const createBackground = (deps: Deps) => {
       case "pair:start":
         await resumePairing();
         if (!pairing && !(await store.get("session"))) await startPairing();
+        return snapshot();
+      case "pair:confirm":
+        pairing?.confirm?.();
+        notify();
+        return snapshot();
+      case "pair:cancel":
+        if (pairing?.sas) await startPairing(); // a new QR: this code is never confirmed
         return snapshot();
       case "unpair":
         stopPairing();

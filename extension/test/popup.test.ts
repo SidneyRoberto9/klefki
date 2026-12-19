@@ -12,7 +12,7 @@ const focused: string[] = [];
 let ping: () => void = () => {};
 let snapshot: Record<string, unknown>;
 const base = {
-  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null,
+  state: "unpaired", device: null, pairedAt: null, site: null, deadline: null, pairUri: null, pairExpiresAt: null, sas: null, confirmed: false, legacy: false,
   relay: "https://relay.test", tabId: null, moved: false,
 };
 snapshot = { ...base };
@@ -111,11 +111,26 @@ test("a state that needs an action moves focus to its first button; a passive on
   assert.deepEqual(focused, []);
 });
 
-test("v2: the phone's code is shown in two groups of three and announced", async () => {
+test("v2: the phone's code is shown in two groups of three, and confirmed here with a click", async () => {
   await show({ state: "confirm", sas: "451140" });
   assert.match(text(), /Confira se o código no celular é o mesmo/);
   assert.equal(body().querySelector(".sas")?.textContent, "451 140");
-  assert.match(document.getElementById("status")!.textContent ?? "", /Confirme no celular/);
+  assert.deepEqual(focused, ["Os códigos são iguais"]);
+  await click(button("Os códigos são iguais"));
+  assert.ok(sent.some((m) => m.type === "pair:confirm"));
+  await show({ state: "confirm", sas: "451140", confirmed: true });
+  assert.equal(button("Os códigos são iguais"), undefined);
+  assert.match(document.getElementById("status")!.textContent ?? "", /Confirme também no celular/);
+  await click(button("Cancelar"));
+  assert.ok(sent.some((m) => m.type === "pair:cancel"));
+});
+
+test("a v1 pairing warns that it has no confirmation code", async () => {
+  await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now(), legacy: true });
+  assert.match(text(), /sem código de confirmação/);
+  assert.match(text(), /Atualize o Klefki no celular/);
+  await show({ state: "idle", device: "Pixel 8", pairedAt: Date.now(), legacy: false });
+  assert.doesNotMatch(text(), /sem código de confirmação/);
 });
 
 test("v2: a pairing removed on the phone says so and offers to pair again", async () => {

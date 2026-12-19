@@ -21,7 +21,7 @@ const say = (text: string, invalid: boolean) => {
 const load = async () => {
   const s = await send<Snapshot>({ type: "state" });
   input.value = s.relay;
-  paired.textContent = s.device ? `${s.device}, pareado` : "Nenhum celular pareado.";
+  paired.textContent = s.device ? `${s.device}, pareado${s.legacy ? " sem código de confirmação" : ""}` : "Nenhum celular pareado.";
   forget.hidden = !s.device;
   $("unpair-note").textContent = s.device ? UNPAIR_NOTE : "";
 };

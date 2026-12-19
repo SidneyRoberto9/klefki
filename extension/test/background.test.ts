@@ -841,6 +841,7 @@ const pairV2 = async () => {
   await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
   const phone = await phonePairsV2(e);
   await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
   await phoneAcks(e, phone);
   await waitState(e, "idle");
   return { e, phone };
@@ -875,6 +876,12 @@ test("v2: the popup shows the phone's code and nothing is stored until the phone
   assert.equal(await e.store.get("session"), undefined);
   await until(() => !e.relay.slots.has(`${phone.channel}/pair`), "pair slot emptied");
   await phoneAcks(e, phone);
+  await settle(30);
+  assert.equal((await state(e)).state, "confirm", "the phone's ack alone does not pair");
+  assert.equal(await e.store.get("session"), undefined);
+  assert.equal(e.relay.slots.has(`${phone.channel}/req`), false, "no ack from the extension before its own click");
+  assert.equal((await state(e)).confirmed, false);
+  await e.bg.handle({ type: "pair:confirm" });
   await waitState(e, "idle");
   assert.equal((await state(e)).device, "Pixel 8");
   assert.equal((await e.store.get("session"))?.v, 2);
@@ -974,5 +981,41 @@ test("v2: a request survives a worker restart on its own channel", async () => {
   await answerV2(e, phone, ch, { t: "code", id, c: "482913" });
   await until(() => e.sent.some((x) => x.msg.type === "fill"), "fill");
   assert.equal(e.relay.count("PUT", "req"), puts);
+});
+
+test("v2: confirming in the popup first still waits for the phone's ack", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await e.bg.handle({ type: "pair:confirm" });
+  assert.equal((await state(e)).confirmed, true);
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+  await phoneAcks(e, phone);
+  await waitState(e, "idle");
+});
+
+test("v2: Cancelar in the popup stores nothing, sends no ack and shows a new QR", async () => {
+  const e = setup();
+  await e.bg.handle({ type: "pair:start" });
+  await until(() => e.relay.count("GET", "pair") > 0, "pair long-poll");
+  const phone = await phonePairsV2(e);
+  await waitState(e, "confirm");
+  await phoneAcks(e, phone);
+  const s = (await e.bg.handle({ type: "pair:cancel" })) as Snapshot;
+  assert.equal(s.state, "pairing");
+  assert.notEqual(parsePairUri(s.pairUri!).channel, phone.channel);
+  await settle(30);
+  assert.equal(await e.store.get("session"), undefined);
+  assert.equal(e.relay.slots.has(`${phone.channel}/req`), false);
+});
+
+test("a v1 pairing is flagged as having no confirmation code; a v2 one is not", async () => {
+  const { e } = await pair();
+  assert.equal((await state(e)).legacy, true);
+  const v2 = await pairV2();
+  assert.equal((await state(v2.e)).legacy, false);
 });
 
