@@ -6,10 +6,12 @@ import dev.sid.klefki.model.params
 import dev.sid.klefki.totp.Totp
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -217,9 +219,11 @@ class RequestHandler(
      * v1 (QR sem `p=2`): grava o slot `pair` e espera a extensão consumi-lo (o slot some). Passada a janela ([pairWindow])
      * o slot é apagado e o resultado é [PairResult.Expired]. [confirm] não é chamado.
      *
-     * v2: grava o slot `pair` e chama [confirm] com o código de 6 dígitos, que a extensão mostra também; false =
-     * [PairResult.Cancelled]. Confirmado, manda o ack selado no slot `res` e só grava o computador quando o ack da
-     * extensão (depois do clique "Os códigos são iguais" no popup) chega no slot `req` (até [ackWindow]; senão [PairResult.Expired]).
+     * v2: grava o slot `pair` e chama [confirm] com o código de 6 dígitos, que a extensão mostra também; false (ou um
+     * "cancel" da extensão no slot `req`) = [PairResult.Cancelled], e um "cancel" selado vai para a extensão no `res`.
+     * Confirmado, manda o ack selado no slot `res` e só grava o computador quando o ack da extensão (depois do clique
+     * "Os códigos são iguais" no popup) chega no slot `req` e é apagado de lá (até [ackWindow]; senão [PairResult.Expired]).
+     * Uma falha de rede sai como exceção; repetir com o mesmo QR mostra o mesmo código.
      */
     suspend fun pair(info: PairInfo, deviceName: String, confirm: suspend (sas: String) -> Boolean = { true }): PairResult {
         if (info.max >= 2) return pairV2(info, deviceName, confirm)
@@ -241,32 +245,74 @@ class RequestHandler(
         return PairResult.Expired
     }
 
+    // v2: a chave do último QR. "Tentar de novo" com o mesmo QR reusa a chave, e com ela o código que a extensão já mostra.
+    private var lastV2: Pair<String, EcKeyPair>? = null
+
     private suspend fun pairV2(info: PairInfo, deviceName: String, confirm: suspend (sas: String) -> Boolean): PairResult {
-        val mine = PairingCrypto.generateKeyPair()
+        val qr = info.channel + info.extensionPub
+        val mine = lastV2?.takeIf { it.first == qr }?.second ?: PairingCrypto.generateKeyPair().also { lastV2 = qr to it }
         val s = PairingCrypto.v2Secrets(mine, info.extensionPub, info.channel, info.extensionPub, mine.publicB64)
         val plain = Messages.json.encodeToString(PairPlain.serializer(), PairPlain("pair", deviceName))
         val sealed = PairingCrypto.seal(s.key, info.channel, Slot.PAIR, plain, v = 2)
         val body = Messages.json.encodeToString(PairMsg.serializer(), PairMsg(2, mine.publicB64, sealed))
         relay.put(info.relay, info.channel, Slot.PAIR, b64u.encode(body.encodeToByteArray()))
-        if (!confirm(s.sas)) {
+        val tell = suspend { t: String -> quietly { relay.put(info.relay, info.channel, Slot.RES, PairingCrypto.seal(s.key, info.channel, Slot.RES, t, v = 2)) } }
+        val fromExtension = suspend {
+            relay.get(info.relay, info.channel, Slot.REQ, 0)?.let { runCatching { PairingCrypto.open(s.key, info.channel, Slot.REQ, it, v = 2) }.getOrNull() }
+        }
+        // O código fica na tela até a resposta aqui ou um "cancel" da extensão (Cancelar ou fim do tempo lá).
+        val same = coroutineScope {
+            val answer = async { confirm(s.sas) }
+            val watch = async {
+                while (runCatching { fromExtension() }.getOrNull() != CANCEL) delay(pairPoll)
+                null
+            }
+            select<Boolean?> {
+                answer.onAwait { it }
+                watch.onAwait { it }
+            }.also { answer.cancel(); watch.cancel() }
+        }
+        if (same != true) {
             quietly { relay.delete(info.relay, info.channel, Slot.PAIR) }
+            if (same == null) quietly { relay.delete(info.relay, info.channel, Slot.REQ) } else tell(CANCEL)
+            lastV2 = null
             return PairResult.Cancelled
         }
         relay.put(info.relay, info.channel, Slot.RES, PairingCrypto.seal(s.key, info.channel, Slot.RES, ACK, v = 2))
+        // A extensão grava só quando o ack dela some do slot req: este lado grava só depois de apagá-lo de fato.
+        // A janela conta pelo relógio e pelas pausas, o que acabar primeiro (um repasse lento não a estica).
+        val start = nowMillis()
         var waited = Duration.ZERO
+        var acked = false
         while (true) {
-            val blob = relay.get(info.relay, info.channel, Slot.REQ, 0)
-            if (blob != null && runCatching { PairingCrypto.open(s.key, info.channel, Slot.REQ, blob, v = 2) }.getOrNull() == ACK) {
-                quietly { relay.delete(info.relay, info.channel, Slot.REQ) }
-                val computer = Computer(info.channel, info.name, info.relay, b64u.encode(s.key), nowMillis(), routeKeyB64 = b64u.encode(s.route))
-                repo.addComputer(computer)
-                return PairResult.Paired(computer)
+            try {
+                when (if (acked) ACK else fromExtension()) {
+                    ACK -> {
+                        acked = true
+                        relay.delete(info.relay, info.channel, Slot.REQ)
+                        lastV2 = null
+                        val computer = Computer(info.channel, info.name, info.relay, b64u.encode(s.key), nowMillis(), routeKeyB64 = b64u.encode(s.route))
+                        repo.addComputer(computer)
+                        return PairResult.Paired(computer)
+                    }
+                    CANCEL -> {
+                        quietly { relay.delete(info.relay, info.channel, Slot.REQ) }
+                        quietly { relay.delete(info.relay, info.channel, Slot.RES) }
+                        lastV2 = null
+                        return PairResult.Cancelled
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Repasse fora do ar por um instante: tenta de novo dentro da janela.
             }
-            if (waited >= ackWindow) break
+            if (waited >= ackWindow || nowMillis() - start >= ackWindow.inWholeMilliseconds) break
             delay(pairPoll)
             waited += pairPoll
         }
-        quietly { relay.delete(info.relay, info.channel, Slot.RES) }
+        tell(CANCEL) // no lugar do ack: a extensão para de esperar
+        lastV2 = null
         return PairResult.Expired
     }
 
@@ -284,5 +330,6 @@ class RequestHandler(
         const val CLOCK_MARGIN_MILLIS = 50L
         const val TOMBSTONE_MILLIS = 30L * 24 * 60 * 60 * 1_000
         const val ACK = """{"t":"ack"}"""
+        const val CANCEL = """{"t":"cancel"}"""
     }
 }

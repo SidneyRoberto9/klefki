@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.io.encoding.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -27,6 +28,7 @@ private class FakeRelay : RelayClient {
     val deleted = mutableListOf<Pair<String, Slot>>()
     val brokenRelays = mutableSetOf<String>()
     var failDeletes = false
+    var getDelay = 0L
 
     private fun check(relay: String) {
         if (relay in brokenRelays) throw RelayException(503)
@@ -38,6 +40,7 @@ private class FakeRelay : RelayClient {
     }
 
     override suspend fun get(relay: String, channel: String, slot: Slot, waitSeconds: Int): String? {
+        if (getDelay > 0) delay(getDelay)
         check(relay)
         return slots[channel to slot]
     }
@@ -287,7 +290,15 @@ class RequestHandlerTest {
     private fun stored(e: Env) = e.repo.vault.value.computers.singleOrNull { it.channel == v2.channel }
 
     // Faz o papel da extensão v2: lê o slot pair, confere o SAS, espera o ack do celular e devolve o dela.
-    private suspend fun TestScope.extensionV2(e: Env, info: PairInfo, ext: EcKeyPair, sas: CompletableDeferred<String>, ack: Boolean = true, clickAfter: Long = 0) = launch {
+    private suspend fun TestScope.extensionV2(
+        e: Env,
+        info: PairInfo,
+        ext: EcKeyPair,
+        sas: CompletableDeferred<String>,
+        ack: Boolean = true,
+        clickAfter: Long = 0,
+        reply: String = """{"t":"ack"}""",
+    ) = launch {
         var blob: String? = null
         while (blob == null) {
             delay(100)
@@ -306,8 +317,18 @@ class RequestHandlerTest {
         }
         assertEquals("""{"t":"ack"}""", PairingCrypto.open(s.key, info.channel, Slot.RES, phoneAck, v = 2))
         delay(clickAfter) // the person still has to click "Os códigos são iguais" in the popup
-        if (ack) e.relay.slots[info.channel to Slot.REQ] = PairingCrypto.seal(s.key, info.channel, Slot.REQ, """{"t":"ack"}""", v = 2)
+        if (ack) e.relay.slots[info.channel to Slot.REQ] = PairingCrypto.seal(s.key, info.channel, Slot.REQ, reply, v = 2)
     }
+
+    // The sealed message the phone left in `res` for the extension, opened with the key the extension derives.
+    private suspend fun resForExtension(e: Env, info: PairInfo, ext: EcKeyPair, phonePub: String): String? {
+        val blob = e.relay.slots[info.channel to Slot.RES] ?: return null
+        val s = PairingCrypto.v2Secrets(ext, phonePub, info.channel, ext.publicB64, phonePub)
+        return PairingCrypto.open(s.key, info.channel, Slot.RES, blob, v = 2)
+    }
+
+    private fun phonePub(e: Env, info: PairInfo) =
+        Messages.json.decodeFromString(PairMsg.serializer(), b64u.decode(e.relay.slots[info.channel to Slot.PAIR]!!).decodeToString()).k
 
     @Test
     fun v2PairingShowsTheSameSasAndStoresOnlyAfterTheExtensionAcks() = runTest {
@@ -340,14 +361,99 @@ class RequestHandlerTest {
     }
 
     @Test
-    fun v2PairingThatTheUserCancelsStoresNothingAndSendsNoAck() = runTest {
+    fun v2PairingThatTheUserCancelsStoresNothingAndTellsTheExtension() = runTest {
         val e = env(computers = emptyList())
         val ext = PairingCrypto.generateKeyPair()
         val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
-        assertEquals(PairResult.Cancelled, e.handler.pair(info, "Pixel") { false })
+        var pub = ""
+        assertEquals(PairResult.Cancelled, e.handler.pair(info, "Pixel") { pub = phonePub(e, info); false })
         assertTrue(e.repo.vault.value.computers.isEmpty())
         assertNull(e.relay.slots[info.channel to Slot.PAIR])
-        assertNull(e.relay.slots[info.channel to Slot.RES])
+        assertEquals("""{"t":"cancel"}""", resForExtension(e, info, ext, pub), "a cancel, never an ack")
+    }
+
+    @Test
+    fun v2PairingEndsWhenTheExtensionCancelsWhileTheCodeIsOnScreen() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        launch {
+            delay(3_000)
+            val k = phonePub(e, info)
+            val s = PairingCrypto.v2Secrets(ext, k, info.channel, ext.publicB64, k)
+            e.relay.slots[info.channel to Slot.REQ] = PairingCrypto.seal(s.key, info.channel, Slot.REQ, """{"t":"cancel"}""", v = 2)
+        }
+        val result = e.handler.pair(info, "Pixel") { CompletableDeferred<Boolean>().await() } // nobody answers on the phone
+        assertEquals(PairResult.Cancelled, result)
+        assertTrue(testScheduler.currentTime < 10_000)
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+        assertNull(e.relay.slots[info.channel to Slot.RES], "no ack goes out")
+    }
+
+    @Test
+    fun v2PairingEndsWhenTheExtensionCancelsInsteadOfAcking() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        extensionV2(e, info, ext, CompletableDeferred(), clickAfter = 2_000, reply = """{"t":"cancel"}""")
+        assertEquals(PairResult.Cancelled, e.handler.pair(info, "Pixel") { true })
+        assertTrue(testScheduler.currentTime < 10_000)
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+    }
+
+    @Test
+    fun retryingTheSameQrAfterANetworkErrorShowsTheSameCode() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        var first = ""
+        assertFailsWith<RelayException> {
+            e.handler.pair(info, "Pixel") { sas ->
+                first = sas
+                e.relay.brokenRelays += "http://relay" // the ack cannot go out
+                true
+            }
+        }
+        e.relay.brokenRelays.clear()
+        var second = ""
+        e.handler.pair(info, "Pixel") { sas -> second = sas; false }
+        assertEquals(first, second, "the extension still shows the code from the first scan")
+    }
+
+    @Test
+    fun v2PairingRidesOutABriefRelayOutageWhileWaitingForTheExtensionsAck() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        extensionV2(e, info, ext, CompletableDeferred(), clickAfter = 1_000)
+        launch {
+            while (e.relay.slots[info.channel to Slot.RES] == null) delay(10)
+            e.relay.brokenRelays += "http://relay"
+            delay(3_000)
+            e.relay.brokenRelays.clear()
+        }
+        assertIs<PairResult.Paired>(e.handler.pair(info, "Pixel") { true })
+    }
+
+    @Test
+    fun v2PairingStoresNothingUntilTheExtensionsAckIsTakenFromTheRelay() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        extensionV2(e, info, ext, CompletableDeferred())
+        e.relay.failDeletes = true // the extension stores only once its ack is gone: the phone must not store before that
+        assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel") { true })
+        assertTrue(e.repo.vault.value.computers.isEmpty())
+    }
+
+    @Test
+    fun theAckWindowFollowsTheClockNotJustTheSleeps() = runTest {
+        val e = env(computers = emptyList())
+        val ext = PairingCrypto.generateKeyPair()
+        val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
+        e.relay.getDelay = 5_000 // a slow relay: each look costs 5 s on top of the 1 s pause
+        assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel") { true })
+        assertTrue(testScheduler.currentTime < 80_000, "took ${testScheduler.currentTime} ms")
     }
 
     @Test
@@ -356,10 +462,11 @@ class RequestHandlerTest {
         val ext = PairingCrypto.generateKeyPair()
         val info = PairInfo("http://relay", "pAAAAAAAAAAAAAAAAAAAAA", ext.publicB64, "Chrome", max = 2)
         val job = extensionV2(e, info, ext, CompletableDeferred(), ack = false)
-        assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel") { true })
+        var pub = ""
+        assertEquals(PairResult.Expired, e.handler.pair(info, "Pixel") { pub = phonePub(e, info); true })
         job.join()
         assertTrue(e.repo.vault.value.computers.isEmpty())
-        assertNull(e.relay.slots[info.channel to Slot.RES])
+        assertEquals("""{"t":"cancel"}""", resForExtension(e, info, ext, pub), "the extension is told to stop waiting")
     }
 
     @Test
