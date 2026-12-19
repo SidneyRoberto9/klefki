@@ -104,7 +104,7 @@ internal fun Footer(content: @Composable ColumnScope.() -> Unit) = Column(
 
 internal const val WORDS_WARNING_TITLE = "Cuidado com estas palavras"
 internal const val WORDS_WARNING_BODY =
-    "Quem tiver estas 12 palavras lê os seus códigos na nuvem e pode apagá-la. Guarde fora do celular e fora da nuvem das suas senhas."
+    "Quem tiver estas 12 palavras consegue abrir a sua cópia na nuvem. Guarde-as fora do celular, em um lugar só seu."
 
 // Salvar ou copiar as palavras pede um aviso antes, uma vez por tela.
 @Composable

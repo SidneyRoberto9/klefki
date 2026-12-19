@@ -54,7 +54,7 @@ class ImportersTest {
             listOf(
                 Skipped("H · h", "HOTP não é suportado"),
                 Skipped("S · s", "Steam não é suportado"),
-                Skipped("X · seven", "7 dígitos não é suportado"),
+                Skipped("X · seven", "7 dígitos não são suportados"),
                 Skipped("Y · fast", "período de 15 s não é suportado"),
                 Skipped("Z · md5", "algoritmo MD5 não é suportado"),
                 Skipped("W · nokey", "chave secreta inválida"),
@@ -99,7 +99,7 @@ class ImportersTest {
             listOf(
                 Skipped("Counter", "HOTP não é suportado"),
                 Skipped("Valve · gabe", "Steam não é suportado"),
-                Skipped("Seven · x", "7 dígitos não é suportado"),
+                Skipped("Seven · x", "7 dígitos não são suportados"),
             ),
             read(ImportSource.Json(json.encodeToByteArray())).getOrThrow().skipped,
         )
@@ -149,7 +149,7 @@ class ImportersTest {
         assertEquals(
             listOf(
                 Skipped("Beta · bob", "HOTP não é suportado"),
-                Skipped("Gama · carol", "7 dígitos não é suportado"),
+                Skipped("Gama · carol", "7 dígitos não são suportados"),
                 Skipped("Linha 5", "formato não reconhecido"),
                 Skipped("Delta · dave", "período de 15 s não é suportado"),
                 Skipped("Eta · x", "sem chave secreta"),

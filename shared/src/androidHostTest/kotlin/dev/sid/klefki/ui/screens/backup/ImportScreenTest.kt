@@ -135,7 +135,7 @@ class ImportScreenTest {
 
         onNodeWithText("Importar 12 contas").performClick()
         waitForText("Importação concluída")
-        listOf("Origem", "Backup do Klefki", "Importadas", "12", "Ignoradas", "2 · já existiam", "Arquivo", "klefki-2026-12-14.totp")
+        listOf("Origem", "Backup do Klefki", "Importadas", "12", "Já existiam", "2", "Arquivo", "klefki-2026-12-14.totp")
             .forEach { onNodeWithText(it).assertExists() }
         assertEquals(14, f.app.repo.vault.value.accounts.size)
         capture("import-6-5-done")
@@ -229,19 +229,19 @@ class ImportScreenTest {
         val f = Fixture(Route.Import)
         f.app.pendingImport = ImportReport(
             listOf(parsedOf(1)),
-            listOf(Skipped("Valve · gabe", "Steam não é suportado"), Skipped("Acme · x", "7 dígitos não é suportado")),
+            listOf(Skipped("Valve · gabe", "Steam não é suportado"), Skipped("Acme · x", "7 dígitos não são suportados")),
             Batch(1, 3),
         )
         show(f)
         listOf(
             "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
-            "Acme · x", "7 dígitos não é suportado",
+            "Acme · x", "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         onNodeWithText("Importar 1 conta").performClick()
         waitForText("Importação concluída")
         listOf(
             "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
-            "7 dígitos não é suportado",
+            "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         f.scope.cancel()
     }

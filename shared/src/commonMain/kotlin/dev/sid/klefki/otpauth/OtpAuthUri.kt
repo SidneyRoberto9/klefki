@@ -9,7 +9,14 @@ sealed class OtpAuthError(message: String) : Exception(message) {
     data object Hotp : OtpAuthError("Não foi possível usar contas HOTP.")
     data object MissingSecret : OtpAuthError("Não foi possível encontrar a chave secreta.")
     data object BadSecret : OtpAuthError("Não foi possível ler a chave secreta.")
-    data class BadParameter(val name: String) : OtpAuthError("Não foi possível usar o parâmetro $name.")
+    data class BadParameter(val name: String) : OtpAuthError("Não foi possível usar o parâmetro ${parameterLabel(name)}.")
+}
+
+private fun parameterLabel(name: String) = when (name) {
+    "digits" -> "dígitos"
+    "period" -> "período"
+    "algorithm" -> "algoritmo"
+    else -> name
 }
 
 data class ParsedAccount(

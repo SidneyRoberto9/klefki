@@ -113,7 +113,7 @@ class ExportScreenTest {
         type("uma-senha-longa", "uma-senha-longa")
         listOf(
             "Exportar backup", "Sem a senha, o backup não abre. Não há como recuperá-la.", "Senha", "12 caracteres ou mais",
-            "Tamanho ok", "Confirmar senha", "Exportar 12 contas", "Será salvo como klefki-1970-01-01.totp",
+            "Tamanho OK", "Confirmar senha", "Exportar 12 contas", "Será salvo como klefki-1970-01-01.totp",
         ).forEach { onNodeWithText(it).assertExists() }
         capture("backup-6-2")
         f.scope.cancel()

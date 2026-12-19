@@ -51,7 +51,7 @@ internal fun hotpRejected(): Nothing = rejected("HOTP não é suportado")
 
 internal fun secretRejected(empty: Boolean): Nothing = rejected(if (empty) "sem chave secreta" else "chave secreta inválida")
 
-internal fun digitsRejected(digits: Int?): Nothing = rejected(if (digits == null) "número de dígitos inválido" else "$digits dígitos não é suportado")
+internal fun digitsRejected(digits: Int?): Nothing = rejected(if (digits == null) "número de dígitos inválido" else if (digits == 1) "1 dígito não é suportado" else "$digits dígitos não são suportados")
 
 internal fun periodRejected(seconds: Int?): Nothing = rejected(if (seconds == null) "período inválido" else "período de $seconds s não é suportado")
 

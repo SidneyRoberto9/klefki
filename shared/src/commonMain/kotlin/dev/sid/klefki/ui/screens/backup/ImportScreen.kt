@@ -339,7 +339,7 @@ private fun ColumnScope.DoneBody(done: ImportUi.Done, onSeeAccounts: () -> Unit)
                 buildList {
                     add("Origem" to done.kind.label)
                     add("Importadas" to done.imported.toString())
-                    if (done.ignored > 0) add("Ignoradas" to "${done.ignored} · já existiam")
+                    if (done.ignored > 0) add("Já existiam" to done.ignored.toString())
                     done.fileName?.let { add("Arquivo" to it) }
                 },
             )
