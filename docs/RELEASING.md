@@ -5,7 +5,8 @@ Uma versão é uma tag `vX.Y.Z` na `main`. O workflow `.github/workflows/release
 ## Antes da tag
 
 1. A `main` está verde no CI (app, extensão e relay). O release chama o mesmo CI e só segue se ele passar.
-2. Mova as entradas de "Unreleased" do [CHANGELOG.md](../CHANGELOG.md) para a nova versão, com a data.
+2. Mova as entradas de "Unreleased" do [CHANGELOG.md](../CHANGELOG.md) para a nova versão, com a data. Essa seção
+   vira o texto da release (`tools/release-notes.sh X.Y.Z` mostra como fica); sem ela o workflow falha.
 3. **Se a versão muda o relay** (rotas, retenção, limites), faça o deploy do relay primeiro e confira `/healthz`
    (deve responder `ok`). Os clientes novos podem depender do relay novo; o relay novo sempre atende os clientes antigos. O relay
    publicado roda no Coolify, construído do `relay/Dockerfile`, com `DATABASE_URL` do Postgres do mesmo projeto.
@@ -13,9 +14,11 @@ Uma versão é uma tag `vX.Y.Z` na `main`. O workflow `.github/workflows/release
 ## Cortar a versão
 
 ```bash
-git tag -a v0.4.0 -m "v0.4.0"
-git push origin v0.4.0
+git tag -a vX.Y.Z -m "vX.Y.Z"
+git push origin vX.Y.Z
 ```
+
+Uma regra do repositório impede mover ou apagar uma tag `v*` já enviada: se a versão saiu errada, publique outra.
 
 O workflow `release.yml`, ao ver a tag, tem três etapas:
 
@@ -27,7 +30,8 @@ O workflow `release.yml`, ao ver a tag, tem três etapas:
    manifesto, junta o `mapping.txt` do R8 como `klefki-X-mapping.txt` e gera `SHA256SUMS.txt`. Tudo sai como artefato
    `klefki-X`.
 3. `publish` (só com tag): baixa os artefatos `klefki-*`, gera a atestação de proveniência
-   (`actions/attest-build-provenance`) e cria a release no GitHub com `--generate-notes`.
+   (`actions/attest-build-provenance`) e cria a release no GitHub com a seção do CHANGELOG seguida
+   da lista de PRs (`--generate-notes`).
 
 Para só testar o build sem publicar, rode o workflow à mão (`workflow_dispatch`) informando a versão, sem o `v`: os
 arquivos ficam como artefato e nenhuma release é criada. Se o `dispatch` for feito com uma tag como ref, o `publish`
