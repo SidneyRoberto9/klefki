@@ -8,7 +8,7 @@ O cofre (`vault.bin`), o backup `.totp` e a cópia da nuvem guardam o mesmo JSON
 | Esquema | Versões do app | O que mudou |
 |---|---|---|
 | 1 | até a v0.4.0 | — |
-| 2 | v0.5.0 | `pinned` e `pinnedUpdatedAt` por conta (fixar no topo, com carimbo próprio na fusão); contas TOTP com 6 a 10 dígitos e período de 15 a 120 s |
+| 2 | v0.5.0 | `pinned` e `pinnedUpdatedAt` por conta (fixar no topo, com carimbo próprio na fusão); contas TOTP com 6 a 10 dígitos e período de 15 a 120 s; lixeira: `trash` no cofre e `trashUpdatedAt` por conta (entrar e sair dela tem carimbo próprio; some 90 dias depois, virando marca de apagado) |
 
 **Esquema 2 = v0.5.0.** Até a v0.5.0 ser publicada, todo campo novo dessa versão (lixeira, cabeçalho) entra no esquema 2
 e no golden dele; depois dela, campo novo é esquema 3.
