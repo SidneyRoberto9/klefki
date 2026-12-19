@@ -34,6 +34,7 @@ import dev.sid.klefki.totp.Base32
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.ui.screens.add.AddChoiceSheet
 import dev.sid.klefki.ui.screens.codes.CodesScreen
+import dev.sid.klefki.ui.screens.computers.PairStatus
 import dev.sid.klefki.ui.screens.lock.LockScreen
 import dev.sid.klefki.ui.screens.request.RequestSheet
 import dev.sid.klefki.ui.screens.request.RequestState
@@ -45,6 +46,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -78,6 +80,9 @@ private fun accounts(grouped: Boolean) = listOf(
     account("npm", "npm", "alex"),
 )
 
+// O QR v2 de protocol/vectors.json.
+private const val PAIR_QR = "klefki://pair?v=1&r=https%3A%2F%2Frelay.naofoibugfoifeature.com.br&c=8CG4LEYEL87doQQu9_xZyQ&k=BOrCOvsIQyS-esAtm-ONzpD4K3uMRFdcqnkVJazKF7yWi4Psky8gsfWq5JxkD7RZB8-d6_3XQh1nnC1EZ-r9UNE&n=Chrome%20%C2%B7%20Linux&p=2"
+
 private val GROUPS = listOf(Group("g", "Google", expanded = true), Group("w", "Trabalho", expanded = false))
 
 private class Fixture(
@@ -89,6 +94,7 @@ private class Fixture(
     gated: Boolean = false,
     biometric: FakeBiometric = FakeBiometric(AuthResult.Success),
     start: Route = Route.Codes,
+    trash: List<Account> = emptyList(),
 ) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     val platform = FakePlatform(biometric = biometric)
@@ -102,7 +108,9 @@ private class Fixture(
                 Vault(
                     accounts = accounts(grouped).filter { it.id !in skip },
                     groups = if (grouped) GROUPS else emptyList(),
-                    settings = VaultSettings(groupSuggestionDismissed = true),
+                    // Com backup recente: sem o aviso "Suas contas estão só neste aparelho" por cima da lista.
+                    settings = VaultSettings(groupSuggestionDismissed = true, lastBackupAt = NOW_SECONDS - 86_400),
+                    trash = trash,
                     computers = computers,
                     siteChoices = choices.mapKeys { DomainMatch.choiceKey(NOTEBOOK.channel, it.key) },
                 ),
@@ -199,5 +207,32 @@ class ReadmeScreenshotsTest {
         val f = Fixture()
         f.app.push(Route.AddChoice)
         shoot("readme-add", f) { CodesScreen(f.app.codes, f.app); AddChoiceSheet(f.app) }
+    }
+
+    // O código muda a cada execução: a chave do celular é nova em cada pareamento.
+    @Test
+    fun pair() = runComposeUiTest {
+        val f = Fixture(start = Route.PairComputer)
+        setContent { Phone { AppRoutes(f.app) } }
+        waitForIdle()
+        f.scope.launch { f.app.computers.onScan(PAIR_QR) }
+        waitUntil(timeoutMillis = 5_000) { f.app.computers.status.value is PairStatus.Confirm }
+        waitForIdle()
+        capture("readme-pair")
+        f.scope.cancel()
+    }
+
+    @Test
+    fun trash() = runComposeUiTest {
+        fun deleted(a: Account, days: Int) = a.copy(trashUpdatedAt = NOW_SECONDS - days * 86_400L)
+        val f = Fixture(
+            start = Route.Trash,
+            trash = listOf(
+                deleted(account("dc", "Discord", "alex"), 2),
+                deleted(account("gl", "GitLab", "team@acme.dev", "Trabalho"), 19),
+                deleted(account("db", "Dropbox", "alex@example.com"), 61),
+            ),
+        )
+        shoot("readme-trash", f) { AppRoutes(f.app) }
     }
 }
