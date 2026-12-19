@@ -3,6 +3,7 @@ package dev.sid.klefki.ui
 import dev.sid.klefki.model.Computer
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.pairing.Messages
+import dev.sid.klefki.platform.AuthResult
 import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RequestMsg
 import dev.sid.klefki.pairing.Slot
@@ -167,6 +168,54 @@ class AppStateTest {
         runCatching { app.cloud.activate() }
 
         assertEquals(listOf("nuvem" to VaultFailure.Io), app.diagnostics.recent.value.map { it.where to it.failure })
+    }
+
+    @Test
+    fun aSystemErrorOnConfirmingACloudActionRefusesItAndSaysWhy() = runTest {
+        val platform = FakePlatform()
+        platform.biometric.result = AuthResult.Error("sensor bloqueado")
+        val app = AppState(platform, { 5L }, backgroundScope)
+
+        assertFalse(app.confirmCloudAction("Desativar nuvem", "Confirme."))
+
+        assertEquals(AUTH_FAILED, app.cloudUi.notice.value)
+    }
+
+    @Test
+    fun regeneratingTheCodeAfterASystemErrorChangesNothing() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        val root = app.repo.vault.value.cloud!!.rootB64
+        platform.biometric.result = AuthResult.Error("sensor bloqueado")
+        var failure: Exception? = null
+
+        app.regenerateCloudCode { failure = it }
+        runCurrent()
+
+        assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
+        assertEquals(AUTH_FAILED, app.cloudUi.notice.value)
+        assertEquals(null, failure)
+        assertFalse(app.regeneratingCode.value)
+    }
+
+    @Test
+    fun regeneratingTheCodeWhileOfflineReportsTheFailureAndKeepsTheOldCode() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        val root = app.repo.vault.value.cloud!!.rootB64
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+        var failure: Exception? = null
+
+        app.regenerateCloudCode { failure = it }
+        runCurrent()
+
+        assertTrue(failure is kotlinx.io.IOException)
+        assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
+        assertFalse(app.regeneratingCode.value)
     }
 
     @Test

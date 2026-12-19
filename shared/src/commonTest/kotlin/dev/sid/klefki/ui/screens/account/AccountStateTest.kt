@@ -368,6 +368,16 @@ class AccountStateTest {
         assertEquals(List(2) { "Ver segredo do GitHub" to "Confirme com a digital ou o PIN" }, s.platform.biometric.prompts)
     }
 
+    // O erro do sistema (sensor ocupado) volta como Error, para a tela avisar; não vira cancelamento nem sucesso.
+    @Test
+    fun aSystemErrorOnShowingTheSecretIsReturnedAsAnError() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.platform.biometric.result = AuthResult.Error("sensor bloqueado")
+
+        assertEquals(AuthResult.Error("sensor bloqueado"), s.account.authenticate(s.first()))
+    }
+
     @Test
     fun copyingTheSecretIsSensitiveAndTheClipboardIsClearedLater() = runTest {
         val s = setup()
