@@ -137,6 +137,16 @@ fun SettingsScreen(app: AppState) {
                 )
                 SectionLabel("sobre")
                 ListItem("Versão", icon = { KIcon(IconName.Info) }, trailing = { ListItemValue(state.appVersion, KlefkiColors.ink) })
+                // Só o tipo e onde falhou, nunca a mensagem: ajuda a descrever um problema sem expor nada do cofre.
+                val failures by app.diagnostics.recent.collectAsState()
+                if (failures.isNotEmpty()) {
+                    ListItem(
+                        "Falhas recentes",
+                        supporting = failures.take(FAILURES_SHOWN).joinToString("\n") { state.failureLine(it) },
+                        supportingMaxLines = FAILURES_SHOWN,
+                        icon = { KIcon(IconName.Info) },
+                    )
+                }
             }
         }
         when (choice) {
@@ -164,6 +174,8 @@ fun SettingsScreen(app: AppState) {
         }
     }
 }
+
+private const val FAILURES_SHOWN = 5
 
 @Composable
 private fun TimeSheet(title: String, subtitle: String?, options: List<Int>, selected: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {

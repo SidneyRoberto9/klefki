@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.io.IOException
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -87,6 +88,20 @@ class SettingsScreenTest {
         assertEquals(2, onAllNodesWithTextCount("30 s"))
         onNodeWithText("Sincronia do relógio").assertDoesNotExist()
         capture("settings-6-1")
+    }
+
+    @Test
+    fun aboutShowsTheRecentFailuresOnlyWhenThereAreSome() = runComposeUiTest {
+        val f = Fixture()
+        show(f)
+        onNodeWithText("Falhas recentes").assertDoesNotExist()
+
+        f.app.diagnostics.record("nuvem", IOException("sem rede"))
+        waitForIdle()
+
+        onNodeWithText("Falhas recentes").assertExists()
+        onNodeWithText("nuvem · rede ou disco · 14:32").assertExists()
+        f.scope.cancel()
     }
 
     @Test
