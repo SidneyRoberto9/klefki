@@ -4,6 +4,7 @@ import dev.sid.klefki.model.Account
 import dev.sid.klefki.model.Group
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.params
+import dev.sid.klefki.platform.PendingClear
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.Totp
@@ -97,7 +98,6 @@ class CodesState(
     private var copyJob: Job? = null
     private var waitJob: Job? = null
     private var clearJob: Job? = null
-    private var pendingClear: PendingClear? = null
 
     /** Recados passageiros ("Código copiado", só antes do Android 13, que já confirma sozinho). */
     val snackbars: SharedFlow<String> = toasts
@@ -210,6 +210,8 @@ class CodesState(
     init {
         // Ao voltar ao app (visível e com foco) a limpeza vencida em segundo plano roda.
         scope.launch { combine(windowFocused, visible) { f, v -> f && v }.collect { if (it) clearIfDue() } }
+        // Uma limpeza que a Activity anterior deixou marcada (ela foi destruída) segue valendo para o prazo que falta.
+        platform.clipboard.pendingClear?.let { waitToClear(it.deadline - clock()) }
     }
 
     fun openSearch() {
@@ -284,22 +286,27 @@ class CodesState(
     private fun scheduleClear(code: String, now: Long) {
         val seconds = repo.vault.value.settings.clipboardClearSeconds
         clearJob?.cancel()
-        pendingClear = null
+        platform.clipboard.pendingClear = null
         if (seconds <= 0) return
-        pendingClear = PendingClear(code, now + seconds)
+        platform.clipboard.pendingClear = PendingClear(code, now + seconds)
+        waitToClear(seconds.toLong())
+    }
+
+    private fun waitToClear(seconds: Long) {
+        clearJob?.cancel()
         clearJob = scope.launch {
-            delay(seconds * 1_000L)
+            delay(seconds.coerceAtLeast(0) * 1_000L)
             if (windowFocused.value) clearPending()
         }
     }
 
     private fun clearIfDue() {
-        if (pendingClear?.let { clock() >= it.deadline } == true) clearPending()
+        if (platform.clipboard.pendingClear?.let { clock() >= it.deadline } == true) clearPending()
     }
 
     private fun clearPending() {
-        val pending = pendingClear ?: return
-        pendingClear = null
+        val pending = platform.clipboard.pendingClear ?: return
+        platform.clipboard.pendingClear = null
         platform.clipboard.clearIfStill(pending.code)
     }
 
@@ -321,8 +328,6 @@ class CodesState(
     private data class ParamsKey(val secret: String, val algorithm: HashAlgorithm, val digits: Int, val period: Int)
 
     private class Cached(val key: ParamsKey, val params: TotpParams?, val window: Long, val code: String?)
-
-    private class PendingClear(val code: String, val deadline: Long)
 }
 
 internal fun backupReminderDue(vault: Vault, dismissedAt: Long?, now: Long): Boolean {

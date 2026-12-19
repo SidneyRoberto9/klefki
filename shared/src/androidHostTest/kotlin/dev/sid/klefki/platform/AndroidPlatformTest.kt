@@ -259,6 +259,17 @@ class AndroidClipboardTest {
         assertEquals("outra coisa", manager.primaryClip!!.getItemAt(0).text.toString())
     }
 
+    // A Activity (e o AndroidClipboard dela) pode morrer com a limpeza ainda devida: a próxima a encontra.
+    @Test
+    fun aPendingClearOutlivesTheClipboardObject() {
+        AndroidClipboard(context).pendingClear = PendingClear("123", 99L)
+
+        val next = AndroidClipboard(context).pendingClear
+        AndroidClipboard(context).pendingClear = null
+
+        assertEquals(99L, next?.deadline)
+    }
+
     @Test
     fun clearIfStillIgnoresAForeignClipWithTheSameText() {
         manager.setPrimaryClip(ClipData.newPlainText("outro-app", "123"))

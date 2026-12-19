@@ -12,6 +12,7 @@ import dev.sid.klefki.platform.ClockSettings
 import dev.sid.klefki.platform.Files
 import dev.sid.klefki.platform.LocalPrefs
 import dev.sid.klefki.platform.NetworkTime
+import dev.sid.klefki.platform.PendingClear
 import dev.sid.klefki.platform.PickedFile
 import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.platform.QrImageReader
@@ -62,6 +63,7 @@ class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
 class FakeClipboard : Clipboard {
     val copied = mutableListOf<String>()
     val cleared = mutableListOf<String>()
+    override var pendingClear: PendingClear? = null
 
     override fun copySensitive(text: String) {
         copied += text

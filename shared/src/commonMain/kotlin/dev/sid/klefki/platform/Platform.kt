@@ -51,7 +51,16 @@ interface Clipboard {
      * Call it while the window has focus: Android 10+ returns a null clip to unfocused apps, so nothing is cleared.
      */
     fun clearIfStill(text: String)
+
+    /**
+     * The clear that is waiting for its deadline. It lives with the clipboard, not with the screen: Android keeps it for the
+     * whole process, so a new Activity (the old one was destroyed) still honours a clear the old one scheduled.
+     */
+    var pendingClear: PendingClear?
 }
+
+/** [code] is still to be cleared from the clipboard once the clock (epoch seconds) reaches [deadline]. */
+class PendingClear(val code: String, val deadline: Long)
 
 interface CameraAccess {
     fun status(): CameraStatus
