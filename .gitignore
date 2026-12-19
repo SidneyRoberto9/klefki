@@ -34,6 +34,7 @@ extension/dist/
 # Secrets
 *.jks
 *.keystore
+!androidApp/debug.keystore
 *.p12
 *.pfx
 *.pem
