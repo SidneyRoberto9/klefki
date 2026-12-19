@@ -69,11 +69,14 @@ pareamento que abre com essa chave: **quem consegue ver o QR** (compartilhamento
 pode parear no lugar dele. Isso não vaza nenhum segredo TOTP; o celular legítimo mostra "Expirou". Não mostre o QR para
 quem você não conhece e desfaça o pareamento de um computador que você não reconhece.
 
-Com app e extensão a partir da v0.5.0 (protocolo v2), as duas telas mostram o mesmo código de 6 dígitos e o celular só
-pareia depois de "Confirmar"; nenhum lado grava o pareamento antes do ack do outro. Isso impede que o celular seja pareado
-com um QR trocado (de outra extensão) sem o usuário perceber. Limite: a extensão ainda aceita a resposta v1 de apps
-antigos, que não tem código, e quem vê o QR pode responder em v1 ou confirmar o próprio código. Contra quem vê o QR, a
-defesa continua sendo não mostrá-lo e conferir "Pareado com …" no popup.
+Com app e extensão a partir da v0.5.0 (protocolo v2), as duas telas mostram o mesmo código de 6 dígitos, e o pareamento
+só conclui depois de "Confirmar" no celular **e** "Os códigos são iguais" no popup; nenhum lado grava o pareamento antes
+do ack do outro. Quem vê o QR e responde antes do celular mostra no popup um código diferente do celular, e o usuário
+cancela; o celular também não pareia com um QR trocado (de outra extensão) sem o usuário ver que o computador não mostra
+o mesmo código. Limite: a extensão ainda aceita a resposta v1 de apps antigos, que não tem código. Nesse caso o popup
+avisa "Pareamento sem código de confirmação. Atualize o Klefki no celular e pareie de novo." e as opções mostram o
+pareamento como "sem código de confirmação"; quem vê o QR pode usar essa resposta v1, então a defesa contra isso continua
+sendo não mostrar o QR e conferir "Pareado com …" e o aviso.
 
 Desparear: no v2, remover o computador no celular avisa a extensão no pedido seguinte ("O pareamento foi removido no
 celular"); desparear na extensão avisa o celular se o app for aberto no minuto seguinte. Fora disso, remova também do outro

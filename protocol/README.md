@@ -36,10 +36,12 @@ Negociado no pareamento; app e extensão novos falam v1 e v2, e uma sessão v1 j
 - **Pareamento:**
   1. App → slot `pair` do canal do QR: `base64url(JSON {"v":2,"k":<pub do app>,"m":<selado v2 de {"t":"pair","n":<nome>}>})`.
      O app mostra o código e só segue depois de "Confirmar" ("Confira se o código no computador é o mesmo").
-  2. A extensão abre `m`, mostra o mesmo código ("Confira se o código no celular é o mesmo"), apaga o slot `pair` e espera,
-     por até 60 s, o ack do celular no slot `res`. Nada é gravado ainda.
-  3. Depois da confirmação, app → slot `res`: selado v2 de `{"t":"ack"}`. Ele espera o ack da extensão por até 30 s.
-  4. Extensão → slot `req`: selado v2 de `{"t":"ack"}`. Só com esse PUT aceito ela grava a sessão.
+  2. A extensão abre `m`, mostra o mesmo código ("Confira se o código no celular é o mesmo", botões "Os códigos são
+     iguais" e "Cancelar"), apaga o slot `pair` e espera, por até 60 s, o clique e o ack do celular no slot `res`. Nada é
+     gravado ainda; "Cancelar" troca o QR.
+  3. Depois da confirmação, app → slot `res`: selado v2 de `{"t":"ack"}`. Ele espera o ack da extensão por até 60 s.
+  4. Com o clique e o ack do celular, extensão → slot `req`: selado v2 de `{"t":"ack"}`. Só com esse PUT aceito ela grava
+     a sessão. Uma sessão gravada a partir de uma resposta v1 aparece no popup e nas opções como "sem código de confirmação".
   5. O app lê o ack da extensão, apaga o slot e só então grava o computador. Sem ack, nenhum dos lados grava.
 - **Canal por pedido:** o pedido número `i` (0, 1, 2…) usa o canal `base64url(HMAC-SHA256(route, "klefki/v2/ch|" + i)[0..16])`
   (22 caracteres), nos slots `req` e `res`, com o mesmo JSON da v1. O canal do QR não é mais usado depois do pareamento.
