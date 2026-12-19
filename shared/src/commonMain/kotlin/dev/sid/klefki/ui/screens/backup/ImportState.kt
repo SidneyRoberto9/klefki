@@ -197,7 +197,7 @@ class ImportState(private val app: AppState) {
         app.platform.screenSecurity.setBlockScreenshots(repo.vault.value.settings.blockScreenshots)
         // A lista pergunta "Guardar na nuvem também?" (frame 6.5): só com a nuvem desligada e uma vez.
         if (repo.vault.value.cloud?.enabled != true && !repo.vault.value.settings.cloudAskDismissed) {
-            app.cloudUi.askAfterRestore.value = repo.vault.value.accounts.size
+            app.cloudUi.askToKeepInCloud(repo.vault.value.accounts.size)
         }
         if (recovering) {
             // Bloquear enquanto gravava derrubou esta tela: não reabre os códigos por cima do bloqueio.

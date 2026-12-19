@@ -18,6 +18,7 @@ import dev.sid.klefki.ui.agoText
 import dev.sid.klefki.ui.dayMonthText
 import dev.sid.klefki.ui.screens.settings.timeOfDay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.io.IOException
 import kotlin.random.Random
 
@@ -51,10 +52,30 @@ class CloudState(
     private val clock: () -> Long,
 ) {
     /** Recado passageiro para a tela Nuvem ("Nuvem ativa. Primeira cópia salva."); vive aqui porque a tela que o pede já saiu. */
-    val notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> get() = _notice
+
+    private val _notice = MutableStateFlow<String?>(null)
+
+    fun showNotice(text: String) {
+        _notice.value = text
+    }
+
+    fun dismissNotice() {
+        _notice.value = null
+    }
 
     /** Quantas contas o arquivo restaurado trouxe, enquanto a pergunta "Guardar na nuvem também?" espera a lista (frame 6.5); null = sem pergunta. */
-    val askAfterRestore = MutableStateFlow<Int?>(null)
+    val askAfterRestore: StateFlow<Int?> get() = _askAfterRestore
+
+    private val _askAfterRestore = MutableStateFlow<Int?>(null)
+
+    fun askToKeepInCloud(accounts: Int) {
+        _askAfterRestore.value = accounts
+    }
+
+    fun dismissAsk() {
+        _askAfterRestore.value = null
+    }
 
     val server: String get() = DEFAULT_CLOUD_SERVER.removePrefix("https://")
 

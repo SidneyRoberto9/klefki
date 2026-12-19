@@ -61,7 +61,7 @@ fun GroupActionsSheet(id: String, app: AppState) {
     var mode by remember { mutableStateOf(Mode.Menu) }
     val scope = rememberCoroutineScope()
     val lit by app.litBounds.collectAsState()
-    DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
+    DisposableEffect(Unit) { onDispose { app.setLitBounds(null) } }
     val close = { app.pop(); Unit }
     // Sai só se esta ainda é a rota do topo: o grupo que some (excluir, desfazer) dispara o LaunchedEffect
     // abaixo e o pop explícito logo depois do mesmo gesto; sem a guarda os dois desempilhariam.

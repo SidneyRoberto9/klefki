@@ -112,7 +112,7 @@ internal val ParsedAccount.displayName: String
  * rola até a conta [revealId] (a nova entra no fim, fora da tela). A importação, que traz várias, não passa [revealId].
  */
 internal fun AppState.finishAdd(p: ParsedAccount, verb: String, revealId: String? = null) {
-    codes.pendingToast.value = "${p.displayName} $verb"
+    codes.postToast("${p.displayName} $verb")
     codes.reveal.value = revealId
     popTo(Route.Codes)
 }

@@ -24,7 +24,7 @@ fun CloudAskDialog(app: AppState) {
     val scope = rememberCoroutineScope()
     val count = accounts ?: return
     fun answered() {
-        app.cloudUi.askAfterRestore.value = null
+        app.cloudUi.dismissAsk()
         scope.launch {
             try {
                 app.repo.updateSettings { it.copy(cloudAskDismissed = true) }

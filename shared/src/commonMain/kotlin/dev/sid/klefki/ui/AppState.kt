@@ -87,10 +87,16 @@ class AppState(
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
-    val groups = GroupsState(repo, diagnostics) { codes.pendingToast.value = it }
+    val groups = GroupsState(repo, diagnostics) { codes.postToast(it) }
 
     /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
-    val litBounds = MutableStateFlow<Rect?>(null)
+    val litBounds: StateFlow<Rect?> get() = _litBounds
+
+    private val _litBounds = MutableStateFlow<Rect?>(null)
+
+    fun setLitBounds(bounds: Rect?) {
+        _litBounds.value = bounds
+    }
 
     val add = AddState(repo)
 
@@ -219,7 +225,7 @@ class AppState(
     /** [reauthenticate] para as ações da nuvem: true = pode seguir; uma falha do sistema vira recado, cancelar fica em silêncio. */
     suspend fun confirmCloudAction(title: String, subtitle: String): Boolean {
         val auth = reauthenticate(title, subtitle)
-        if (auth is AuthResult.Error) cloudUi.notice.value = AUTH_FAILED
+        if (auth is AuthResult.Error) cloudUi.showNotice(AUTH_FAILED)
         return auth == AuthResult.Success
     }
 
@@ -231,8 +237,8 @@ class AppState(
         groups.clearNotice()
         account.clear()
         request.reset()
-        cloudUi.notice.value = null
-        cloudUi.askAfterRestore.value = null
+        cloudUi.dismissNotice()
+        cloudUi.dismissAsk()
         codeConfirmed = false
         pendingImport = null
         add.clearBatch()

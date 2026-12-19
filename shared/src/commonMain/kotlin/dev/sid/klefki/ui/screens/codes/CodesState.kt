@@ -109,7 +109,19 @@ class CodesState(
      * Recado deixado por outra tela para a lista mostrar quando voltar ("GitHub adicionada"): sem a lista
      * composta não há quem escute [snackbars], então ele espera aqui até ser mostrado.
      */
-    val pendingToast = MutableStateFlow<String?>(null)
+    val pendingToast: StateFlow<String?> get() = _pendingToast
+
+    private val _pendingToast = MutableStateFlow<String?>(null)
+
+    /** Deixa [text] para a lista mostrar quando voltar a ser composta. */
+    fun postToast(text: String) {
+        _pendingToast.value = text
+    }
+
+    /** A lista mostrou o recado deixado: ele sai da espera. */
+    fun consumeToast() {
+        _pendingToast.value = null
+    }
 
     /** Id da conta que a lista deve rolar até mostrar quando voltar (conta nova, [pendingToast] vem junto). */
     val reveal = MutableStateFlow<String?>(null)
@@ -239,7 +251,7 @@ class CodesState(
         copyJob?.cancel()
         waitJob?.cancel()
         copiedId.value = null
-        pendingToast.value = null
+        consumeToast()
         reveal.value = null
     }
 

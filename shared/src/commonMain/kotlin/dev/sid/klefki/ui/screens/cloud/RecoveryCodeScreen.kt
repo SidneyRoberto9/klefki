@@ -36,7 +36,7 @@ fun RecoveryCodeScreen(app: AppState) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            app.cloudUi.notice.value = FAILED
+            app.cloudUi.showNotice(FAILED)
             app.pop()
         }
     }

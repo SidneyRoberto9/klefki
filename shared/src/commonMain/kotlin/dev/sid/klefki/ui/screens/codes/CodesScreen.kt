@@ -126,7 +126,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
     // Foco só ao abrir a busca; ao voltar de outra tela com a busca já preenchida o teclado não reaparece.
     LaunchedEffect(searching) { if (searching && state.query.value.isEmpty()) focus.requestFocus() }
     LaunchedEffect(state) {
-        merge(state.snackbars, state.pendingToast.filterNotNull().onEach { state.pendingToast.value = null }).collectLatest {
+        merge(state.snackbars, state.pendingToast.filterNotNull().onEach { state.consumeToast() }).collectLatest {
             toast = it
             delay(SNACKBAR_MILLIS)
             toast = null
@@ -278,7 +278,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                             val litRow = item is CodesItem.Row && item.account.id == actingAccount
                             val lit = litRow || (item is CodesItem.Header && item.group.id == actingGroup)
                             val motion = Modifier
-                                .then(if (lit) Modifier.onGloballyPositioned { app.litBounds.value = it.boundsInRoot() } else Modifier)
+                                .then(if (lit) Modifier.onGloballyPositioned { app.setLitBounds(it.boundsInRoot()) } else Modifier)
                                 .animateItem(fadeInSpec = enter(layout.cascade[item.key] ?: 0), placementSpec = move, fadeOutSpec = if (item.key == deleting) exitDeleted else exit)
                                 .drawWithContent {
                                     drawContent()
@@ -335,7 +335,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     groupScope.launch {
                         if (!app.account.undoDelete(removed)) {
                             app.account.clear()
-                            state.pendingToast.value = "Não foi possível desfazer."
+                            state.postToast("Não foi possível desfazer.")
                         }
                     }
                 }

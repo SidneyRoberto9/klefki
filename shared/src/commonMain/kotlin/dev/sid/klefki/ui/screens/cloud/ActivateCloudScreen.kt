@@ -130,7 +130,7 @@ private fun Confirm(
             try {
                 if (gate != null && !app.confirmCloudAction(gate.first, gate.second)) return@launch
                 action()
-                app.cloudUi.notice.value = "Nuvem ativa. Primeira cópia salva."
+                app.cloudUi.showNotice("Nuvem ativa. Primeira cópia salva.")
                 app.popTo(Route.Cloud)
             } catch (e: CancellationException) {
                 throw e

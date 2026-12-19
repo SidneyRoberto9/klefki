@@ -93,7 +93,7 @@ private fun Off(app: AppState) {
             ListItem("Um passo atrás", supporting = "A versão anterior fica guardada, se algo sumir", icon = { KIcon(IconName.History) })
             ListItem("Celular novo", supporting = "Restaure tudo digitando as 12 palavras", icon = { KIcon(IconName.Smartphone) })
         }
-        Notice(notice) { app.cloudUi.notice.value = null }
+        Notice(notice) { app.cloudUi.dismissNotice() }
         Footer {
             BasicText(
                 "Servidor: ${app.cloudUi.server}",
@@ -196,7 +196,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                     trailing = if (found != null) ({ KIcon(IconName.ChevronRight) }) else null,
                 )
             }
-            Notice(notice) { state.notice.value = null }
+            Notice(notice) { state.dismissNotice() }
             ListItem(
                 "Desativar nuvem",
                 Modifier.navigationBarsPadding(),

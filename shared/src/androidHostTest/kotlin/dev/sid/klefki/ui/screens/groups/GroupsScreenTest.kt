@@ -85,7 +85,7 @@ private class Fixture(vararg lists: List<Acc>) {
         app.groups.save(null, name, ids)
         val g = app.repo.vault.value.groups.first { it.name == name }
         if (g.expanded != expanded) app.groups.toggle(g.id)
-        app.groups.notice.value = null
+        app.groups.clearNotice()
         g.id
     }
 }

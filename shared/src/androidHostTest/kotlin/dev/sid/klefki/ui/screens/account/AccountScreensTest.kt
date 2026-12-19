@@ -111,7 +111,7 @@ private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? 
 
     fun group(name: String, vararg ids: String): String = runBlocking {
         app.groups.save(null, name, ids.toList())
-        app.groups.notice.value = null
+        app.groups.clearNotice()
         app.repo.vault.value.groups.first { it.name == name }.id
     }
 }

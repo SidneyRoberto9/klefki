@@ -7,6 +7,7 @@ import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
 import dev.sid.klefki.vault.Diagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -53,7 +54,9 @@ class GroupsState(
     private val diagnostics: Diagnostics? = null,
     private val onFailure: (String) -> Unit = {},
 ) {
-    val notice = MutableStateFlow<GroupNotice?>(null)
+    val notice: StateFlow<GroupNotice?> get() = _notice
+
+    private val _notice = MutableStateFlow<GroupNotice?>(null)
 
     private suspend fun attempt(failure: String, block: suspend () -> Unit): Boolean = try {
         block()
@@ -78,7 +81,7 @@ class GroupsState(
             .filter { it.id in accountIds && it.groupId != null }
             .associate { it.id to it.groupId!! }
         repo.upsertGroup(group, accountIds)
-        notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
+        _notice.value = GroupNotice("Grupo $trimmed criado", group.id, previous)
     }
 
     suspend fun rename(id: String, name: String): Boolean = attempt(SAVE_FAILED) {
@@ -119,11 +122,11 @@ class GroupsState(
                 }
             }
         }
-        if (this.notice.value == notice) this.notice.value = null
+        if (_notice.value == notice) _notice.value = null
         return done
     }
 
     fun clearNotice() {
-        notice.value = null
+        _notice.value = null
     }
 }

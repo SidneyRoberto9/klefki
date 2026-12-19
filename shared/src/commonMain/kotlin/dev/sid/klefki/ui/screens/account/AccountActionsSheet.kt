@@ -93,7 +93,7 @@ fun AccountActionsSheet(id: String, app: AppState) {
 
 // A falha aparece como recado na lista de códigos, que é para onde a folha fecha.
 private suspend fun moveToGroup(app: AppState, id: String, groupId: String?) {
-    if (!app.account.moveToGroup(id, groupId)) app.codes.pendingToast.value = "Não foi possível mover a conta."
+    if (!app.account.moveToGroup(id, groupId)) app.codes.postToast("Não foi possível mover a conta.")
 }
 
 @Composable
@@ -105,7 +105,7 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
     val close = { app.pop(); Unit }
     val scope = rememberCoroutineScope()
     val lit by app.litBounds.collectAsState()
-    DisposableEffect(Unit) { onDispose { app.litBounds.value = null } }
+    DisposableEffect(Unit) { onDispose { app.setLitBounds(null) } }
     BottomSheet(title, onDismiss = close, handleGap = KlefkiSpacing.s1, scrimHole = lit, header = {
         ListItem(title, supporting = subtitle, emphasis = ListItemEmphasis.Strong, icon = { ServiceIcon(account.issuer) })
         Divider(KlefkiSpacing.s2)
@@ -118,7 +118,7 @@ private fun Menu(account: Account, app: AppState, onMoveToGroup: () -> Unit, onD
                 scope.launch {
                     val pin = !account.pinned
                     if (!app.account.setPinned(account.id, pin)) {
-                        app.codes.pendingToast.value = if (pin) "Não foi possível fixar a conta." else "Não foi possível desafixar a conta."
+                        app.codes.postToast(if (pin) "Não foi possível fixar a conta." else "Não foi possível desafixar a conta.")
                     }
                     close()
                 }
@@ -157,7 +157,7 @@ internal fun DeleteAccountDialog(account: Account, app: AppState, onDismiss: () 
                 "Excluir",
                 {
                     scope.launch {
-                        if (!app.account.delete(account.id)) app.codes.pendingToast.value = DELETE_FAILED
+                        if (!app.account.delete(account.id)) app.codes.postToast(DELETE_FAILED)
                         app.popTo(Route.Codes)
                     }
                 },
