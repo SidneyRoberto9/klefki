@@ -123,6 +123,7 @@ try {
   await shot(popup, "2-idle");
   ok("pair (v1 phone, as v0.4.0 answers the v2 QR)", (await popup.locator("#device").innerText()).includes(`${phone.name} · pareado`), await text(popup));
   ok("the QR offers v2 and keeps v=1", uri.startsWith("klefki://pair?v=1&") && uri.endsWith("&p=2"), uri);
+  ok("v1: the popup warns there was no confirmation code", (await text(popup)).includes("Pareamento sem código de confirmação. Atualize o Klefki no celular"), await text(popup));
   await popup.close();
 
   // --- 2. page asks, phone answers with the code
@@ -195,9 +196,13 @@ try {
   await shot(pop, "7-confirm");
   const shownSas = (await pop.locator(".sas").innerText()).replace(/\s/g, "");
   ok("v2: the popup shows the phone's code", shownSas === phone2.sas, `popup=${shownSas} phone=${phone2.sas}`);
-  ok("v2: not paired before the phone confirms", (await pop.locator("#device").innerText()) === "não pareado", await pop.locator("#device").innerText());
-  await phone2.confirm();
+  const phoneConfirmed = phone2.confirm(); // the person taps "Confirmar" on the phone; it waits for the extension's ack
+  await new Promise((r) => setTimeout(r, 2_000));
+  ok("v2: the phone's confirmation alone does not pair", (await pop.locator("#device").innerText()) === "não pareado" && (await text(pop)).includes("Confira se o código"), await text(pop));
+  await pop.getByRole("button", { name: "Os códigos são iguais", exact: true }).click();
+  await phoneConfirmed;
   await pop.waitForSelector("text=Nenhum pedido aberto", { timeout: 15_000 });
+  ok("v2: no warning on a confirmed pairing", !(await text(pop)).includes("sem código de confirmação"), await text(pop));
   ok("v2: paired after the phone's ack", (await pop.locator("#device").innerText()).includes(`${phone2.name} · pareado`), await text(pop));
   await pop.close();
 
