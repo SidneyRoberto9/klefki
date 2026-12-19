@@ -86,7 +86,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
         deleting.value = id
         try {
             delay(DELETE_LEAD_MILLIS)
-            repo.delete(id)
+            repo.trash(id)
             deleted.value?.let { earlier.addLast(it) }
             deleted.value = DeletedAccount(account, index)
         } finally {
@@ -98,7 +98,7 @@ class AccountState(private val repo: VaultRepository, private val platform: Plat
     suspend fun removeSite(id: String, origin: String): Boolean = attempt { repo.removeSite(id, origin) }
 
     suspend fun undoDelete(notice: DeletedAccount): Boolean = attempt {
-        repo.undelete(notice.account, notice.index)
+        repo.restoreFromTrash(notice.account.id, notice.index)
         if (deleted.value == notice) deleted.value = earlier.removeLastOrNull()
     }
 

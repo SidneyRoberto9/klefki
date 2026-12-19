@@ -145,7 +145,7 @@ class AccountStateTest {
     }
 
     @Test
-    fun deletingRemovesTheAccountAndUndoPutsItBackAtTheSameSpot() = runTest {
+    fun deletingMovesTheAccountToTheTrashAndUndoPutsItBackAtTheSameSpot() = runTest {
         val s = setup()
         s.add("A", "a")
         s.add("B", "b")
@@ -153,11 +153,14 @@ class AccountStateTest {
         val b = s.accounts()[1]
         s.account.delete(b.id)
         assertEquals(listOf("A", "C"), s.accounts().map { it.issuer })
+        assertEquals(listOf(b.id), s.repo.vault.value.trash.map { it.id })
+        assertEquals(emptyMap(), s.repo.vault.value.deleted)
         val notice = s.account.deleted.value
         assertEquals(DeletedAccount(b, 1), notice)
         s.account.undoDelete(notice!!)
         assertEquals(listOf("A", "B", "C"), s.accounts().map { it.issuer })
-        assertEquals(b, s.accounts()[1].copy(updatedAt = b.updatedAt)) // o carimbo avança: volta depois da marca de apagado
+        assertEquals(emptyList(), s.repo.vault.value.trash)
+        assertEquals(b, s.accounts()[1].copy(updatedAt = b.updatedAt, trashUpdatedAt = b.trashUpdatedAt)) // só os carimbos andam
         assertNull(s.account.deleted.value)
     }
 

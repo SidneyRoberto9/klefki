@@ -257,7 +257,7 @@ class AccountScreensTest {
         onNodeWithText("Excluir").performClick()
         settle()
         onNodeWithText("Excluir GitHub?").assertExists()
-        onNodeWithText("A conta deixa de gerar códigos neste aparelho", substring = true).assertExists()
+        onNodeWithText("A conta vai para a lixeira e deixa de gerar códigos. Você pode restaurá-la em Ajustes › Lixeira por 90 dias.").assertExists()
         onNodeWithText("Cancelar").performClick()
         waitForIdle()
         assertEquals(6, f.accounts.size)
@@ -271,7 +271,7 @@ class AccountScreensTest {
         settle()
         assertEquals(listOf("Google", "Cloudflare", "AWS", "Bitwarden", "Discord"), f.accounts.map { it.issuer })
         assertEquals(Route.Codes, f.app.route.value)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
 
         onNodeWithText("Desfazer").performClick()
         waitForIdle()
@@ -736,11 +736,11 @@ class AccountScreensTest {
         mainClock.autoAdvance = false
         runBlocking { f.app.account.delete(f.id("GitHub")) }
         mainClock.advanceTimeBy(50)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(8_000)
-        onNodeWithText("Conta GitHub excluída").assertExists()
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(600)
-        onAllNodesWithText("Conta GitHub excluída").assertCountEquals(0)
+        onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)
         f.scope.cancel()
     }
 

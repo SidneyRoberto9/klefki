@@ -82,7 +82,23 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             return lock(if (it is VaultError.UnsupportedVersion) LoadResult.UnsupportedVersion else LoadResult.Corrupt)
         }
         open(decoded)
+        purgeTrash(decoded)
         LoadResult.Ok
+    }
+
+    // Lixeira com mais de 90 dias: pelo relógio sem nuvem; com ela, pelo carimbo mais novo do cofre (como a fusão), para um
+    // relógio adiantado não apagar de vez o que outro aparelho ainda pode restaurar. Falha ao gravar fica para a próxima vez.
+    private suspend fun purgeTrash(v: Vault) {
+        val now = clock()
+        val purged = VaultMerge.purgeTrash(v, if (v.cloud?.enabled == true) VaultMerge.contentTime(v, now) else now)
+        if (purged == v) return
+        try {
+            commit(purged)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // O cofre segue aberto como estava.
+        }
     }
 
     private fun open(v: Vault) {
@@ -114,7 +130,7 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * file is readable by a newer app and must never be replaced. Throws [IllegalArgumentException] (nothing written)
      * for a vault newer than [VaultCodec.CURRENT_VERSION], which the next [load] would refuse; accounts whose secret or
      * parameters cannot generate a code are dropped.
-     * With the cloud on, the accounts (and their pins), groups and order are re-stamped with the current time: an old file would
+     * With the cloud on, the accounts (and their pin and trash stamps), groups and order are re-stamped with the current time: an old file would
      * otherwise lose to the tombstones another phone already holds, and the restore would be undone by the next merge.
      * With the cloud off the file keeps its own stamps (accounts, groups, order, settings), so enabling the cloud later
      * never lets an old file beat a newer edit made on another phone.
@@ -123,26 +139,31 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         check(locked != LoadResult.UnsupportedVersion) { "Atualize o app antes de restaurar: as contas deste aparelho são de uma versão mais nova." }
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
+        val trash = v.trash.filter { runCatching { it.params() }.isSuccess }
         val now = clock()
         val stamp = state.value.cloud?.enabled == true
         val current = state.value
+        val mine = (current.accounts + current.trash).associateBy { it.id }
         fun restamp(id: String, own: Long) = maxOf(VaultMerge.stampFor(current, id, now), VaultMerge.after(own, now))
+        fun after(own: Long, theirs: Long?) = VaultMerge.after(maxOf(own, theirs ?: Long.MIN_VALUE), now)
         val clean = v.copy(
             accounts = if (stamp) {
-                val pins = current.accounts.associate { it.id to it.pinnedUpdatedAt }
                 accounts.map {
                     it.copy(
                         updatedAt = restamp(it.id, it.updatedAt),
-                        pinnedUpdatedAt = VaultMerge.after(maxOf(it.pinnedUpdatedAt, pins[it.id] ?: Long.MIN_VALUE), now),
+                        pinnedUpdatedAt = after(it.pinnedUpdatedAt, mine[it.id]?.pinnedUpdatedAt),
+                        trashUpdatedAt = after(it.trashUpdatedAt, mine[it.id]?.trashUpdatedAt),
                     )
                 }
             } else {
                 accounts
             },
+            // Na lixeira o carimbo dela fica: é dele que contam os 90 dias.
+            trash = (if (stamp) trash.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else trash).sortedBy { it.id },
             groups = if (stamp) v.groups.map { it.copy(updatedAt = restamp(it.id, it.updatedAt)) } else v.groups,
             orderUpdatedAt = if (stamp) VaultMerge.after(maxOf(current.orderUpdatedAt, v.orderUpdatedAt), now) else v.orderUpdatedAt,
             settings = v.settings.normalized(),
-            deleted = v.deleted - accounts.map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
+            deleted = v.deleted - (accounts + trash).map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,
         )
@@ -200,22 +221,42 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
         v.copy(accounts = v.accounts.map { if (it.id == id && it.pinned != pinned) it.copy(pinned = pinned, pinnedUpdatedAt = VaultMerge.after(it.pinnedUpdatedAt, now)) else it }) to Unit
     }
 
-    suspend fun delete(id: String) = mutate { v ->
-        if (v.accounts.none { it.id == id }) return@mutate v to Unit
-        v.copy(accounts = v.accounts.filterNot { it.id == id }, deleted = tombstone(v, id, clock())) to Unit
+    /** Moves [id] to [Vault.trash]: no code, no suggestion, out of every list. Only the trash stamp moves. */
+    suspend fun trash(id: String) = mutate { v ->
+        val a = v.accounts.firstOrNull { it.id == id } ?: return@mutate v to Unit
+        val binned = a.copy(trashUpdatedAt = VaultMerge.after(a.trashUpdatedAt, clock()))
+        v.copy(accounts = v.accounts.filterNot { it.id == id }, trash = (v.trash + binned).sortedBy { it.id }) to Unit
     }
 
     /**
-     * Puts back an account deleted a moment ago, at [index] (clamped); does nothing if its id is already there.
-     * A group that was deleted in the meantime is dropped from the account.
+     * Puts [id] back from the trash at [index] (clamped; null = at the end). Stamps the account, its trash stamp and the
+     * order, so the restore wins over what other phones saw before it. A group deleted in the meantime is dropped.
      */
-    suspend fun undelete(a: Account, index: Int) = mutate { v ->
-        if (v.accounts.any { it.id == a.id }) return@mutate v to Unit
+    suspend fun restoreFromTrash(id: String, index: Int? = null) = mutate { v ->
+        val a = v.trash.firstOrNull { it.id == id } ?: return@mutate v to Unit
+        val now = clock()
         val group = if (a.groupId != null && v.groups.none { it.id == a.groupId }) null else a.groupId
-        val back = a.copy(groupId = group, updatedAt = VaultMerge.after(maxOf(a.updatedAt, v.deleted[a.id] ?: Long.MIN_VALUE), clock()))
+        val back = a.copy(groupId = group, updatedAt = VaultMerge.after(a.updatedAt, now), trashUpdatedAt = VaultMerge.after(a.trashUpdatedAt, now))
         v.copy(
-            accounts = v.accounts.toMutableList().apply { add(index.coerceIn(0, size), back) },
-            deleted = v.deleted - a.id,
+            accounts = v.accounts.toMutableList().apply { add(index?.coerceIn(0, size) ?: size, back) },
+            trash = v.trash.filterNot { it.id == id },
+            orderUpdatedAt = VaultMerge.after(v.orderUpdatedAt, now),
+        ) to Unit
+    }
+
+    /** Deletes everything in the trash for good: one tombstone per account, as [delete]. */
+    suspend fun emptyTrash() = mutate { v ->
+        val now = clock()
+        v.copy(trash = emptyList(), deleted = v.trash.fold(v.deleted) { marks, a -> tombstone(v.copy(deleted = marks), a.id, now) }) to Unit
+    }
+
+    /** Deletes [id] for good, from the list or from the trash, leaving a tombstone. */
+    suspend fun delete(id: String) = mutate { v ->
+        if (v.accounts.none { it.id == id } && v.trash.none { it.id == id }) return@mutate v to Unit
+        v.copy(
+            accounts = v.accounts.filterNot { it.id == id },
+            trash = v.trash.filterNot { it.id == id },
+            deleted = tombstone(v, id, clock()),
         ) to Unit
     }
 

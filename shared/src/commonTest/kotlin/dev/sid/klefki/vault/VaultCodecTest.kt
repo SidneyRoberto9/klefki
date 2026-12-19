@@ -86,12 +86,13 @@ class VaultCodecTest {
     // encoded bytes and fails here. Until v0.5.0 is published, fields of that release join this golden under version 2;
     // after it, a new field means version 3 and a new golden, never an edit to this one (docs/compatibilidade.md).
     private val v050Vault = """{"version":2,""" +
-        """"accounts":[{"id":"a1","issuer":"GitHub","label":"sid","nickname":"pessoal","secretBase32":"JBSWY3DPEHPK3PXP","algorithm":"SHA256","digits":7,"periodSeconds":15,"groupId":"g1","createdAt":1000,"sites":["https://github.com"],"updatedAt":2000,"pinned":true,"pinnedUpdatedAt":2500}],""" +
+        """"accounts":[{"id":"a1","issuer":"GitHub","label":"sid","nickname":"pessoal","secretBase32":"JBSWY3DPEHPK3PXP","algorithm":"SHA256","digits":7,"periodSeconds":15,"groupId":"g1","createdAt":1000,"sites":["https://github.com"],"updatedAt":2000,"pinned":true,"pinnedUpdatedAt":2500,"trashUpdatedAt":0}],""" +
         """"groups":[{"id":"g1","name":"Trabalho","expanded":false,"updatedAt":3000}],""" +
         """"settings":{"clipboardClearSeconds":15,"blockScreenshots":false,"groupSuggestionDismissed":true,"lockAfterSeconds":0,"lastBackupAt":4000,"lastBackupAccounts":1,"cloudAskDismissed":true},""" +
         """"computers":[{"channel":"ch","name":"Chrome","relay":"https://relay","sessionKeyB64":"key","pairedAt":5000,"lastRequestAt":6000}],""" +
         """"siteChoices":{"ch https://github.com":"a1"},""" +
         """"deleted":{"gone":7000},""" +
+        """"trash":[{"id":"t1","issuer":"Banco","label":"sid","nickname":null,"secretBase32":"GEZDGNBVGY3TQOJQ","algorithm":"SHA1","digits":6,"periodSeconds":30,"groupId":null,"createdAt":1000,"sites":[],"updatedAt":1500,"pinned":false,"pinnedUpdatedAt":0,"trashUpdatedAt":7500}],""" +
         """"orderUpdatedAt":8000,""" +
         """"settingsUpdatedAt":9000,""" +
         """"cloud":{"rootB64":"root","server":"https://cloud","enabled":false,"lastVersion":3,"lastOkAt":10000,"dirtySince":11000,"lastError":"falhou","pendingDeletes":[{"server":"https://old","vaultId":"v","deleteToken":"t"}]}}"""
@@ -113,7 +114,8 @@ class VaultCodecTest {
         assertEquals(VaultCodec.CURRENT_VERSION, vault.version)
         val promoted = v031Vault
             .replace(""""version":1,""", """"version":2,""")
-            .replace(""""updatedAt":2000}""", """"updatedAt":2000,"pinned":false,"pinnedUpdatedAt":0}""")
+            .replace(""""updatedAt":2000}""", """"updatedAt":2000,"pinned":false,"pinnedUpdatedAt":0,"trashUpdatedAt":0}""")
+            .replace(""""deleted":{"gone":7000},""", """"deleted":{"gone":7000},"trash":[],""")
         assertEquals(promoted, VaultCodec.encode(vault).decodeToString())
     }
 

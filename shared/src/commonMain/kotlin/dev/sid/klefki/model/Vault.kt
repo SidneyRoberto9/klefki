@@ -26,6 +26,8 @@ data class Account(
     val pinned: Boolean = false,
     /** Quando [pinned] mudou (segundos): o carimbo próprio dele na fusão, à parte de [updatedAt]. */
     val pinnedUpdatedAt: Long = 0,
+    /** Quando a conta entrou ou saiu da lixeira pela última vez (segundos); para uma conta em [Vault.trash], quando entrou. */
+    val trashUpdatedAt: Long = 0,
 )
 
 fun Account.params() = TotpParams(Base32.decode(secretBase32), algorithm, digits, periodSeconds)
@@ -88,6 +90,8 @@ data class Vault(
     val siteChoices: Map<String, String> = emptyMap(),
     /** Contas e grupos apagados: id -> segundos em que foram apagados. Some da fusão só o que não foi editado depois. */
     val deleted: Map<String, Long> = emptyMap(),
+    /** Contas na lixeira (esquema 2): não geram código nem aparecem em lugar nenhum além da tela Lixeira; somem 90 dias depois. */
+    val trash: List<Account> = emptyList(),
     /** Quando a ordem das contas mudou pela última vez (segundos). */
     val orderUpdatedAt: Long = 0,
     /** Quando [settings] mudou pela última vez (segundos). */

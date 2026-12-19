@@ -241,4 +241,79 @@ class VaultMergeTest {
         assertEquals(listOf("depois"), merge(deleter.vault.value, editor.vault.value).accounts.map { it.label })
         assertEquals(listOf("depois"), merge(editor.vault.value, deleter.vault.value).accounts.map { it.label })
     }
+
+    // ---- Lixeira (esquema 2): entrar e sair dela tem carimbo próprio, à parte da edição e do fixar.
+
+    private fun trashed(id: String, updatedAt: Long, at: Long, label: String = id) = acct(id, updatedAt, label).copy(trashUpdatedAt = at)
+
+    @Test
+    fun aTrashedAccountLeavesTheListOnBothSides() {
+        val local = Vault(accounts = listOf(acct("a", 10), acct("b", 10)))
+        val remote = Vault(accounts = listOf(acct("a", 10)), trash = listOf(trashed("b", 10, at = 20)))
+        for (merged in listOf(merge(local, remote), merge(remote, local))) {
+            assertEquals(listOf("a"), ids(merged))
+            assertEquals(listOf("b"), merged.trash.map { it.id })
+            assertEquals(emptyMap(), merged.deleted)
+        }
+    }
+
+    @Test
+    fun aLaterRestoreWinsOverTheTrashAndALaterTrashOverTheRestore() {
+        val inTrash = Vault(trash = listOf(trashed("a", 10, at = 20)))
+        val restored = Vault(accounts = listOf(acct("a", 30).copy(trashUpdatedAt = 30)))
+        assertEquals(listOf("a"), ids(merge(inTrash, restored)))
+        assertEquals(listOf("a"), ids(merge(restored, inTrash)))
+        val trashedAgain = Vault(trash = listOf(trashed("a", 30, at = 40)))
+        assertEquals(emptyList(), ids(merge(restored, trashedAgain)))
+        assertEquals(listOf("a"), merge(trashedAgain, restored).trash.map { it.id })
+    }
+
+    @Test
+    fun anEditOrAPinOnATrashedAccountDoesNotBringItBack() {
+        // O outro aparelho editou e fixou depois de a conta ir para a lixeira, sem ter visto: a edição entra, a conta fica na lixeira.
+        val inTrash = Vault(trash = listOf(trashed("a", 10, at = 20)))
+        val edited = Vault(accounts = listOf(acct("a", 50, "editada").copy(pinned = true, pinnedUpdatedAt = 50)))
+        for (merged in listOf(merge(inTrash, edited), merge(edited, inTrash))) {
+            assertEquals(emptyList(), ids(merged))
+            val a = merged.trash.single()
+            assertEquals("editada", a.label)
+            assertEquals(true, a.pinned)
+            assertEquals(20L, a.trashUpdatedAt)
+        }
+    }
+
+    @Test
+    fun aTrashTieIsDecidedTheSameWayOnBothSides() {
+        val inTrash = Vault(trash = listOf(trashed("a", 10, at = 20)))
+        val out = Vault(accounts = listOf(acct("a", 10).copy(trashUpdatedAt = 20)))
+        assertEquals(merge(inTrash, out).trash, merge(out, inTrash).trash)
+        assertEquals(listOf("a"), merge(out, inTrash).trash.map { it.id })
+    }
+
+    @Test
+    fun theTrashIsPurgedNinetyDaysAfterByTheNewestStampNotByTheClock() {
+        val old = Vault(trash = listOf(trashed("old", 5, at = 10)))
+        val newer = Vault(accounts = listOf(acct("x", 10 + 90 * day)))
+        // 90 dias exatos ainda ficam; um segundo depois, a conta sai e vira marca de apagado em todo aparelho igual.
+        assertEquals(listOf("old"), merge(old, newer).trash.map { it.id })
+        val later = Vault(accounts = listOf(acct("x", 11 + 90 * day)))
+        for (merged in listOf(merge(old, later), merge(later, old))) {
+            assertEquals(emptyList(), merged.trash)
+            assertEquals(mapOf("old" to 10 + 90 * day), merged.deleted)
+        }
+        // Só o relógio deste aparelho adiantado não basta.
+        assertEquals(listOf("old"), VaultMerge.merge(old, old, now = 10 + 400 * day).trash.map { it.id })
+    }
+
+    @Test
+    fun restoringAPreviousVersionTakesItsAccountsOutOfTheTrash() {
+        val current = Vault(accounts = listOf(acct("b", 10)), trash = listOf(trashed("a", 10, at = 20)))
+        val old = Vault(accounts = listOf(acct("a", 5)))
+        val restored = VaultMerge.restoreVersion(current, old, now = 30)
+        assertEquals(listOf("b", "a"), ids(restored))
+        assertEquals(emptyList(), restored.trash)
+        // O carimbo da lixeira passa o de antes: o outro aparelho, que ainda a tem na lixeira, recebe a conta de volta.
+        assertEquals(setOf("a", "b"), ids(merge(current, restored)).toSet())
+        assertEquals(emptyList(), merge(current, restored).trash)
+    }
 }

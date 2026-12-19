@@ -159,7 +159,7 @@ class CloudState(
     /** Quantas contas a restauração da versão trouxe de volta: as que não estavam e as que voltaram a ser como eram (os carimbos de hora não contam). */
     fun returnedCount(before: List<Account>, after: List<Account>): Int {
         val old = before.associateBy { it.id }
-        fun Account.stampless() = copy(updatedAt = 0, pinnedUpdatedAt = 0)
+        fun Account.stampless() = copy(updatedAt = 0, pinnedUpdatedAt = 0, trashUpdatedAt = 0)
         return after.count { a -> old[a.id]?.let { it.stampless() != a.stampless() } ?: true }
     }
 

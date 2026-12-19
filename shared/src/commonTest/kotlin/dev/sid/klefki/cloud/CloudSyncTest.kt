@@ -935,7 +935,8 @@ class CloudSyncTest {
         val stored = server.vaults.getValue(keys.vaultId)
         val v1 = VaultCodec.encode(a.repo.vault.value.syncable()).decodeToString()
             .replace("\"version\":2", "\"version\":1")
-            .replace(",\"pinned\":false,\"pinnedUpdatedAt\":0", "")
+            .replace(",\"pinned\":false,\"pinnedUpdatedAt\":0,\"trashUpdatedAt\":0", "")
+            .replace(",\"trash\":[]", "")
         stored.versions[0] = Remote(1, CloudCrypto.seal(keys, 1, v1.encodeToByteArray()), now())
         a.repo.setCloud { it!!.copy(dirtySince = now()) }
         val restarted = CloudSync(a.repo, server, scope = backgroundScope, clockSeconds = { now() })
