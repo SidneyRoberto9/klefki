@@ -112,6 +112,12 @@ class AppState(
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
 
+    // A confirmação que acabou de autorizar "Gerar código novo" vale para mostrar o código dele, uma vez só.
+    private var codeConfirmed = false
+
+    /** true uma única vez depois de [regenerateCloudCode]: a tela do código não pede a digital de novo. */
+    fun consumeCodeConfirmation(): Boolean = codeConfirmed.also { codeConfirmed = false }
+
     /** "Gerar código novo" em andamento; as telas desligam as ações da nuvem enquanto isso. */
     val regeneratingCode = MutableStateFlow(false)
 
@@ -125,6 +131,7 @@ class AppState(
             try {
                 if (!confirmCloudAction("Gerar código novo", "Confirme que é você para trocar o código de recuperação.")) return@launch
                 cloud.regenerate()
+                codeConfirmed = true
                 push(Route.CloudCode)
             } catch (e: CancellationException) {
                 throw e
@@ -217,6 +224,7 @@ class AppState(
         request.reset()
         cloudUi.notice.value = null
         cloudUi.askAfterRestore.value = null
+        codeConfirmed = false
         pendingImport = null
     }
 

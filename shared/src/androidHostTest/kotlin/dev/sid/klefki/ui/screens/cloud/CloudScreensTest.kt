@@ -242,6 +242,8 @@ class CloudScreensTest {
         onNodeWithText("Gerar novo").performClick()
         waitForText("Código de recuperação")
         assertNotEquals(root, f.cloud!!.rootB64)
+        // Quem acabou de confirmar para gerar o código não confirma de novo só para vê-lo.
+        assertEquals(0, f.platform.biometric.prompts.count { it.first == "Ver código de recuperação" })
         f.scope.cancel()
     }
 
