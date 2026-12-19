@@ -117,6 +117,15 @@ class RequestHandlerTest {
     }
 
     @Test
+    fun anAccountInTheTrashIsNeverACandidateEvenIfItWasTheSiteChoice() = runTest {
+        val e = env()
+        e.repo.setSiteChoice("${computer.channel} https://accounts.google.com", "a2")
+        e.repo.trash("a2")
+        putReq(e, computer, key, "i1", "https://accounts.google.com", baseMillis - 1_000)
+        assertEquals(emptyList(), e.handler.pending().single().candidates.map { it.id })
+    }
+
+    @Test
     fun pendingDropsGarbageAndSurvivesABrokenRelay() = runTest {
         val e = env(computers = listOf(computer, computer2))
         e.relay.slots[computer.channel to Slot.REQ] = "not-a-sealed-blob"
