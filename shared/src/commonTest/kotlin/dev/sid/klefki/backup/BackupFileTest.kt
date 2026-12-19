@@ -97,6 +97,15 @@ class BackupFileTest {
     }
 
     @Test
+    fun theTrashTravelsInTheBackup() = runTest {
+        val account = dev.sid.klefki.model.Account(
+            "t1", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, null, 0, trashUpdatedAt = 9L,
+        )
+        val back = BackupFile.read(BackupFile.write(vault.copy(trash = listOf(account)), "p"), "p").getOrThrow()
+        assertEquals(listOf(account), back.trash)
+    }
+
+    @Test
     fun sitesSurviveABackupRoundTrip() = runTest {
         val account = dev.sid.klefki.model.Account(
             "a1", "GitHub", "sid", null, "JBSWY3DPEHPK3PXP", dev.sid.klefki.totp.HashAlgorithm.SHA1, 6, 30, null, 0,

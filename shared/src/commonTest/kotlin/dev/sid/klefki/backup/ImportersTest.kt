@@ -264,6 +264,13 @@ class ImportersTest {
     }
 
     @Test
+    fun importingAKlefkiBackupLeavesItsTrashOut() = runTest {
+        val acme = Account("1", "Acme", "alice", null, "JBSWY3DPEHPK3PXP", HashAlgorithm.SHA1, 6, 30, null, 0L)
+        val vault = Vault(accounts = listOf(acme), trash = listOf(acme.copy(id = "2", issuer = "Lixo", trashUpdatedAt = 5L)))
+        assertEquals(listOf("Acme"), accounts(ImportSource.KlefkiBackup(BackupFile.write(vault, "pw"), "pw")).map { it.issuer })
+    }
+
+    @Test
     fun klefkiBackupSkipsAccountsWithUnusableSecret() = runTest {
         val vault = Vault(
             accounts = listOf(
