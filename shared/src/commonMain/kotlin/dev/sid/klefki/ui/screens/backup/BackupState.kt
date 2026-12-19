@@ -17,6 +17,7 @@ import dev.sid.klefki.ui.AUTH_FAILED
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.add.displayName
+import dev.sid.klefki.vault.QuarantineFailed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -190,6 +191,7 @@ sealed interface ImportUi {
 
 private const val ANY_FILE = "*/*"
 private const val RESTORE_FAILED = "Não foi possível restaurar o backup."
+internal const val COPY_FAILED = "Não foi possível guardar uma cópia das contas atuais antes de trocá-las. Libere espaço no aparelho e tente de novo. Nada foi alterado."
 private const val BYTES_PER_MB = 1024 * 1024
 private const val CANNOT_OPEN = "Não foi possível abrir o arquivo. Tente de novo ou escolha outro."
 private const val IMPORT_FAILED = "Não foi possível salvar as contas."
@@ -324,7 +326,14 @@ class ImportState(private val app: AppState) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _ui.value = ImportUi.Invalid(if (e is IllegalArgumentException) e.message.orEmpty() else RESTORE_FAILED, file)
+            _ui.value = ImportUi.Invalid(
+                when (e) {
+                    is IllegalArgumentException -> e.message.orEmpty()
+                    is QuarantineFailed -> COPY_FAILED
+                    else -> RESTORE_FAILED
+                },
+                file,
+            )
             return
         }
         restoring = null

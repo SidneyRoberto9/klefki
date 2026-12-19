@@ -167,7 +167,15 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
             cloud = state.value.cloud,
         )
-        if (!writable) store.quarantine()
+        if (!writable) {
+            try {
+                store.quarantine()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw QuarantineFailed(e)
+            }
+        }
         commit(clean)
         writable = true
         locked = null

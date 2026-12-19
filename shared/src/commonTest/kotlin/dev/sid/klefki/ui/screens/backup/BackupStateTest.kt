@@ -468,6 +468,25 @@ class BackupStateTest {
     }
 
     @Test
+    fun aRestoreThatCannotKeepACopyOfTheUnreadableVaultSaysSoAndChangesNothing() = runTest {
+        val garbage = "isto não é json".encodeToByteArray()
+        val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
+        val s = Setup(this, platform, start = Route.Lock)
+        s.app.repo.load()
+        platform.files.toOpen = backupOf(Vault(accounts = listOf(account(1))))
+        val import = ImportState(s.app)
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+        platform.secureStore.failQuarantine = true
+
+        import.confirmReplace()
+
+        assertEquals(COPY_FAILED, (import.ui.value as ImportUi.Invalid).message)
+        assertContentEquals(garbage, platform.secureStore.bytes)
+        assertEquals(0, platform.secureStore.writes)
+    }
+
+    @Test
     fun decliningTheReplacementLeavesTheUnreadableFileAlone() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(garbage))
