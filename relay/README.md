@@ -43,7 +43,7 @@ The image runs as the non-root `node` user and has a health check on `/healthz`.
 | `CLOUD_EXPIRE_DAYS` | `400` | A vault not read or written for this many days is deleted, with its versions. Checked hourly. Must be an integer of at least `30`; anything else logs a warning and uses `400`, so a typo never deletes vaults. |
 | `MAX_ENTRIES_PER_IP` | `200` | Live pairing slots one IP may hold; more is `429`. |
 | `MAX_WAITS_PER_IP` | `100` | Open long polls (`wait` > 0) one IP may hold; more is `429`. |
-| `MAX_CONNECTIONS` | `2000` | `server.maxConnections`: sockets beyond it are closed at once. |
+| `MAX_CONNECTIONS` | `2000` | `server.maxConnections`: sockets beyond it are closed at once, `/healthz` included (a health check is a new socket, so keep this above the real peak or the check fails when the relay is saturated; `/healthz` itself is exempt from the rate limit and per-IP caps). |
 | `TRUST_PROXY` | unset (the Docker image sets `1`) | Set to `1` when the server sits behind a reverse proxy. The client IP is then taken from the **last** entry of `X-Forwarded-For` (the one the trusted proxy appends), which is used for rate limiting and the per-IP caps. Entries to its left are client-supplied and ignored. The proxy must append to, or replace, the header; if it passes the header through untouched, or the port is reachable without the proxy, a client can pick its own IP. |
 
 ## API
