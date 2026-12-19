@@ -22,8 +22,9 @@ private fun keystoreKey(): SecretKey? =
     KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.getKey(ALIAS, null) as? SecretKey
 
 /**
- * Vault file layout: IV(12) || AES-256-GCM(json). The AES key never leaves the Android Keystore. [findKey] looks the key
- * up without ever creating it; only [write] creates one.
+ * Vault file layout since v0.5.0: HEADER(5) || IV(12) || AES-256-GCM(json), with HEADER ("KLFV" + format 1) as the AAD.
+ * v0.3.1 and v0.4.0 wrote IV(12) || AES-256-GCM(json) with no AAD; both are read. The AES key never leaves the Android
+ * Keystore. [findKey] looks the key up without ever creating it; only [write] creates one.
  */
 class AndroidSecureStore(
     private val context: Context,
@@ -43,20 +44,36 @@ class AndroidSecureStore(
         // A key that is not found is never replaced here: if the miss is only for now, the real key still opens the file
         // on "Tentar de novo" and the quarantined copy stays readable.
         val key = findKey() ?: throw UnreadableVault()
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, data, 0, IV_SIZE))
+        val headed = data.size >= HEADER.size + IV_SIZE + TAG_BITS / 8 &&
+            data.copyOfRange(0, HEADER.size).contentEquals(HEADER)
+        if (headed) {
+            try {
+                return@withContext decrypt(key, data, HEADER)
+            } catch (_: AEADBadTagException) {
+                // One legacy IV in 2^40 starts like the header: it still opens below.
+            }
+        }
         try {
-            cipher.doFinal(data, IV_SIZE, data.size - IV_SIZE)
+            decrypt(key, data, null)
         } catch (e: AEADBadTagException) {
-            // Wrong key or damaged bytes: never readable again.
+            // Wrong key or damaged bytes (a header changed or cut off included): never readable again.
             throw UnreadableVault(e)
         }
+    }
+
+    private fun decrypt(key: SecretKey, data: ByteArray, aad: ByteArray?): ByteArray {
+        val at = aad?.size ?: 0
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, data, at, IV_SIZE))
+        aad?.let(cipher::updateAAD)
+        return cipher.doFinal(data, at + IV_SIZE, data.size - at - IV_SIZE)
     }
 
     override suspend fun write(bytes: ByteArray) = withContext(Dispatchers.IO) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val data = cipher.iv + cipher.doFinal(bytes)
+        cipher.updateAAD(HEADER)
+        val data = HEADER + cipher.iv + cipher.doFinal(bytes)
         val out = atomicFile.startWrite()
         try {
             out.write(data)
@@ -110,6 +127,7 @@ class AndroidSecureStore(
 
     private companion object {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
+        val HEADER = "KLFV".encodeToByteArray() + 1
         const val IV_SIZE = 12
         const val TAG_BITS = 128
         const val QUARANTINE_PREFIX = "vault.bin.unreadable-"
