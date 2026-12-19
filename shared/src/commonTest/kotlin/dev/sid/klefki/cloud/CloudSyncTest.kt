@@ -214,6 +214,25 @@ class CloudSyncTest {
     }
 
     @Test
+    fun theNetworkComingBackSendsThePendingChangeWithoutWaitingForTheBackoff() = runTest {
+        val server = server()
+        val a = phone(server, "GitHub")
+        a.sync.activate()
+        server.failWith = IOException("sem rede")
+        a.repo.add(parsed("AWS"))
+        advanceTimeBy(2_100)
+        runCurrent()
+        assertIs<CloudStatus.Offline>(a.sync.status.value)
+
+        server.failWith = null
+        a.sync.onConnected()
+        runCurrent()
+
+        assertEquals(listOf("AWS", "GitHub"), latest(server, a).issuers())
+        assertIs<CloudStatus.Saved>(a.sync.status.value)
+    }
+
+    @Test
     fun offlineRetriesWithBackoffAndShowsOffline() = runTest {
         val server = server()
         val a = phone(server, "GitHub")

@@ -1,6 +1,7 @@
 package dev.sid.klefki.ui
 
 import dev.sid.klefki.model.Computer
+import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.pairing.Messages
 import dev.sid.klefki.pairing.PairingCrypto
 import dev.sid.klefki.pairing.RequestMsg
@@ -8,6 +9,9 @@ import dev.sid.klefki.pairing.Slot
 import dev.sid.klefki.testing.FakePlatform
 import dev.sid.klefki.testing.FakeSecureStore
 import dev.sid.klefki.vault.VaultRepository
+import dev.sid.klefki.totp.Base32
+import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
 import dev.whyoleg.cryptography.random.CryptographyRandom
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +122,25 @@ class AppStateTest {
         runCurrent()
 
         assertEquals(listOf(Route.Codes, Route.Request), app.stack.value)
+    }
+
+    @Test
+    fun theNetworkComingBackMakesTheCloudSendWhatItKept() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 1_700_000_000L + testScheduler.currentTime / 1_000 }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+        app.repo.add(ParsedAccount("GitHub", "sid", TotpParams(Base32.decode("JBSWY3DPEHPK3PXP"), HashAlgorithm.SHA1, 6, 30)))
+        advanceTimeBy(2_100)
+        runCurrent()
+        val versions = platform.cloud.vaults.values.single().versions.size
+
+        platform.cloud.failWith = null
+        platform.networkAvailable.emit(Unit)
+        runCurrent()
+
+        assertEquals(versions + 1, platform.cloud.vaults.values.single().versions.size)
     }
 
     @Test

@@ -298,6 +298,9 @@ class CloudSync(
         }
     }
 
+    /** A rede voltou (o sistema avisou): não espera o fim do back-off para enviar o que ficou pendente. */
+    fun onConnected() = onUnlocked()
+
     // Só mudança do conteúdo compartilhado com a mesma nuvem ativa antes e depois: carregar o cofre, ligar a nuvem,
     // trocar de código, gravar status, abrir ou fechar grupo e anotar o último backup não contam.
     private fun isEdit(p: Vault, v: Vault): Boolean {

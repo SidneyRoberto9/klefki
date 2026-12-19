@@ -28,6 +28,7 @@ class AndroidPlatform(activity: FragmentActivity) : Platform, AutoCloseable {
     private val http = HttpClient(OkHttp)
     override val relay: RelayClient = KtorRelayClient(http)
     override val cloud: CloudClient = KtorCloudClient(http)
+    override val networkAvailable = networkAvailable(activity.applicationContext)
 
     /** Frees the HTTP client and the files helper scope; call when the Activity is really finishing. */
     override fun close() {

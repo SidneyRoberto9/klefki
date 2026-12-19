@@ -20,6 +20,7 @@ import dev.sid.klefki.platform.QrScannerView
 import dev.sid.klefki.platform.ScreenSecurity
 import dev.sid.klefki.vault.SecureStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 
 // Duplo de teste reutilizável da Platform: tudo em memória, com o que cada teste precisa observar exposto.
 class FakeSecureStore(var bytes: ByteArray? = null) : SecureStore {
@@ -253,6 +254,7 @@ class FakePlatform(
     override val qrImage: FakeQrImage = FakeQrImage(),
     override val relay: FakeRelayClient = FakeRelayClient(),
     override val cloud: FakeCloudClient = FakeCloudClient(),
+    override val networkAvailable: MutableSharedFlow<Unit> = MutableSharedFlow(extraBufferCapacity = 1),
     override val deviceName: String = "Pixel de teste",
     override val isAndroid13OrNewer: Boolean = true,
     override val appVersion: String = "1.0.0",

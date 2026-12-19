@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import dev.sid.klefki.cloud.CloudClient
 import dev.sid.klefki.pairing.RelayClient
 import dev.sid.klefki.vault.SecureStore
+import kotlinx.coroutines.flow.Flow
 
 interface Platform {
     val secureStore: SecureStore
@@ -20,6 +21,9 @@ interface Platform {
     val screenSecurity: ScreenSecurity
     val relay: RelayClient
     val cloud: CloudClient
+
+    /** Emits each time the device goes from no network to having one; the cloud sync uses it to send what it kept. */
+    val networkAvailable: Flow<Unit>
     val deviceName: String
     val isAndroid13OrNewer: Boolean
     val appVersion: String

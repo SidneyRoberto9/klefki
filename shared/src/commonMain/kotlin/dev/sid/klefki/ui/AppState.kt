@@ -105,6 +105,10 @@ class AppState(
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
     val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
 
+    init {
+        scope.launch { platform.networkAvailable.collect { cloud.onConnected() } }
+    }
+
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
 
