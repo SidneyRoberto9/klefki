@@ -30,9 +30,10 @@ O repositório tem três partes independentes: o app Android e o código compart
 cd extension
 npm ci
 npm test              # testes unitários (node --test)
+npm run coverage      # os mesmos testes com cobertura (é o que o CI roda)
 npm run typecheck     # tsc --noEmit
 npm run build         # gera dist/chrome e dist/firefox
-npm run lint:firefox  # web-ext lint do build do Firefox
+npx web-ext lint -s dist/firefox   # opcional; o web-ext não é dependência, o npx baixa
 ```
 
 `KLEFKI_VERSION=X.Y.Z npm run build` define a versão do manifesto. O teste de ponta a ponta com um Chrome real está em
@@ -53,6 +54,8 @@ As variáveis de ambiente e as rotas estão em [`relay/README.md`](../relay/READ
 
 ## O que o CI roda
 
-`.github/workflows/ci.yml`: `:shared:testAndroidHostTest`; extensão com `npm ci`, `npm test`, `npm run typecheck` e
-`npm run build`; relay com `npm ci` e `npm test` contra um Postgres 17. O roteiro do que o CI não cobre está em
+`.github/workflows/ci.yml`: `:shared:testAndroidHostTest` com `koverHtmlReport` (cobertura, só informativa);
+`:androidApp:assembleRelease` e `lintRelease`; a compilação do iOS (`ios`, em macOS, informativa: não bloqueia);
+extensão com `npm ci`, `npm run coverage`, `npm run typecheck` e `npm run build`; relay com `npm ci` e `npm test` contra
+um Postgres 17. O mesmo workflow é chamado pelo de release (`workflow_call`). O roteiro do que o CI não cobre está em
 [validacao-em-aparelho.md](validacao-em-aparelho.md).

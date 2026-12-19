@@ -4,7 +4,7 @@ Uma versão é uma tag `vX.Y.Z` na `main`. O workflow `.github/workflows/release
 
 ## Antes da tag
 
-1. A `main` está verde no CI (app, extensão e relay).
+1. A `main` está verde no CI (app, extensão e relay). O release chama o mesmo CI e só segue se ele passar.
 2. Mova as entradas de "Unreleased" do [CHANGELOG.md](../CHANGELOG.md) para a nova versão, com a data.
 3. **Se a versão muda o relay** (rotas, retenção, limites), faça o deploy do relay primeiro e confira `/healthz`
    (deve responder `ok`). Os clientes novos podem depender do relay novo; o relay novo sempre atende os clientes antigos. O relay
@@ -17,17 +17,21 @@ git tag -a v0.4.0 -m "v0.4.0"
 git push origin v0.4.0
 ```
 
-O workflow, ao ver a tag:
+O workflow `release.yml`, ao ver a tag, tem três etapas:
 
-1. deriva a versão da tag (precisa ser `X.Y.Z`, senão falha);
-2. roda `:shared:testAndroidHostTest` e `npm test` da extensão;
-3. decodifica o keystore, gera os APKs assinados (`arm64-v8a`, `armeabi-v7a`, `x86_64`) e confere o certificado SHA-256
-   contra `EXPECTED_CERT_SHA256`; qualquer divergência falha o job;
-4. gera as extensões de Chrome e Firefox com a versão no manifesto;
-5. cria a release no GitHub com os APKs, os zips e `SHA256SUMS.txt`, com notas geradas (`--generate-notes`).
+1. `ci`: chama o `ci.yml` (`workflow_call`) com todos os testes (app com Kover, `assembleRelease` e `lintRelease`,
+   extensão, relay com Postgres). Falha aqui bloqueia a release. O job `ios` é informativo e não bloqueia.
+2. `build`: deriva a versão da tag (precisa ser `X.Y.Z`, senão falha), decodifica o keystore, gera os APKs assinados
+   (`arm64-v8a`, `armeabi-v7a`, `x86_64`) com `KLEFKI_REQUIRE_RELEASE_KEY=true` (sem chave de release o build falha) e
+   confere o certificado SHA-256 contra `EXPECTED_CERT_SHA256`. Gera as extensões de Chrome e Firefox com a versão no
+   manifesto, junta o `mapping.txt` do R8 como `klefki-X-mapping.txt` e gera `SHA256SUMS.txt`. Tudo sai como artefato
+   `klefki-X`.
+3. `publish` (só com tag): baixa os artefatos `klefki-*`, gera a atestação de proveniência
+   (`actions/attest-build-provenance`) e cria a release no GitHub com `--generate-notes`.
 
 Para só testar o build sem publicar, rode o workflow à mão (`workflow_dispatch`) informando a versão, sem o `v`: os
-arquivos ficam como artefato do job e nenhuma release é criada.
+arquivos ficam como artefato e nenhuma release é criada. Se o `dispatch` for feito com uma tag como ref, o `publish`
+roda e a release é criada.
 
 ## Segredos do repositório
 
@@ -45,8 +49,9 @@ aparelhos atualizem o app por cima: só faça com decisão explícita e atualize
 
 ## Depois
 
-- Confira na página da release os 3 APKs, os 2 zips e `SHA256SUMS.txt`, e baixe um APK para ver a assinatura
-  (`apksigner verify --print-certs`).
+- Confira na página da release os 3 APKs, os 2 zips, `klefki-X-mapping.txt` e `SHA256SUMS.txt`, e baixe um APK para ver
+  a assinatura (`apksigner verify --print-certs`) e a atestação (`gh attestation verify <arquivo> --repo SidneyRoberto9/klefki`).
+- Guarde o `klefki-X-mapping.txt`: é ele que desofusca os relatórios de falha dessa versão.
 - Instale a versão num aparelho real e siga os itens que a mudança toca em
   [validacao-em-aparelho.md](validacao-em-aparelho.md).
 - A distribuição hoje é só pelo GitHub Releases. Antes de enviar a qualquer loja, revise o [PRIVACY.md](../PRIVACY.md).
