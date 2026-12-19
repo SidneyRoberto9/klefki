@@ -72,13 +72,18 @@ class AppState(
     /** As últimas falhas (só o tipo e onde), para Ajustes › Sobre. */
     val diagnostics = Diagnostics(clock)
 
-    private val _stack = MutableStateFlow(listOf(start))
+    // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um cofre de um app
+    // mais novo (UnsupportedVersion) nunca chega à troca. Dali em diante o topo já é a Importação, que segue livre
+    // (inclusive para Ler QR e Restaurar da nuvem).
+    private val navigator = Navigator(start, scope) { r ->
+        r == Route.Import && (repo.locked == LoadResult.Unavailable || repo.locked == LoadResult.Corrupt)
+    }
 
     /** A pilha inteira, da raiz ao topo. */
-    val stack: StateFlow<List<Route>> = _stack.asStateFlow()
+    val stack: StateFlow<List<Route>> get() = navigator.stack
 
     /** A tela do topo da pilha. */
-    val route: StateFlow<Route> = _stack.map { it.last() }.stateIn(scope + Dispatchers.Unconfined, SharingStarted.Eagerly, start)
+    val route: StateFlow<Route> get() = navigator.route
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
@@ -102,8 +107,8 @@ class AppState(
     /** O pedido de código de um computador: a folha abre sobre a lista (só se ela está no topo) e fecha voltando a ela. */
     val request = RequestState(
         repo, requests, scope, millis,
-        onOpen = { (_stack.value.last() == Route.Codes).also { if (it) push(Route.Request) } },
-        onClose = { if (_stack.value.last() == Route.Request) pop() },
+        onOpen = { (navigator.top == Route.Codes).also { if (it) push(Route.Request) } },
+        onClose = { if (navigator.top == Route.Request) pop() },
     )
 
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
@@ -177,12 +182,12 @@ class AppState(
         }
         val mark = hiddenAt ?: return
         hiddenAt = null
-        val promptOpen = _stack.value.last() == Route.Lock && lock.prompting
+        val promptOpen = navigator.top == Route.Lock && lock.prompting
         val lockAfter = repo.vault.value.settings.lockAfterSeconds.seconds
         val away = mark.elapsedNow()
         val externalHolds = externalFlows > 0 && away < EXTERNAL_HOLD_MAX
         if (away >= lockAfter && !promptOpen && !externalHolds) lockNow()
-        if (_stack.value.last() == Route.Codes) {
+        if (navigator.top == Route.Codes) {
             request.check()
             cloud.onReturned()
         }
@@ -220,7 +225,7 @@ class AppState(
 
     /** Volta para a tela de bloqueio e esquece o que a tela de códigos mostrava (busca, linha copiada, aviso de grupo). */
     fun lockNow() {
-        _stack.value = listOf(Route.Lock)
+        navigator.resetTo(Route.Lock)
         lock.reset()
         codes.reset()
         groups.clearNotice()
@@ -237,7 +242,7 @@ class AppState(
     internal fun openCodes() {
         fadeCodes = true
         codes.unhide()
-        _stack.value = listOf(Route.Codes)
+        navigator.resetTo(Route.Codes)
         request.check()
         cloud.onUnlocked()
     }
@@ -245,32 +250,15 @@ class AppState(
     /** true uma única vez depois de desbloquear: a lista entra em fade (frame 2.2, "Desbloqueado"). */
     fun consumeUnlockFade(): Boolean = fadeCodes.also { fadeCodes = false }
 
-    // Com o bloqueio no topo só a importação de um cofre ilegível (Unavailable ou Corrupt) navega: um toque que chega
-    // depois do bloqueio (corrotina de tela, atraso do sistema) não pode abrir uma tela do cofre por cima dele, e um
-    // cofre de um app mais novo (UnsupportedVersion) nunca chega à troca. Dali em diante o topo já é a Importação, que
-    // segue livre (inclusive para Ler QR e Restaurar da nuvem).
-    private fun List<Route>.allows(r: Route) =
-        last() != Route.Lock || (r == Route.Import && (repo.locked == LoadResult.Unavailable || repo.locked == LoadResult.Corrupt))
-
     /** Empurrar a rota que já está no topo (toque duplo) não faz nada. */
-    fun push(r: Route) = _stack.update { if (it.last() == r || !it.allows(r)) it else it + r }
+    fun push(r: Route) = navigator.push(r)
 
     /** Troca a tela do topo (a folha de escolha some e o Voltar da nova tela vai direto à lista). */
-    fun replace(r: Route) = _stack.update { if (it.allows(r)) it.dropLast(1) + r else it }
+    fun replace(r: Route) = navigator.replace(r)
 
     /** Desempilha até [r] ficar no topo; sem [r] na pilha não faz nada. */
-    fun popTo(r: Route) = _stack.update { stack ->
-        val i = stack.lastIndexOf(r)
-        if (i < 0) stack else stack.take(i + 1)
-    }
+    fun popTo(r: Route) = navigator.popTo(r)
 
     /** Volta uma tela; false quando já está na raiz (a casca deixa o sistema tratar o Voltar). */
-    fun pop(): Boolean {
-        var popped = false
-        _stack.update {
-            popped = it.size > 1
-            if (popped) it.dropLast(1) else it
-        }
-        return popped
-    }
+    fun pop(): Boolean = navigator.pop()
 }
