@@ -63,7 +63,7 @@ object BackupFile {
     internal suspend fun writeUnfiltered(plain: ByteArray, password: String): ByteArray {
         val salt = CryptographyRandom.nextBytes(SALT_BYTES)
         val iv = CryptographyRandom.nextBytes(IV_BYTES)
-        val ct = key(password, salt).cipher().encryptWithIv(iv, plain, aad(VERSION, salt))
+        val ct = key(nfc(password), salt).cipher().encryptWithIv(iv, plain, aad(VERSION, salt))
         val envelope = Envelope(
             format = FORMAT,
             v = VERSION,
@@ -109,22 +109,34 @@ object BackupFile {
     /** O arquivo é um backup do Klefki que este app abre? Não precisa da senha e não gasta o PBKDF2. */
     fun check(bytes: ByteArray): Result<Unit> = parse(bytes).map { }
 
-    suspend fun read(bytes: ByteArray, password: String): Result<Vault> {
+    suspend fun read(bytes: ByteArray, password: String): Result<Vault> = read(bytes, passwordForms(password))
+
+    /**
+     * CRYPTO-002: v0.5.0 writes the password in NFC; files from before were written with the bytes as typed, which some
+     * keyboards send decomposed. Reading tries NFC, then as typed, then NFD; an ASCII password is a single try.
+     */
+    internal fun passwordForms(password: String): List<String> = listOf(nfc(password), password, nfd(password)).distinct()
+
+    internal suspend fun read(bytes: ByteArray, passwords: List<String>): Result<Vault> {
         val parsed = parse(bytes).getOrElse { return Result.failure(it) }
-        val key = try {
-            key(password, parsed.salt)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return Result.failure(BackupError.NotBackup(e))
-        }
-        val plain = try {
-            key.cipher().decryptWithIv(parsed.iv, parsed.ct, aad(parsed.v, parsed.salt))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return Result.failure(BackupError.WrongPassword(e))
-        }
+        var failure: Exception? = null
+        val plain = passwords.firstNotNullOfOrNull { password ->
+            val key = try {
+                key(password, parsed.salt)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return Result.failure(BackupError.NotBackup(e))
+            }
+            try {
+                key.cipher().decryptWithIv(parsed.iv, parsed.ct, aad(parsed.v, parsed.salt))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+                null
+            }
+        } ?: return Result.failure(BackupError.WrongPassword(failure))
         val vault = VaultCodec.decode(plain).getOrElse {
             return Result.failure(if (it is VaultError.UnsupportedVersion) BackupError.UnsupportedVersion() else BackupError.NotBackup(it))
         }
