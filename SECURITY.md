@@ -94,6 +94,8 @@ dias: nesse tempo o celular continua consultando os canais dele, mas nunca manda
   fora do cofre de senhas que você protege com o próprio Klefki.
 - O arquivo `.totp` é protegido por uma senha de, no mínimo, 12 caracteres (PBKDF2-SHA256, 600 mil iterações): quem obtém o
   arquivo pode tentar adivinhar a senha offline.
+- Uma conta excluída fica 90 dias na Lixeira, com o segredo, no cofre, na nuvem e nos backups feitos nesse tempo. "Apagar
+  de vez" na Lixeira tira o segredo do cofre; versões antigas da nuvem e backups antigos continuam com ele.
 - Com a nuvem ligada, os ajustes de segurança (como o tempo de bloqueio) sincronizam entre os aparelhos do mesmo cofre.
 
 ### Área de transferência

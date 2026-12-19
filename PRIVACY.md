@@ -50,6 +50,9 @@ O Klefki não tem conta de usuário, anúncios nem telemetria própria.
   nuvem" no app só para de enviar: a cópia cifrada continua no servidor. "Gerar código novo" cria um cofre novo e apaga o
   antigo.
 - Quem tem as 12 palavras abre o cofre, restaura todos os códigos e apaga a nuvem. Guarde-as fora do celular.
+- **Lixeira:** uma conta excluída vai para a Lixeira e o segredo dela continua no cofre do aparelho, nas cópias da nuvem
+  e nos backups `.totp` feitos nesse tempo, até ser apagada de vez ou completar 90 dias. Para tirar um segredo vazado
+  de circulação, use "Apagar de vez" na Lixeira.
 
 ### Leitor de QR do app (Google ML Kit)
 
