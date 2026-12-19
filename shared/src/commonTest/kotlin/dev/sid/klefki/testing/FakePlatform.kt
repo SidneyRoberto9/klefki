@@ -224,6 +224,14 @@ class FakeFiles : Files {
 
     override suspend fun readSaved(): ByteArray = saved.last().third.let { b -> truncateTo?.let { b.copyOf(minOf(it, b.size)) } ?: b }
 
+    /** Quando não nulo, apagar o arquivo salvo lança (o provedor recusa). */
+    var deleteError: Exception? = null
+
+    override suspend fun deleteSaved() {
+        deleteError?.let { throw it }
+        saved.removeLastOrNull()
+    }
+
     override suspend fun open(mimes: List<String>): PickedFile? {
         passGate()
         openError?.let { throw it }

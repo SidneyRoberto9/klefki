@@ -116,6 +116,9 @@ interface Files {
     /** Reads back, through the file API, what the last successful [save] wrote. Throws when it cannot be read. */
     suspend fun readSaved(): ByteArray
 
+    /** Deletes what the last successful [save] wrote (a file that failed verification). Throws when the provider refuses. */
+    suspend fun deleteSaved()
+
     /** The picked file; null when the user canceled. Throws [FileTooLargeException] when it is over the size limit, and any other exception when it cannot be read (no access). */
     suspend fun open(mimes: List<String>): PickedFile?
 }

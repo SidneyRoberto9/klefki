@@ -18,6 +18,8 @@ import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.add.displayName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -94,8 +96,16 @@ class ExportState(private val app: AppState) {
             val saved = app.external { app.platform.files.save(name, BACKUP_MIME, bytes) }
             if (saved) {
                 // Provedores de arquivo podem truncar ou corromper em silêncio: só vale o que a leitura de volta decifra.
-                val back = BackupFile.read(app.platform.files.readSaved(), password).getOrThrow()
-                check(back.accounts.size == vault.accounts.size) { "Backup read back with a different account count." }
+                try {
+                    val back = BackupFile.read(app.platform.files.readSaved(), password).getOrThrow()
+                    check(back.accounts.size == vault.accounts.size) { "Backup read back with a different account count." }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Um backup que não se lê de volta não pode ficar na pasta do usuário parecendo bom.
+                    withContext(NonCancellable) { runCatching { app.platform.files.deleteSaved() } }
+                    throw e
+                }
                 remember(vault.accounts.size)
                 next = ExportUi.Saved(name, vault.accounts.size, bytes.size)
             }

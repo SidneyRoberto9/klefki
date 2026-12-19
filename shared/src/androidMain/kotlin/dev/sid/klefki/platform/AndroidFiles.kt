@@ -66,6 +66,14 @@ class AndroidFiles(private val activity: FragmentActivity) : Files, AutoCloseabl
         return read(uri).bytes
     }
 
+    override suspend fun deleteSaved() {
+        val uri = lastSaved ?: return
+        withContext(Dispatchers.IO) {
+            if (!DocumentsContract.deleteDocument(activity.contentResolver, uri)) throw IOException("The provider did not delete the file.")
+        }
+        lastSaved = null
+    }
+
     // The picker created the document before this runs; if the write never happens (cancelled first) or fails before
     // the stream opens, it would stay behind empty. [write] already deletes what it opened.
     internal suspend fun saveTo(uri: Uri, bytes: ByteArray) {

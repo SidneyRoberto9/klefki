@@ -126,6 +126,30 @@ class BackupStateTest {
     }
 
     @Test
+    fun aBackupThatFailsVerificationIsDeletedInsteadOfLeftInTheFolder() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.files.truncateTo = 10
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
+        assertTrue(s.platform.files.saved.isEmpty())
+    }
+
+    @Test
+    fun aProviderThatRefusesToDeleteTheBadBackupStillReportsTheOriginalFailure() = runTest {
+        val s = Setup(this).load("GitHub")
+        s.platform.files.truncateTo = 10
+        s.platform.files.deleteError = Exception("recusado")
+        val export = ExportState(s.app)
+
+        export.export(PASSWORD)
+
+        assertEquals(ExportUi.Form(EXPORT_FAILED), export.ui.value)
+    }
+
+    @Test
     fun cancelingThePickerLeavesTheFormAndDoesNotRecordABackup() = runTest {
         val s = Setup(this).load("GitHub")
         s.platform.files.saveResult = false
