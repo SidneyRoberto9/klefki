@@ -189,15 +189,14 @@ class AppStateTest {
         app.cloud.activate()
         val root = app.repo.vault.value.cloud!!.rootB64
         platform.biometric.result = AuthResult.Error("sensor bloqueado")
-        var failure: Exception? = null
 
-        app.regenerateCloudCode { failure = it }
+        app.cloudActions.regenerate()
         runCurrent()
 
         assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
         assertEquals(AUTH_FAILED, app.cloudUi.notice.value)
-        assertEquals(null, failure)
-        assertFalse(app.regeneratingCode.value)
+        assertEquals(null, app.cloudActions.failure.value)
+        assertFalse(app.cloudActions.regenerating.value)
     }
 
     @Test
@@ -208,14 +207,46 @@ class AppStateTest {
         app.cloud.activate()
         val root = app.repo.vault.value.cloud!!.rootB64
         platform.cloud.failWith = kotlinx.io.IOException("sem rede")
-        var failure: Exception? = null
 
-        app.regenerateCloudCode { failure = it }
+        app.cloudActions.regenerate()
         runCurrent()
 
-        assertTrue(failure is kotlinx.io.IOException)
+        assertEquals(
+            "Não foi possível gerar o código novo. Sem conexão com o servidor. O código antigo continua valendo.",
+            app.cloudActions.failure.value,
+        )
         assertEquals(root, app.repo.vault.value.cloud!!.rootB64)
-        assertFalse(app.regeneratingCode.value)
+        assertFalse(app.cloudActions.regenerating.value)
+    }
+
+    @Test
+    fun disablingTheCloudRunsInTheAppScopeAndKeepsTheCode() = runTest {
+        val app = AppState(FakePlatform(), { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+
+        app.cloudActions.disable()
+        runCurrent()
+
+        assertFalse(app.repo.vault.value.cloud!!.enabled)
+        assertEquals(null, app.cloudActions.failure.value)
+    }
+
+    @Test
+    fun aFailedCloudActionKeepsItsReasonUntilItIsCleared() = runTest {
+        val platform = FakePlatform()
+        val app = AppState(platform, { 5L }, backgroundScope)
+        app.repo.load()
+        app.cloud.activate()
+        platform.cloud.failWith = kotlinx.io.IOException("sem rede")
+
+        app.cloudActions.recreate()
+        runCurrent()
+
+        assertEquals("Não foi possível criar a nuvem de novo. Sem conexão com o servidor.", app.cloudActions.failure.value)
+        assertFalse(app.cloudActions.recreating.value)
+        app.lockNow()
+        assertEquals(null, app.cloudActions.failure.value)
     }
 
     @Test

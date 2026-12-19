@@ -8,6 +8,7 @@ import dev.sid.klefki.platform.Platform
 import dev.sid.klefki.ui.screens.account.AccountState
 import dev.sid.klefki.ui.screens.add.AddState
 import dev.sid.klefki.pairing.RequestHandler
+import dev.sid.klefki.ui.screens.cloud.CloudActions
 import dev.sid.klefki.ui.screens.cloud.CloudState
 import dev.sid.klefki.ui.screens.codes.CodesState
 import dev.sid.klefki.ui.screens.computers.ComputersState
@@ -18,7 +19,6 @@ import dev.sid.klefki.ui.screens.settings.SettingsState
 import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultRepository
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -127,36 +127,8 @@ class AppState(
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
 
-    // A confirmação que acabou de autorizar "Gerar código novo" vale para mostrar o código dele, uma vez só.
-    private var codeConfirmed = false
-
-    /** true uma única vez depois de [regenerateCloudCode]: a tela do código não pede a digital de novo. */
-    fun consumeCodeConfirmation(): Boolean = codeConfirmed.also { codeConfirmed = false }
-
-    /** "Gerar código novo" em andamento; as telas desligam as ações da nuvem enquanto isso. */
-    val regeneratingCode = MutableStateFlow(false)
-
-    /**
-     * Gera o código novo no escopo do app, não no da tela: a troca de raiz não pode acabar sem que as palavras novas
-     * apareçam, mesmo que a pessoa saia da tela no meio. Ao terminar abre o código; [onFailure] recebe a falha.
-     */
-    fun regenerateCloudCode(onFailure: (Exception) -> Unit) {
-        if (!regeneratingCode.compareAndSet(false, true)) return
-        scope.launch {
-            try {
-                if (!confirmCloudAction("Gerar código novo", "Confirme que é você para trocar o código de recuperação.")) return@launch
-                cloud.regenerate()
-                codeConfirmed = true
-                push(Route.CloudCode)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onFailure(e)
-            } finally {
-                regeneratingCode.value = false
-            }
-        }
-    }
+    /** As ações da nuvem que a pessoa dispara; rodam no escopo do app. */
+    val cloudActions = CloudActions(this, scope)
 
     /** Contas lidas de um QR de exportação do Google Authenticator, à espera da tela de importação (que as consome). */
     var pendingImport: ImportReport? = null
@@ -239,7 +211,7 @@ class AppState(
         request.reset()
         cloudUi.dismissNotice()
         cloudUi.dismissAsk()
-        codeConfirmed = false
+        cloudActions.reset()
         pendingImport = null
         add.clearBatch()
     }

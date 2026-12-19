@@ -12,13 +12,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
@@ -48,7 +48,6 @@ import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 private enum class Ask { Regenerate, Disable }
 
@@ -108,19 +107,21 @@ private fun Off(app: AppState) {
 @Composable
 private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
     val state = app.cloudUi
-    val scope = rememberCoroutineScope()
+    val actions = app.cloudActions
     val status by app.cloud.status.collectAsState()
     val vaultGone by app.cloud.vaultGone.collectAsState()
     val notice by state.notice.collectAsState()
     var ask by remember { mutableStateOf<Ask?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    val failure by actions.failure.collectAsState()
+    val busy by actions.recreating.collectAsState()
     var confirmRecreate by remember { mutableStateOf(false) }
-    val regenerating by app.regeneratingCode.collectAsState()
+    val regenerating by actions.regenerating.collectAsState()
     val tick = rememberMinuteTick()
     val row = remember(cloud, status, tick) { state.statusRow(cloud, status) }
     // O aviso de falha de uma ação (criar de novo, gerar código) sai quando um envio dá certo depois.
-    LaunchedEffect(row.ok) { if (row.ok) failure = null }
+    LaunchedEffect(row.ok) { if (row.ok) actions.clearFailure() }
+    // A falha de uma ação não volta na próxima vez que a pessoa abrir a tela.
+    DisposableEffect(Unit) { onDispose { actions.clearFailure() } }
     val offline = status is CloudStatus.Offline
     val previous by produceState<Previous>(Previous.Loading, cloud.lastVersion, offline) {
         value = when {
@@ -209,20 +210,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
             RecreateDialog(
                 onConfirm = {
                     confirmRecreate = false
-                    scope.launch {
-                        busy = true
-                        failure = null
-                        try {
-                            if (!app.confirmCloudAction("Criar a nuvem de novo", "Confirme que é você para criar a nuvem de novo.")) return@launch
-                            app.cloud.recreate()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            failure = "Não foi possível criar a nuvem de novo. ${state.reason(e)}"
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    actions.recreate()
                 },
                 onDismiss = { confirmRecreate = false },
             )
@@ -237,10 +225,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                         "Gerar novo",
                         {
                             ask = null
-                            failure = null
-                            app.regenerateCloudCode { e ->
-                                failure = "Não foi possível gerar o código novo. ${state.reason(e)} O código antigo continua valendo."
-                            }
+                            actions.regenerate()
                         },
                         tone = ButtonTone.Danger,
                     )
@@ -260,17 +245,7 @@ private fun On(app: AppState, cloud: CloudConfig, onPrevious: () -> Unit) {
                         "Desativar",
                         {
                             ask = null
-                            scope.launch {
-                                failure = null
-                                try {
-                                    if (!app.confirmCloudAction("Desativar nuvem", "Confirme que é você para desativar a nuvem.")) return@launch
-                                    app.cloud.disable()
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    failure = "Não foi possível desativar a nuvem. Tente de novo."
-                                }
-                            }
+                            actions.disable()
                         },
                     )
                 },

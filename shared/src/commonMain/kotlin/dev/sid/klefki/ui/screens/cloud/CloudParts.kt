@@ -39,13 +39,11 @@ import dev.sid.klefki.ui.theme.KlefkiColors
 import dev.sid.klefki.ui.theme.KlefkiShapes
 import dev.sid.klefki.ui.theme.KlefkiSpacing
 import dev.sid.klefki.ui.theme.KlefkiType
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val SNACKBAR_MILLIS = 3_000L
 private const val MINUTE_MILLIS = 60_000L
-private const val SAVE_FAILED = "Não foi possível salvar o arquivo."
 
 // Telas com as 12 palavras: as capturas ficam bloqueadas à força e o ajuste do usuário volta ao sair (como "Mostrar segredo").
 @Composable
@@ -155,17 +153,13 @@ internal fun ColumnScope.RecoveryWords(app: AppState, words: List<String>, intro
                 if (saved) "Salvo" else "Salvar arquivo",
                 { warnThen {
                     scope.launch {
-                        try {
-                            // O seletor de arquivos tira o app de vista: sem `external`, "Imediatamente" bloquearia na volta.
-                            val done = app.external { app.platform.files.save(CODE_FILE, CODE_MIME, app.cloudUi.fileText(words).encodeToByteArray()) }
-                            if (done) {
+                        when (val r = app.cloudActions.saveWords(words)) {
+                            is CodeFile.Saved -> {
                                 saved = true
-                                notice = "Salvo como $CODE_FILE"
+                                notice = r.notice
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            notice = SAVE_FAILED
+                            is CodeFile.Failed -> notice = r.notice
+                            CodeFile.Cancelled -> Unit
                         }
                     }
                 } },
