@@ -135,7 +135,7 @@ class CodesScreenTest {
         waitForIdle()
         onNodeWithText("Suas contas estão só neste aparelho. Ative a nuvem ou salve um backup para não perdê-las.").assertExists()
         onNodeWithText("Fazer backup").performClick()
-        assertEquals(Route.Cloud, f.app.route.value)
+        assertEquals(Route.ExportBackup, f.app.route.value)
         onNodeWithContentDescription("Dispensar aviso").performClick()
         waitForIdle()
         onNodeWithText("Fazer backup").assertDoesNotExist()

@@ -213,7 +213,7 @@ fun CodesScreen(state: CodesState, app: AppState) {
                     Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s2),
                     tone = BannerTone.Info,
                     actionLabel = "Fazer backup",
-                    onAction = { app.push(Route.Cloud) },
+                    onAction = { app.push(Route.ExportBackup) },
                     onDismiss = state::dismissBackupReminder,
                 )
             }
