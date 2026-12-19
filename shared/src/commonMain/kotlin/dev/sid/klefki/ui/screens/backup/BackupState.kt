@@ -16,6 +16,7 @@ import dev.sid.klefki.ui.AUTH_FAILED
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.screens.add.displayName
+import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.QuarantineFailed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -172,8 +173,8 @@ sealed interface ImportUi {
     /** O diálogo "Senha do backup"; [wrong] = a última senha não abriu o arquivo. */
     data class Password(val file: PickedFile, val wrong: Boolean) : ImportUi
 
-    /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. */
-    data class ConfirmReplace(val fileName: String, val restoring: Boolean) : ImportUi
+    /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. [mayBeIntact]: a leitura só falhou agora (Unavailable), o arquivo pode estar bom. */
+    data class ConfirmReplace(val fileName: String, val restoring: Boolean, val mayBeIntact: Boolean = false) : ImportUi
 
     data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null, val skipped: List<Skipped> = emptyList()) : ImportUi {
         val selectedCount: Int get() = rows.count { it.selected }
@@ -285,7 +286,7 @@ class ImportState(private val app: AppState) {
                     vault.accounts.isEmpty() -> _ui.value = ImportUi.Invalid(ImportError.Empty.message.orEmpty(), file)
                     recovering -> {
                         restoring = vault to file
-                        _ui.value = ImportUi.ConfirmReplace(file.name, restoring = false)
+                        _ui.value = ImportUi.ConfirmReplace(file.name, restoring = false, mayBeIntact = repo.locked == LoadResult.Unavailable)
                     }
                     else -> restore(vault, file)
                 }
@@ -301,7 +302,7 @@ class ImportState(private val app: AppState) {
         val (vault, file) = restoring ?: return
         if (applying) return
         applying = true
-        _ui.value = ImportUi.ConfirmReplace(file.name, restoring = true)
+        _ui.value = (_ui.value as? ImportUi.ConfirmReplace ?: ImportUi.ConfirmReplace(file.name, restoring = true)).copy(restoring = true)
         try {
             restore(vault, file)
         } finally {

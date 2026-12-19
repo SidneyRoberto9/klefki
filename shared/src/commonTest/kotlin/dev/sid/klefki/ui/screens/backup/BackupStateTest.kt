@@ -467,6 +467,23 @@ class BackupStateTest {
     }
 
     @Test
+    fun anUnavailableVaultAsksBeforeReplacingAndSaysTheAccountsMayBeIntact() = runTest {
+        val vault = Vault(accounts = listOf(account(1)))
+        val store = FakeSecureStore("cofre".encodeToByteArray()).apply { readError = Exception("Keystore") }
+        val platform = FakePlatform(secureStore = store)
+        val s = Setup(this, platform, start = Route.Lock)
+        assertEquals(LoadResult.Unavailable, s.app.repo.load())
+        platform.files.toOpen = backupOf(vault)
+        val import = ImportState(s.app)
+
+        import.pick(ImportKind.Klefki)
+        import.openBackup(PASSWORD)
+
+        assertEquals(ImportUi.ConfirmReplace("klefki-1970-01-01.totp", restoring = false, mayBeIntact = true), import.ui.value)
+        assertEquals(0, store.writes)
+    }
+
+    @Test
     fun aRestoreThatCannotKeepACopyOfTheUnreadableVaultSaysSoAndChangesNothing() = runTest {
         val garbage = "isto não é json".encodeToByteArray()
         val platform = FakePlatform(secureStore = FakeSecureStore(garbage))

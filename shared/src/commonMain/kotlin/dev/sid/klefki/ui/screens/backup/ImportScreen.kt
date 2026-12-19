@@ -142,7 +142,7 @@ fun ImportScreen(app: AppState) {
                 },
             ) {
                 BasicText(
-                    "As contas deste aparelho não puderam ser lidas. Restaurar este backup as substitui.",
+                    if (current.mayBeIntact) MAY_BE_INTACT else "As contas deste aparelho não puderam ser lidas. Restaurar este backup as substitui.",
                     style = KlefkiType.sm.copy(color = KlefkiColors.inkDim),
                 )
             }
@@ -240,6 +240,8 @@ private fun ColumnScope.PasteBody(step: ImportUi.Paste, onPreview: (String) -> U
         Button("Ver prévia", { onPreview(text) }, width = ButtonWidth.Full, state = if (text.isBlank()) ButtonState.Disabled else ButtonState.Rest)
     }
 }
+
+private const val MAY_BE_INTACT = "Não foi possível ler as contas deste aparelho agora, mas elas podem estar intactas. Tente de novo na tela de bloqueio antes. Restaurar este backup as substitui; uma cópia das atuais fica guardada no aparelho."
 
 private fun ignoredLabel(count: Int) = if (count == 1) "1 ignorada" else "$count ignoradas"
 
