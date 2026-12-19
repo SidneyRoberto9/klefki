@@ -151,8 +151,16 @@ class FakeQrScanner : QrScannerView {
 class FakeQrImage(var result: QrImageResult = QrImageResult.Canceled) : QrImageReader {
     var picks = 0
 
+    /** Quando não nulo, o seletor fica aberto até este ser completado; [waiting] avisa que chegou lá. */
+    var gate: CompletableDeferred<Unit>? = null
+    val waiting = CompletableDeferred<Unit>()
+
     override suspend fun pick(): QrImageResult {
         picks++
+        gate?.let {
+            waiting.complete(Unit)
+            it.await()
+        }
         return result
     }
 }

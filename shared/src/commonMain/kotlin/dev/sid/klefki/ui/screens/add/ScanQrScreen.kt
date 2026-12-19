@@ -115,7 +115,7 @@ internal class ScanState(private val app: AppState, private val scope: Coroutine
         picking = true
         scope.launch {
             try {
-                app.add.onImage(app.platform.qrImage.pick())?.let {
+                app.add.onImage(app.external { app.platform.qrImage.pick() })?.let {
                     fromImage = true
                     handle(it)
                 }
