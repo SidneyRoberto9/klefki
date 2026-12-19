@@ -60,10 +60,16 @@ fun RequestSheet(state: RequestState) {
     val current = ui ?: return
     val site = current.req.msg.o.removePrefix("https://")
     BottomSheet("Pedido do computador", onDismiss = state::dismiss) {
-        Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2)) {
-            RequestHeader(site, current.req.computer.name, state.ago, DomainMatch.registrableDomain(current.req.msg.o))
+        if (current !is Revoked) {
+            Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, bottom = KlefkiSpacing.s2)) {
+                RequestHeader(site, current.req.computer.name, state.ago, DomainMatch.registrableDomain(current.req.msg.o))
+            }
         }
         when (current) {
+            is Revoked -> {
+                Status(IconName.Unlink, KlefkiColors.inkDim, "O pareamento foi removido no computador", current.req.computer.name, KlefkiSpacing.s4)
+                Actions { Button("Ok", state::dismiss, width = ButtonWidth.Full) }
+            }
             is Confirm -> {
                 AccountLine(current.account, sendIcon = false)
                 Note("Confira se este endereço é o do site que você abriu.")
