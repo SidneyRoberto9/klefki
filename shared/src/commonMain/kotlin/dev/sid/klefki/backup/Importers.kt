@@ -39,7 +39,7 @@ data class Skipped(val label: String, val reason: String)
 data class Batch(val index: Int, val size: Int)
 
 /** O que a origem trouxe: as contas lidas, o que ficou de fora com o motivo e, no Google, o lote (só quando tem mais de um QR). */
-data class ImportReport(val accounts: List<ParsedAccount>, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null)
+data class ImportReport(val accounts: List<ParsedAccount>, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null, val batchId: Long = 0)
 
 private const val UNNAMED = "Conta sem nome"
 
@@ -77,7 +77,7 @@ internal class ReportBuilder {
         skipped += Skipped(label, reason)
     }
 
-    fun build(batch: Batch? = null) = ImportReport(accounts, skipped, batch)
+    fun build(batch: Batch? = null, batchId: Long = 0) = ImportReport(accounts, skipped, batch, batchId)
 }
 
 object Importers {

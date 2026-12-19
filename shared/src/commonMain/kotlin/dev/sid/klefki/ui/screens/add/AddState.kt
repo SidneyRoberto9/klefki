@@ -36,6 +36,9 @@ sealed interface ScanResult {
 
     /** QR de exportação do Google Authenticator: as contas vão para a importação. */
     data class Migration(val report: ImportReport) : ScanResult
+
+    /** Um QR de um lote de [size]: [scanned] já foram lidos e as contas só entram na importação quando o lote fecha. */
+    data class Partial(val scanned: Int, val size: Int) : ScanResult
 }
 
 /** Ler o QR e gravar a conta; quem desenha as telas decide para onde ir depois. */
@@ -57,10 +60,25 @@ class AddState(private val repo: VaultRepository) {
         is QrImageResult.Found -> onScan(r.text)
     }
 
-    private fun migration(uri: String): ScanResult = runCatching { GoogleMigration.parse(uri) }.fold(
-        onSuccess = { if (it.accounts.isEmpty() && it.skipped.isEmpty()) ScanResult.Invalid(ImportError.Empty.message.orEmpty()) else ScanResult.Migration(it) },
-        onFailure = { ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) },
-    )
+    // Os QR de um mesmo lote (mesmo batch_id e tamanho) ficam aqui, por posição, até o último chegar; só então viram uma importação.
+    private var batchId = 0L
+    private var batchParts = mutableMapOf<Int, ImportReport>()
+
+    /** Esquece o lote em andamento (bloquear o app): as contas lidas não ficam na memória. */
+    fun clearBatch() = batchParts.clear()
+
+    private fun migration(uri: String): ScanResult {
+        val report = runCatching { GoogleMigration.parse(uri) }.getOrElse { return ScanResult.Invalid(ImportError.BadMigration.message.orEmpty()) }
+        if (report.accounts.isEmpty() && report.skipped.isEmpty()) return ScanResult.Invalid(ImportError.Empty.message.orEmpty())
+        val batch = report.batch ?: return ScanResult.Migration(report).also { clearBatch() }
+        if (batchParts.isNotEmpty() && (report.batchId != batchId || batchParts.values.first().batch?.size != batch.size)) clearBatch()
+        batchId = report.batchId
+        batchParts[batch.index] = report
+        if (batchParts.size < batch.size) return ScanResult.Partial(batchParts.size, batch.size)
+        val parts = batchParts.toList().sortedBy { it.first }.map { it.second }
+        clearBatch()
+        return ScanResult.Migration(ImportReport(parts.flatMap { it.accounts }, parts.flatMap { it.skipped }))
+    }
 
     suspend fun save(p: ParsedAccount): AddResult = repo.add(p)
 

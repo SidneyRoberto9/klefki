@@ -31,7 +31,6 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.backup.BackupError
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
@@ -244,8 +243,6 @@ private fun ColumnScope.PasteBody(step: ImportUi.Paste, onPreview: (String) -> U
 
 private fun ignoredLabel(count: Int) = if (count == 1) "1 ignorada" else "$count ignoradas"
 
-private fun Batch.notice() = "QR $index de $size: leia os outros QR para importar todas as contas."
-
 private const val KEEP_IGNORED = "Mantenha as ignoradas no app de origem."
 
 @Composable
@@ -264,9 +261,6 @@ private fun ImportUi.Preview.header() = when (kind) {
 private fun ColumnScope.PreviewBody(step: ImportUi.Preview, onToggle: (Int) -> Unit, onImport: () -> Unit) {
     step.error?.let {
         Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it, tone = BannerTone.Danger) }
-    }
-    step.batch?.let {
-        Box(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2)) { Banner(it.notice(), tone = BannerTone.Warn) }
     }
     Column(Modifier.padding(start = KlefkiSpacing.s4, end = KlefkiSpacing.s4, top = KlefkiSpacing.s2, bottom = KlefkiSpacing.s3)) {
         BasicText(step.header(), style = KlefkiType.md.copy(color = KlefkiColors.ink, fontWeight = FontWeight.SemiBold))
@@ -334,7 +328,6 @@ private fun ColumnScope.DoneBody(done: ImportUi.Done, onSeeAccounts: () -> Unit)
             verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s5),
         ) {
             Banner("Importação concluída", tone = BannerTone.Ok)
-            done.batch?.let { Banner(it.notice(), tone = BannerTone.Warn) }
             KeyValueCard(
                 buildList {
                     add("Origem" to done.kind.label)

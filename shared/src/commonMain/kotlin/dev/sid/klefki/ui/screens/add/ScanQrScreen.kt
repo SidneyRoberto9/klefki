@@ -80,6 +80,7 @@ fun ScanQrScreen(app: AppState) {
         Box(Modifier.fillMaxSize()) {
             CameraDenied(app, "Ler QR", "O Klefki precisa da câmera para ler o QR. Libere em Ajustes do aparelho ou digite a chave.") {
                 (scan.result as? ScanResult.Invalid)?.let { Banner(it.message, tone = BannerTone.Danger) }
+                (scan.result as? ScanResult.Partial)?.let { Banner(it.notice(), tone = BannerTone.Info) }
                 Button("Ler QR de uma imagem", scan::pickImage, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.FileUp)
                 Button("Digitar chave", { app.replace(Route.EnterKey) }, tone = ButtonTone.Secondary, width = ButtonWidth.Full, icon = IconName.Keyboard)
             }
@@ -89,6 +90,8 @@ fun ScanQrScreen(app: AppState) {
         Scanner(app, scan, scanning = access == Access.Scanning)
     }
 }
+
+internal fun ScanResult.Partial.notice() = "QR $scanned de $size lido. Leia os outros QR da exportação para importar todas as contas."
 
 // O que a leitura de um QR (câmera ou imagem) deixou na tela: a conta à espera de confirmação, a duplicata ou o erro.
 @Stable
@@ -165,7 +168,7 @@ private fun Scanner(app: AppState, scan: ScanState, scanning: Boolean) {
     val state = when {
         !scanning -> ViewfinderState.Off
         result is ScanResult.Invalid -> ViewfinderState.Invalid
-        found != null || duplicate != null -> ViewfinderState.Detected
+        found != null || duplicate != null || result is ScanResult.Partial -> ViewfinderState.Detected
         else -> ViewfinderState.Searching
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(KlefkiColors.camera)) {
@@ -193,6 +196,13 @@ private fun Scanner(app: AppState, scan: ScanState, scanning: Boolean) {
                 invalid.message,
                 Modifier.align(Alignment.TopCenter).padding(horizontal = KlefkiSpacing.s4).offset(y = viewfinderHintTop(maxHeight)),
                 tone = BannerTone.Danger,
+            )
+        }
+        (result as? ScanResult.Partial)?.let {
+            Banner(
+                it.notice(),
+                Modifier.align(Alignment.TopCenter).padding(horizontal = KlefkiSpacing.s4).offset(y = viewfinderHintTop(maxHeight)),
+                tone = BannerTone.Info,
             )
         }
         if (found == null && duplicate == null) {

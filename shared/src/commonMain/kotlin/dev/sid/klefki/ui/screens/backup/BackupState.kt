@@ -2,7 +2,6 @@ package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupError
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportError
 import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.ImportSource
@@ -176,14 +175,14 @@ sealed interface ImportUi {
     /** Só com o cofre ilegível: o backup abriu e restaurá-lo substitui o arquivo que não dá para ler. */
     data class ConfirmReplace(val fileName: String, val restoring: Boolean) : ImportUi
 
-    data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null) : ImportUi {
+    data class Preview(val kind: ImportKind, val fileName: String?, val rows: List<PreviewRow>, val error: String? = null, val skipped: List<Skipped> = emptyList()) : ImportUi {
         val selectedCount: Int get() = rows.count { it.selected }
         val duplicates: Int get() = rows.count { it.duplicate }
     }
 
     data class Importing(val done: Int, val total: Int, val current: String) : ImportUi
 
-    data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int, val skipped: List<Skipped> = emptyList(), val batch: Batch? = null) : ImportUi
+    data class Done(val kind: ImportKind, val fileName: String?, val imported: Int, val ignored: Int, val skipped: List<Skipped> = emptyList()) : ImportUi
 
     /** Não foi possível ler [file] (frame 6.5, última coluna); null quando nem o arquivo foi lido (grande demais ou sem acesso). */
     data class Invalid(val message: String, val file: PickedFile?) : ImportUi
@@ -253,7 +252,6 @@ class ImportState(private val app: AppState) {
         kind, fileName,
         report.accounts.map { p -> repo.isDuplicate(p).let { PreviewRow(p, duplicate = it, selected = !it) } },
         skipped = report.skipped,
-        batch = report.batch,
     )
 
     private fun show(result: Result<ImportReport>, kind: ImportKind, file: PickedFile) {
@@ -379,7 +377,7 @@ class ImportState(private val app: AppState) {
             _ui.value = p.copy(rows = p.rows.map { r -> repo.isDuplicate(r.account).let { r.copy(duplicate = it, selected = r.selected && !it) } }, error = IMPORT_FAILED)
             return
         }
-        _ui.value = ImportUi.Done(p.kind, p.fileName, added, p.duplicates + duplicates, p.skipped, p.batch)
+        _ui.value = ImportUi.Done(p.kind, p.fileName, added, p.duplicates + duplicates, p.skipped)
     }
 
     fun cancelImport() {

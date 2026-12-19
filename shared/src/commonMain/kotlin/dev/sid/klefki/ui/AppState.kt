@@ -214,6 +214,7 @@ class AppState(
         cloudUi.notice.value = null
         cloudUi.askAfterRestore.value = null
         pendingImport = null
+        add.clearBatch()
     }
 
     /** Troca a pilha por Códigos (com o fade de quando se desbloqueia). */

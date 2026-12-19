@@ -94,6 +94,35 @@ class AddStateTest {
         assertEquals(listOf("B"), r.report.accounts.map { it.issuer })
     }
 
+    // Um QR de um lote do Google Authenticator: a conta [issuer] e os campos batch_size, batch_index e batch_id.
+    private fun part(issuer: String, index: Int, size: Int = 3, id: Int = 77): String {
+        val otp = byteArrayOf(0x0A, 0x05, 1, 2, 3, 4, 5, 0x12, 0x01, 0x61, 0x1A, issuer.length.toByte()) + issuer.encodeToByteArray() +
+            byteArrayOf(0x20, 0x01, 0x28, 0x01, 0x30, 0x02)
+        val payload = byteArrayOf(0x0A, otp.size.toByte()) + otp + byteArrayOf(0x10, 0x01, 0x18, size.toByte(), 0x20, index.toByte(), 0x28, id.toByte())
+        return "otpauth-migration://offline?data=" + Base64.encode(payload).replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
+    }
+
+    @Test
+    fun theQrCodesOfOneGoogleBatchAreHeldUntilTheLastArrivesThenImportedTogether() = runTest {
+        val add = setup().add
+        assertEquals(ScanResult.Partial(1, 3), add.onScan(part("C", index = 2)))
+        assertEquals(ScanResult.Partial(2, 3), add.onScan(part("A", index = 0)))
+        assertEquals(ScanResult.Partial(2, 3), add.onScan(part("A", index = 0)))
+        val done = assertIs<ScanResult.Migration>(add.onScan(part("B", index = 1)))
+        assertEquals(listOf("A", "B", "C"), done.report.accounts.map { it.issuer })
+        assertNull(done.report.batch)
+        assertEquals(ScanResult.Partial(1, 3), add.onScan(part("A", index = 0)))
+    }
+
+    @Test
+    fun aQrFromAnotherGoogleExportDropsTheBatchBeingCollected() = runTest {
+        val add = setup().add
+        add.onScan(part("A", index = 0))
+        assertEquals(ScanResult.Partial(1, 2), add.onScan(part("X", index = 1, size = 2, id = 5)))
+        val done = assertIs<ScanResult.Migration>(add.onScan(part("Y", index = 0, size = 2, id = 5)))
+        assertEquals(listOf("Y", "X"), done.report.accounts.map { it.issuer })
+    }
+
     @Test
     fun aQrFoundInAPictureGoesThroughTheSamePathAsTheCamera() = runTest {
         val s = setup()

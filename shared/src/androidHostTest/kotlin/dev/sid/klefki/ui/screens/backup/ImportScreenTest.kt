@@ -12,7 +12,6 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.sid.klefki.AppRoutes
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.Skipped
 import dev.sid.klefki.model.Account
@@ -225,22 +224,21 @@ class ImportScreenTest {
     }
 
     @Test
-    fun thePreviewAndTheDoneStepListTheIgnoredEntriesAndFlagAnIncompleteBatch() = runComposeUiTest {
+    fun thePreviewAndTheDoneStepListTheIgnoredEntries() = runComposeUiTest {
         val f = Fixture(Route.Import)
         f.app.pendingImport = ImportReport(
             listOf(parsedOf(1)),
             listOf(Skipped("Valve · gabe", "Steam não é suportado"), Skipped("Acme · x", "7 dígitos não são suportados")),
-            Batch(1, 3),
         )
         show(f)
         listOf(
-            "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
+            "2 ignoradas", "Valve · gabe", "Steam não é suportado",
             "Acme · x", "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         onNodeWithText("Importar 1 conta").performClick()
         waitForText("Importação concluída")
         listOf(
-            "QR 1 de 3: leia os outros QR para importar todas as contas.", "2 ignoradas", "Valve · gabe", "Steam não é suportado",
+            "2 ignoradas", "Valve · gabe", "Steam não é suportado",
             "7 dígitos não são suportados",
         ).forEach { onNodeWithText(it).assertExists() }
         f.scope.cancel()

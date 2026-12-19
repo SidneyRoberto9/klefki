@@ -1,7 +1,6 @@
 package dev.sid.klefki.ui.screens.backup
 
 import dev.sid.klefki.backup.BackupFile
-import dev.sid.klefki.backup.Batch
 import dev.sid.klefki.backup.ImportError
 import dev.sid.klefki.backup.ImportReport
 import dev.sid.klefki.backup.Skipped
@@ -602,18 +601,17 @@ class BackupStateTest {
     }
 
     @Test
-    fun theBatchAndTheSkippedEntriesTravelFromTheQrToThePreviewAndTheDoneStep() = runTest {
+    fun theSkippedEntriesTravelFromTheQrToThePreviewAndTheDoneStep() = runTest {
         val s = Setup(this, start = Route.Import).load()
         val skipped = listOf(Skipped("Valve · gabe", "Steam não é suportado"))
-        s.app.pendingImport = ImportReport(listOf(parsedOf(1)), skipped, Batch(1, 3))
+        s.app.pendingImport = ImportReport(listOf(parsedOf(1)), skipped)
 
         val import = ImportState(s.app)
 
         val preview = assertIs<ImportUi.Preview>(import.ui.value)
         assertEquals(skipped, preview.skipped)
-        assertEquals(Batch(1, 3), preview.batch)
         import.importSelected()
-        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0, skipped = skipped, batch = Batch(1, 3)), import.ui.value)
+        assertEquals(ImportUi.Done(ImportKind.Google, null, imported = 1, ignored = 0, skipped = skipped), import.ui.value)
     }
 
     @Test

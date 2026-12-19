@@ -65,6 +65,8 @@ import kotlin.test.assertTrue
 
 private const val GITHUB = "otpauth://totp/GitHub:sidneyroberto9?secret=JBSWY3DPEHPK3PXP&issuer=GitHub"
 private const val SECRET = "JBSW Y3DP EHPK 3PXP"
+private const val BATCH_A = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFBIAEoATACEAEYAiAAKAU%3D"
+private const val BATCH_B = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFCIAEoATACEAEYAiABKAU%3D"
 private const val MIGRATION = "otpauth-migration://offline?data=ChMKBQECAwQFEgFhGgFCIAEoATAC"
 
 private val SEEDED = listOf(
@@ -453,6 +455,23 @@ class AddScreensTest {
         waitForIdle()
         assertEquals(2, f.accounts.size)
         assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun theFirstQrOfAGoogleBatchShowsTheProgressAndTheLastOneOpensTheImport() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.ScanQr)
+        setContent { Phone { Host(f) } }
+        waitForIdle()
+        f.platform.qrScanner.scan(BATCH_A)
+        waitForIdle()
+        onNodeWithText("QR 1 de 2 lido. Leia os outros QR da exportação para importar todas as contas.").assertExists()
+        assertEquals(Route.ScanQr, f.app.route.value)
+        f.platform.qrScanner.scan(BATCH_B)
+        waitForIdle()
+        assertEquals(listOf("A", "B"), f.app.pendingImport?.accounts?.map { it.issuer })
+        assertEquals(Route.Import, f.app.route.value)
         f.scope.cancel()
     }
 

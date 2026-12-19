@@ -49,6 +49,7 @@ internal object GoogleMigration {
         val out = ReportBuilder()
         var size = 0L
         var index = 0L
+        var id = 0L
         val r = Reader(bytes)
         while (r.hasMore()) {
             val (field, wire) = r.tag()
@@ -56,11 +57,12 @@ internal object GoogleMigration {
                 field == 1 && wire == 2 -> otp(r.bytes(), out)
                 field == 3 && wire == 0 -> size = r.varint()
                 field == 4 && wire == 0 -> index = r.varint()
+                field == 5 && wire == 0 -> id = r.varint()
                 else -> r.skip(wire)
             }
         }
         // Um lote de um QR só não tem o que avisar; o índice vem de 0 no protocolo e aparece de 1.
-        return out.build(if (size > 1 && index in 0 until size) Batch(index.toInt() + 1, size.toInt()) else null)
+        return out.build(if (size > 1 && index in 0 until size) Batch(index.toInt() + 1, size.toInt()) else null, id)
     }
 
     private fun otp(bytes: ByteArray, out: ReportBuilder) {
