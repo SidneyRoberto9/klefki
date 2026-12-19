@@ -132,10 +132,11 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
      * parameters cannot generate a code are dropped.
      * With the cloud on, the accounts (and their pin and trash stamps), groups and order are re-stamped with the current time: an old file would
      * otherwise lose to the tombstones another phone already holds, and the restore would be undone by the next merge.
+     * [link], when given, becomes the phone's sync link in the same write (the cloud restore uses it so a lock mid-restore never leaves the vault unlinked).
      * With the cloud off the file keeps its own stamps (accounts, groups, order, settings), so enabling the cloud later
      * never lets an old file beat a newer edit made on another phone.
      */
-    suspend fun restore(v: Vault) = mutex.withLock {
+    suspend fun restore(v: Vault, link: CloudConfig? = null) = mutex.withLock {
         check(locked != LoadResult.UnsupportedVersion) { "Atualize o app antes de restaurar: as contas deste aparelho são de uma versão mais nova." }
         require(v.version <= VaultCodec.CURRENT_VERSION) { "Não foi possível restaurar um cofre de versão ${v.version}." }
         val accounts = v.accounts.filter { runCatching { it.params() }.isSuccess }
@@ -164,8 +165,9 @@ class VaultRepository(private val store: SecureStore, private val clock: () -> L
             orderUpdatedAt = if (stamp) VaultMerge.after(maxOf(current.orderUpdatedAt, v.orderUpdatedAt), now) else v.orderUpdatedAt,
             settings = v.settings.normalized(),
             deleted = v.deleted - (accounts + trash).map { it.id }.toSet() - v.groups.map { it.id }.toSet(),
-            // The phone keeps its own sync link: a backup file never brings one (nor takes it away).
-            cloud = state.value.cloud,
+            // The phone keeps its own sync link: a backup file never brings one (nor takes it away). Only [link], which the
+            // cloud restore passes, replaces it, in this same write.
+            cloud = link ?: state.value.cloud,
         )
         if (!writable) {
             try {

@@ -5,13 +5,20 @@ import dev.sid.klefki.model.PendingDelete
 import dev.sid.klefki.model.Vault
 import dev.sid.klefki.model.shared
 import dev.sid.klefki.model.syncable
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultError
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -24,6 +31,7 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.io.IOException
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.io.encoding.Base64
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -90,9 +98,17 @@ class CloudSync(
     private val repo: VaultRepository,
     private val client: CloudClient,
     private val crypto: CloudCrypto = CloudCrypto,
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val clockSeconds: () -> Long,
+    private val diagnostics: Diagnostics? = null,
 ) {
+    // O estado simples abaixo (synced, seen, failures, pending) só é tocado com no máximo uma tarefa por vez, qualquer que seja o
+    // dispatcher de [scope]. O [mutex] ordena o trabalho de rede; isto cobre o resto (observador do cofre, agendamento).
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scope: CoroutineScope = (scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+        // Dispatchers.Unconfined recusa (roda onde for chamado, sem pool): fica como está.
+        ?.let { d -> runCatching { d.limitedParallelism(1) }.getOrNull() }?.let { scope + it } ?: scope
+
     private val mutex = Mutex()
     private val activity = MutableStateFlow<CloudStatus?>(null)
     private val warning = MutableStateFlow(false)
@@ -185,15 +201,21 @@ class CloudSync(
                 // Voltar para um código cujo cofre esperava ser apagado: ele passa a ser o ativo e sai da lista.
                 pendingDeletes = before?.pendingDeletes.orEmpty().filter { it.vaultId != keys.vaultId },
             )
-            if (repo.writable) {
-                repo.applyMerged { v -> VaultMerge.merge(v, remote, clockSeconds()).copy(cloud = cloud) }
-            } else {
-                repo.restore(remote) // cofre ilegível: não há o que fundir
-                repo.setCloud { cloud }
+            // Bloquear o app cancela esta corrotina: antes de aplicar nada muda; a partir daqui o cofre, o vínculo e a marca de
+            // pendente entram numa gravação só, e nada fica pela metade nem depois do bloqueio.
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                if (repo.writable) {
+                    repo.applyMerged { v ->
+                        val merged = VaultMerge.merge(v, remote, clockSeconds())
+                        merged.copy(cloud = if (VaultMerge.differs(merged, remote)) cloud.copy(dirtySince = clockSeconds()) else cloud)
+                    }
+                } else {
+                    repo.restore(remote, cloud) // cofre ilegível: não há o que fundir
+                }
+                synced = remote.shared()
+                seen = repo.vault.value
             }
-            synced = remote.shared()
-            if (VaultMerge.differs(repo.vault.value, remote)) repo.setCloud { it?.copy(dirtySince = clockSeconds()) }
-            seen = repo.vault.value
             val n = repo.vault.value.accounts.size
             if (before.switchesTo(root)) RestoreResult.SwitchedVault(n) else RestoreResult.Restored(n)
         }
@@ -278,6 +300,9 @@ class CloudSync(
         }
     }
 
+    /** A rede voltou (o sistema avisou): não espera o fim do back-off para enviar o que ficou pendente. */
+    fun onConnected() = onUnlocked()
+
     // Só mudança do conteúdo compartilhado com a mesma nuvem ativa antes e depois: carregar o cofre, ligar a nuvem,
     // trocar de código, gravar status, abrir ou fechar grupo e anotar o último backup não contam.
     private fun isEdit(p: Vault, v: Vault): Boolean {
@@ -357,6 +382,7 @@ class CloudSync(
     }
 
     private suspend fun failed(e: Exception) {
+        diagnostics?.record("nuvem", e)
         val (status, message) = when {
             e is CloudException && e.status == 507 -> CloudStatus.Full to "O espaço da nuvem está cheio."
             e is CloudException -> statusMessage(e.status).let { CloudStatus.Failed(it) to it }

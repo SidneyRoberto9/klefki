@@ -12,7 +12,11 @@ import dev.sid.klefki.totp.HashAlgorithm
 import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.vault.VaultCodec
 import dev.sid.klefki.vault.VaultRepository
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.launchIn
@@ -152,6 +156,26 @@ class CodesStateTest {
         assertTrue(s.platform.clipboard.cleared.isEmpty())
         advanceTimeBy(1)
         runCurrent()
+        assertEquals(listOf(s.code(45)), s.platform.clipboard.cleared)
+    }
+
+    // A Activity foi destruída com a limpeza marcada: a nova (outro CodesState, mesmo processo) a cumpre no prazo.
+    @Test
+    fun aClearScheduledBeforeTheActivityWasDestroyedStillHappens() = runTest {
+        val s = setup()
+        s.add("GitHub", "sid")
+        s.now = 45
+        val old = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val first = CodesState(s.repo, s.platform, { s.now }, old, MutableStateFlow(true), MutableStateFlow(true))
+        first.copy(s.rows().single().account.id)
+        runCurrent()
+        old.cancel()
+
+        CodesState(s.repo, s.platform, { s.now }, backgroundScope, MutableStateFlow(true), MutableStateFlow(true))
+        advanceTimeBy(30_000)
+        s.now += 30
+        runCurrent()
+
         assertEquals(listOf(s.code(45)), s.platform.clipboard.cleared)
     }
 

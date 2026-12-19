@@ -134,13 +134,14 @@ fun CodesScreen(state: CodesState, app: AppState) {
     LaunchedEffect(state) { state.checkClock() }
     LaunchedEffect(notice) {
         if (notice != null) {
-            delay(SNACKBAR_MILLIS)
+            // Este recado traz o Desfazer: o tempo acompanha a acessibilidade.
+            delay(app.platform.accessibleTimeoutMillis(SNACKBAR_MILLIS))
             app.groups.clearNotice()
         }
     }
     LaunchedEffect(deleted) {
         if (deleted != null) {
-            delay(UNDO_MILLIS)
+            delay(app.platform.accessibleTimeoutMillis(UNDO_MILLIS))
             app.account.clear()
         }
     }

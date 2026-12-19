@@ -56,7 +56,7 @@ O Klefki não tem conta de usuário, anúncios nem telemetria própria.
 O app lê QR (contas e pareamento) com `com.google.mlkit:barcode-scanning`, a variante com o modelo **empacotado** no APK.
 A leitura da imagem acontece no aparelho, mas a biblioteca traz o transporte de métricas do Google (Firebase
 Datatransport, `TransportBackendDiscovery` e `CctBackendFactory` no manifesto mesclado, mais a permissão
-`ACCESS_NETWORK_STATE`). Segundo a divulgação de dados do ML Kit, o SDK pode enviar ao Google, por HTTPS, métricas de
+`ACCESS_NETWORK_STATE`, que o app também declara por conta própria para saber quando a rede volta e reenviar à nuvem o que ficou pendente; ele só lê se há rede, não o que passa por ela). Segundo a divulgação de dados do ML Kit, o SDK pode enviar ao Google, por HTTPS, métricas de
 desempenho e uso, configuração da API, versão do SDK, códigos de erro e identificadores por instalação. O ML Kit não
 documenta uma forma de desligar isso. O que o SDK de fato envia a partir deste APK **ainda não foi medido**; o roteiro
 está em [docs/validacao-em-aparelho.md](docs/validacao-em-aparelho.md). A divulgação do Google não lista o conteúdo dos QR

@@ -28,8 +28,9 @@ descarta em silêncio: ele recusa o cofre inteiro como "versão mais nova" (regr
    guardam um cofre de cada esquema byte a byte: o da v0.3.1 (esquema 1), que precisa abrir promovido ao esquema atual
    sem perder valor, e o da v0.5.0 (esquema 2), que precisa voltar aos mesmos bytes. Ao subir a versão, acrescente um
    golden novo e mantenha os antigos.
-5. O envelope do `.totp` tem a própria versão (`v`) e chaves fixadas em `BackupFileTest`. Campo novo opcional no
-   envelope é tolerado pelas versões antigas (`ignoreUnknownKeys`); qualquer outra mudança sobe `v`.
+5. O envelope do `.totp` tem a própria versão (`v`) e as chaves dele ficam fixadas no golden de `BackupFileTest`. Chave
+   nova no envelope, opcional ou não, sobe `v` e muda esse golden: uma versão antiga a ignoraria (`ignoreUnknownKeys`),
+   mas a AAD só cobre `format|v|kdf|iter|salt`, então a chave nova não seria autenticada.
 
 ## Cifra dos arquivos
 

@@ -28,6 +28,9 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
     /** Quando não nulo, o `DELETE` espera por ele (o pedido fica no ar). */
     var deleteGate: CompletableDeferred<Unit>? = null
 
+    /** Quando não nulo, o `GET` espera por ele (o pedido fica no ar). */
+    var getGate: CompletableDeferred<Unit>? = null
+
     /** true = o `PUT` responde `507` (espaço cheio). */
     var full = false
 
@@ -62,6 +65,7 @@ class FakeCloudClient(var now: () -> Long = { 0L }) : CloudClient {
 
     override suspend fun get(server: String, id: String, token: String): Remote? {
         enter()
+        getGate?.await()
         return open(id, token)?.versions?.lastOrNull()
     }
 

@@ -3,6 +3,7 @@ package dev.sid.klefki.ui.screens.settings
 import dev.sid.klefki.backup.BackupFile
 import dev.sid.klefki.model.VaultSettings
 import dev.sid.klefki.platform.Platform
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.VaultRepository
 import dev.sid.klefki.ui.components.accountsLabel
 import kotlinx.coroutines.CancellationException
@@ -72,6 +73,9 @@ class SettingsState(
     val appVersion get() = platform.appVersion.ifBlank { "?" }
 
     fun openDateSettings() = platform.clockSettings.openDateSettings()
+
+    /** "nuvem · rede ou disco · 14:32": onde, que tipo de falha e a que horas. */
+    fun failureLine(e: Diagnostics.Entry) = "${e.where} · ${e.failure.label} · ${clockTime(e.at).take(5)}"
 
     fun clockTime(epochSeconds: Long) = timeOfDay(epochSeconds, platform.clockSettings.utcOffsetSeconds(epochSeconds))
 

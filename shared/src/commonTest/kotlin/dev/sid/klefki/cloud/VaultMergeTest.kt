@@ -65,6 +65,24 @@ class VaultMergeTest {
         assertEquals("remote", merge(remote, local).accounts.single().label)
     }
 
+    // O desempate é pelo valor dos campos, não pelo texto que o toString() imprime: "10" < "8" como texto.
+    @Test
+    fun aTieIsBrokenByFieldValuesNotByTheirPrintedText() {
+        val eight = Vault(accounts = listOf(acct("a", 10).copy(digits = 8)))
+        val ten = Vault(accounts = listOf(acct("a", 10).copy(digits = 10)))
+        assertEquals(10, merge(eight, ten).accounts.single().digits)
+        assertEquals(10, merge(ten, eight).accounts.single().digits)
+    }
+
+    // No empate, quem tem apelido vence quem não tem: o desempate não joga fora um dado.
+    @Test
+    fun aTieKeepsTheNicknameOverNoNickname() {
+        val named = Vault(accounts = listOf(acct("a", 10).copy(nickname = "Zed")))
+        val bare = Vault(accounts = listOf(acct("a", 10)))
+        assertEquals("Zed", merge(named, bare).accounts.single().nickname)
+        assertEquals("Zed", merge(bare, named).accounts.single().nickname)
+    }
+
     @Test
     fun aTieWithDifferentContentPicksTheSameSideOnEveryPhone() {
         val one = Vault(

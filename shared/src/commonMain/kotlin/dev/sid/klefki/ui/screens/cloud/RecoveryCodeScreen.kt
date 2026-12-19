@@ -27,7 +27,7 @@ fun RecoveryCodeScreen(app: AppState) {
     BlockCaptures(app)
     LaunchedEffect(Unit) {
         // No Android 26-29 o PIN do aparelho é outra Activity: o `external` de `confirmCloudAction` evita bloquear o app na volta dela.
-        if (!app.confirmCloudAction(TITLE, SUBTITLE)) {
+        if (!app.consumeCodeConfirmation() && !app.confirmCloudAction(TITLE, SUBTITLE)) {
             app.pop()
             return@LaunchedEffect
         }

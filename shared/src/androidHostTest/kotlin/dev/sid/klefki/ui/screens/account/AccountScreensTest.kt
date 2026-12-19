@@ -26,6 +26,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -86,9 +87,8 @@ private val SEED = listOf(
     "Discord" to "sidroberto",
 )
 
-private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? = null) {
+private class Fixture(seed: List<Pair<String, String>> = SEED, broken: Account? = null, val platform: FakePlatform = FakePlatform()) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-    val platform = FakePlatform()
     val visible = MutableStateFlow(true)
     val time = TestTimeSource()
     val app: AppState
@@ -355,6 +355,21 @@ class AccountScreensTest {
         assertEquals(Route.EditAccount(f.id("GitHub")), f.app.route.value)
         onNodeWithText("Descartar").performClick()
         waitForIdle()
+        assertEquals(Route.Codes, f.app.route.value)
+        f.scope.cancel()
+    }
+
+    @Test
+    fun aBackgroundChangeDoesNotMakeBackAskToDiscard() = runComposeUiTest {
+        val f = Fixture()
+        f.open(Route.EditAccount(f.id("GitHub")))
+        show(f)
+        runBlocking { f.app.repo.applyMerged { v -> v.copy(accounts = v.accounts.map { if (it.issuer == "GitHub") it.copy(label = "da nuvem") else it }) } }
+        waitForIdle()
+        onNode(hasFieldLabel("Conta")).assertTextContains("da nuvem")
+        onNodeWithContentDescription("Voltar").performClick()
+        waitForIdle()
+        onNodeWithText("Descartar o que digitou?").assertDoesNotExist()
         assertEquals(Route.Codes, f.app.route.value)
         f.scope.cancel()
     }
@@ -777,6 +792,24 @@ class AccountScreensTest {
         mainClock.advanceTimeBy(50)
         onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(8_000)
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
+        mainClock.advanceTimeBy(600)
+        onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)
+        f.scope.cancel()
+    }
+
+    // Com um serviço de acessibilidade que pede mais tempo, o Desfazer fica pelo tempo que o sistema recomenda.
+    @Test
+    fun theUndoSnackbarStaysAsLongAsAccessibilityRecommends() = runComposeUiTest {
+        val f = Fixture(platform = FakePlatform(accessibleTimeout = { it * 3 }))
+        show(f, reduceMotion = false)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        runBlocking { f.app.account.delete(f.id("GitHub")) }
+        mainClock.advanceTimeBy(50)
+        mainClock.advanceTimeBy(8_600)
+        onNodeWithText("Conta GitHub na lixeira").assertExists()
+        mainClock.advanceTimeBy(15_500)
         onNodeWithText("Conta GitHub na lixeira").assertExists()
         mainClock.advanceTimeBy(600)
         onAllNodesWithText("Conta GitHub na lixeira").assertCountEquals(0)

@@ -15,6 +15,7 @@ import dev.sid.klefki.ui.screens.groups.GroupsState
 import dev.sid.klefki.ui.screens.lock.LockState
 import dev.sid.klefki.ui.screens.request.RequestState
 import dev.sid.klefki.ui.screens.settings.SettingsState
+import dev.sid.klefki.vault.Diagnostics
 import dev.sid.klefki.vault.LoadResult
 import dev.sid.klefki.vault.VaultRepository
 import kotlinx.coroutines.CancellationException
@@ -68,6 +69,9 @@ class AppState(
         timeSource: TimeSource = TimeSource.Monotonic,
     ) : this(VaultRepository(platform.secureStore, clock), platform, clock, scope, windowFocused, visible, millis, start, timeSource)
 
+    /** As últimas falhas (só o tipo e onde), para Ajustes › Sobre. */
+    val diagnostics = Diagnostics(clock)
+
     private val _stack = MutableStateFlow(listOf(start))
 
     /** A pilha inteira, da raiz ao topo. */
@@ -78,14 +82,14 @@ class AppState(
 
     val codes = CodesState(repo, platform, clock, scope, windowFocused, visible, millis)
 
-    val groups = GroupsState(repo) { codes.pendingToast.value = it }
+    val groups = GroupsState(repo, diagnostics) { codes.pendingToast.value = it }
 
     /** Onde, na tela (raiz), está a linha da conta ou o cabeçalho do grupo com o menu aberto: o véu da folha deixa um vão nela (frames 4.1 e 1.8). */
     val litBounds = MutableStateFlow<Rect?>(null)
 
     val add = AddState(repo)
 
-    val account = AccountState(repo, platform)
+    val account = AccountState(repo, platform, diagnostics)
 
     val settings = SettingsState(repo, platform, clock)
 
@@ -103,10 +107,20 @@ class AppState(
     )
 
     /** A nuvem: envia em segundo plano e busca o que outro aparelho escreveu a cada desbloqueio. */
-    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock)
+    val cloud = CloudSync(repo, platform.cloud, scope = scope, clockSeconds = clock, diagnostics = diagnostics)
+
+    init {
+        scope.launch { platform.networkAvailable.collect { cloud.onConnected() } }
+    }
 
     /** Textos e recado das telas da nuvem (Ajustes › Nuvem). */
     val cloudUi = CloudState(platform, clock)
+
+    // A confirmação que acabou de autorizar "Gerar código novo" vale para mostrar o código dele, uma vez só.
+    private var codeConfirmed = false
+
+    /** true uma única vez depois de [regenerateCloudCode]: a tela do código não pede a digital de novo. */
+    fun consumeCodeConfirmation(): Boolean = codeConfirmed.also { codeConfirmed = false }
 
     /** "Gerar código novo" em andamento; as telas desligam as ações da nuvem enquanto isso. */
     val regeneratingCode = MutableStateFlow(false)
@@ -121,6 +135,7 @@ class AppState(
             try {
                 if (!confirmCloudAction("Gerar código novo", "Confirme que é você para trocar o código de recuperação.")) return@launch
                 cloud.regenerate()
+                codeConfirmed = true
                 push(Route.CloudCode)
             } catch (e: CancellationException) {
                 throw e
@@ -213,6 +228,7 @@ class AppState(
         request.reset()
         cloudUi.notice.value = null
         cloudUi.askAfterRestore.value = null
+        codeConfirmed = false
         pendingImport = null
         add.clearBatch()
     }
