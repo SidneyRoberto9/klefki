@@ -923,4 +923,29 @@ class CloudSyncTest {
         assertEquals(1, server.versionCount())
         assertNull(a.cloud.dirtySince)
     }
+
+    private fun FakeCloudClient.allVersions() = vaults.values.sumOf { it.versions.size }
+
+    @Test
+    fun twoEditsWithTheSameStampEndTheSameOnEveryPhone() = runTest {
+        val server = server()
+        val fast = phone(server, "GitHub", skew = 365 * DAY / 1_000)
+        val words = fast.sync.activate()
+        val a = phone(server).also { it.sync.restore(words) }
+        val b = phone(server).also { it.sync.restore(words) }
+        cycle(a, b)
+        server.failWith = IOException("sem rede")
+        a.rename("de A")
+        advanceTimeBy(MINUTE)
+        b.rename("de B")
+        advanceTimeBy(10 * MINUTE)
+        server.failWith = null
+        assertEquals(a.repo.vault.value.accounts.single().updatedAt, b.repo.vault.value.accounts.single().updatedAt)
+        cycle(a, b, fast)
+
+        val before = server.allVersions()
+        repeat(5) { cycle(a, b, fast) }
+        assertEquals(before, server.allVersions())
+        assertEquals(1, setOf(a.nickname, b.nickname, fast.nickname).size)
+    }
 }

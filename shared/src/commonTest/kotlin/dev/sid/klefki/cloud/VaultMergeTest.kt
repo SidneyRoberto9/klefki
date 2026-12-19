@@ -29,7 +29,7 @@ class VaultMergeTest {
         val local = Vault(accounts = listOf(acct("a")), groups = listOf(Group("g1", "G1")))
         val remote = Vault(accounts = listOf(acct("b")), groups = listOf(Group("g2", "G2")))
         val merged = merge(local, remote)
-        assertEquals(listOf("a", "b"), ids(merged))
+        assertEquals(listOf("a", "b"), ids(merged).sorted())
         assertEquals(listOf("g1", "g2"), merged.groups.map { it.id })
     }
 
@@ -42,12 +42,26 @@ class VaultMergeTest {
     }
 
     @Test
-    fun aTieGoesToTheLocalSide() {
-        val local = Vault(accounts = listOf(acct("a", 10, "local")), groups = listOf(Group("g", "local", updatedAt = 5)))
-        val remote = Vault(accounts = listOf(acct("a", 10, "remote")), groups = listOf(Group("g", "remote", updatedAt = 5)))
-        val merged = merge(local, remote)
-        assertEquals("local", merged.accounts.single().label)
-        assertEquals("local", merged.groups.single().name)
+    fun aTieWithDifferentContentPicksTheSameSideOnEveryPhone() {
+        val one = Vault(
+            accounts = listOf(acct("a", 10, "de A"), acct("b", 10)),
+            groups = listOf(Group("g", "de A", updatedAt = 5)),
+            settings = VaultSettings(clipboardClearSeconds = 15),
+            settingsUpdatedAt = 7,
+            orderUpdatedAt = 3,
+        )
+        val other = Vault(
+            accounts = listOf(acct("b", 10), acct("a", 10, "de B")),
+            groups = listOf(Group("g", "de B", expanded = false, updatedAt = 5)),
+            settings = VaultSettings(clipboardClearSeconds = 60),
+            settingsUpdatedAt = 7,
+            orderUpdatedAt = 3,
+        )
+        val ab = merge(one, other)
+        val ba = merge(other, one)
+        assertEquals(ab.accounts, ba.accounts)
+        assertEquals(ab.groups.map { it.name }, ba.groups.map { it.name })
+        assertEquals(ab.settings, ba.settings)
     }
 
     @Test
@@ -78,7 +92,8 @@ class VaultMergeTest {
         val merged = merge(local, remote)
         assertEquals(listOf("b", "r", "a", "l"), ids(merged))
         assertEquals(9L, merged.orderUpdatedAt)
-        assertEquals(listOf("a", "b", "l", "r"), ids(merge(local.copy(orderUpdatedAt = 9), remote)))
+        // Empate: o mesmo lado vai na frente nos dois aparelhos.
+        assertEquals(ids(merge(remote, local.copy(orderUpdatedAt = 9))), ids(merge(local.copy(orderUpdatedAt = 9), remote)))
     }
 
     @Test

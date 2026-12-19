@@ -1,6 +1,7 @@
 package dev.sid.klefki.cloud
 
 import dev.sid.klefki.model.Vault
+import dev.sid.klefki.model.shared
 
 object VaultMerge {
     private const val TOMBSTONE_SECONDS = 90L * 24 * 3600
@@ -13,7 +14,8 @@ object VaultMerge {
         deleted.filterValues { now - it <= TOMBSTONE_SECONDS }
 
     /**
-     * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate: [local]), e uma conta ou
+     * Junta dois cofres sem perder conta: a união por id, o `updatedAt` maior vence (empate com conteúdo diferente: o de
+     * texto maior, o mesmo em todo aparelho, para todos convergirem; vale também para a ordem e os ajustes), e uma conta ou
      * grupo só sai se `deleted[id] >= updatedAt`. Computadores, escolhas por site, nuvem, grupo aberto ou fechado e os
      * ajustes só deste aparelho (último backup, pergunta da nuvem) ficam os de [local].
      * "Agora" para as marcas de 90 dias é o carimbo mais recente dos dois cofres, para a fusão não depender do relógio;
@@ -25,17 +27,18 @@ object VaultMerge {
             maxOf(local.deleted[it] ?: 0L, remote.deleted[it] ?: 0L)
         }
         val expanded = local.groups.associate { it.id to it.expanded }
-        val groups = newest(local.groups, remote.groups, { it.id }, { it.updatedAt })
+        val groups = newest(local.groups, remote.groups, { it.id }, { it.updatedAt }, { it.copy(expanded = true).toString() })
             .filter { !gone(deleted, it.id, it.updatedAt) }
             .map { g -> expanded[g.id]?.let { g.copy(expanded = it) } ?: g }
         val groupIds = groups.map { it.id }.toSet()
-        val accounts = newest(local.accounts, remote.accounts, { it.id }, { it.updatedAt })
+        val accounts = newest(local.accounts, remote.accounts, { it.id }, { it.updatedAt }, { it.toString() })
             .filter { !gone(deleted, it.id, it.updatedAt) }
             .map { if (it.groupId != null && it.groupId !in groupIds) it.copy(groupId = null) else it }
         val byId = accounts.associateBy { it.id }
-        val (first, second) = if (remote.orderUpdatedAt > local.orderUpdatedAt) remote to local else local to remote
+        val orderKey = { v: Vault -> v.accounts.map { it.id }.toString() }
+        val (first, second) = if (wins(remote, local, { it.orderUpdatedAt }, orderKey)) remote to local else local to remote
         val order = (first.accounts.map { it.id } + second.accounts.map { it.id }).distinct()
-        val newerSettings = if (remote.settingsUpdatedAt > local.settingsUpdatedAt) remote else local
+        val newerSettings = if (wins(remote, local, { it.settingsUpdatedAt }, { it.settings.normalized().shared().toString() })) remote else local
         val latest = minOf(maxOf(local.latestStamp(), remote.latestStamp()), now + MAX_AHEAD_SECONDS)
         return local.copy(
             version = maxOf(local.version, remote.version),
@@ -93,10 +96,14 @@ object VaultMerge {
 
     private fun gone(deleted: Map<String, Long>, id: String, updatedAt: Long) = (deleted[id] ?: Long.MIN_VALUE) >= updatedAt
 
-    private fun <T> newest(local: List<T>, remote: List<T>, id: (T) -> String, at: (T) -> Long): List<T> {
+    // [remote] vence [local] pelo carimbo; no empate, pelo texto do conteúdo ([key]), igual em todo aparelho.
+    private fun <T> wins(remote: T, local: T, at: (T) -> Long, key: (T) -> String): Boolean =
+        at(remote) > at(local) || (at(remote) == at(local) && key(remote) > key(local))
+
+    private fun <T> newest(local: List<T>, remote: List<T>, id: (T) -> String, at: (T) -> Long, key: (T) -> String): List<T> {
         val remoteById = remote.associateBy(id)
         val localIds = local.map(id).toSet()
-        return local.map { l -> remoteById[id(l)]?.takeIf { at(it) > at(l) } ?: l } + remote.filter { id(it) !in localIds }
+        return local.map { l -> remoteById[id(l)]?.takeIf { wins(it, l, at, key) } ?: l } + remote.filter { id(it) !in localIds }
     }
 
     private fun Vault.latestStamp() = maxOf(
