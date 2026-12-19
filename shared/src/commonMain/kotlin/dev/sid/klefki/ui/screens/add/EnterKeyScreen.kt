@@ -27,11 +27,14 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.sid.klefki.model.Account
 import dev.sid.klefki.otpauth.ParsedAccount
 import dev.sid.klefki.totp.HashAlgorithm
+import dev.sid.klefki.totp.TotpParams
 import dev.sid.klefki.ui.AppState
 import dev.sid.klefki.ui.Route
 import dev.sid.klefki.ui.components.Banner
@@ -56,8 +59,7 @@ import kotlinx.coroutines.launch
 
 private const val SECRET_HELPER = "Chave Base32 que o serviço mostra junto do QR. Fica só neste aparelho, cifrada."
 
-private val DIGITS = listOf(6, 8)
-private val PERIODS = listOf(30, 60)
+private val DIGITS = TotpParams.DIGITS.toList()
 private val ALGORITHMS = listOf(HashAlgorithm.SHA1, HashAlgorithm.SHA256, HashAlgorithm.SHA512)
 
 // Digitar chave (frames 3.3 e 3.5). A chave é validada enquanto se digita, mas o motivo só aparece depois que o
@@ -170,7 +172,7 @@ private fun Advanced(form: EnterKeyForm, open: Boolean, onToggle: () -> Unit, on
         ListItem(
             "Avançado",
             Modifier.semantics { stateDescription = if (open) "Aberto" else "Fechado" },
-            supporting = if (open) null else "TOTP · ${form.digits} dígitos · ${form.periodSeconds} s · ${form.algorithm.label}",
+            supporting = if (open) null else "TOTP · ${form.digits} dígitos · ${form.period} s · ${form.algorithm.label}",
             onClick = onToggle,
             trailing = { KIcon(if (open) IconName.ChevronUp else IconName.ChevronDown) },
         )
@@ -180,7 +182,14 @@ private fun Advanced(form: EnterKeyForm, open: Boolean, onToggle: () -> Unit, on
                 verticalArrangement = Arrangement.spacedBy(KlefkiSpacing.s3),
             ) {
                 SegmentedChoice("Dígitos", DIGITS.map { "$it" }, DIGITS.indexOf(form.digits), { onChange(form.copy(digits = DIGITS[it])) })
-                SegmentedChoice("Período", PERIODS.map { "$it s" }, PERIODS.indexOf(form.periodSeconds), { onChange(form.copy(periodSeconds = PERIODS[it])) })
+                TextField(
+                    form.period,
+                    { onChange(form.copy(period = it.filter(Char::isDigit).take(3))) },
+                    "Período",
+                    state = if (form.periodError != null) TextFieldState.Error else TextFieldState.Rest,
+                    helper = form.periodError ?: "Em segundos, de 15 a 120.",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
                 SegmentedChoice("Algoritmo", ALGORITHMS.map { it.label }, ALGORITHMS.indexOf(form.algorithm), { onChange(form.copy(algorithm = ALGORITHMS[it])) })
             }
         }

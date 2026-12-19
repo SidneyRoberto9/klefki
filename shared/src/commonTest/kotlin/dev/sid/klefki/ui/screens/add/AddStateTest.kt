@@ -167,11 +167,24 @@ class AddStateTest {
     fun theAdvancedOptionsReachTheAccount() {
         val p = EnterKeyForm(
             issuer = "GitHub", label = " sid ", secret = "JBSWY3DPEHPK3PXP",
-            algorithm = HashAlgorithm.SHA512, digits = 8, periodSeconds = 60,
+            algorithm = HashAlgorithm.SHA512, digits = 9, period = "45",
         ).toParsed()
         assertEquals("sid", p.label)
         assertEquals(HashAlgorithm.SHA512, p.params.algorithm)
-        assertEquals(8, p.params.digits)
-        assertEquals(60, p.params.periodSeconds)
+        assertEquals(9, p.params.digits)
+        assertEquals(45, p.params.periodSeconds)
+    }
+
+    @Test
+    fun thePeriodIsTypedInSecondsFrom15To120() {
+        val form = EnterKeyForm(issuer = "GitHub", secret = "JBSWY3DPEHPK3PXP")
+        assertEquals(30, form.toParsed().params.periodSeconds)
+        assertEquals(15, form.copy(period = "15").toParsed().params.periodSeconds)
+        assertEquals(120, form.copy(period = " 120 ").toParsed().params.periodSeconds)
+        for (bad in listOf("", "14", "121", "abc", "30.5")) {
+            assertEquals(false, form.copy(period = bad).canSave, bad)
+            assertEquals("Use um período de 15 a 120 segundos.", form.copy(period = bad).periodError, bad)
+        }
+        assertNull(form.periodError)
     }
 }

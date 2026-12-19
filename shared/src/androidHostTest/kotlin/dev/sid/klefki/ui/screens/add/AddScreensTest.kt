@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -546,14 +547,14 @@ class AddScreensTest {
         onNodeWithText("Algoritmo").assertExists()
         capture("add-3-5-advanced")
 
-        onNodeWithText("8").performClick()
-        onNodeWithText("60 s").performClick()
+        onNodeWithText("7").performClick()
+        onNode(hasFieldLabel("Período")).performTextReplacement("45")
         onNodeWithText("SHA-256").performClick()
         onNodeWithText("Salvar conta").performClick()
         waitForIdle()
         val saved = f.accounts.single()
-        assertEquals(8, saved.digits)
-        assertEquals(60, saved.periodSeconds)
+        assertEquals(7, saved.digits)
+        assertEquals(45, saved.periodSeconds)
         assertEquals(HashAlgorithm.SHA256, saved.algorithm)
         f.scope.cancel()
     }
