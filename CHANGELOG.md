@@ -5,6 +5,19 @@ dispara o workflow de release (veja [docs/RELEASING.md](docs/RELEASING.md)).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
+Atualização de dependências, sem função nova. O formato do cofre, o pareamento e o relay não mudaram: a v0.5.1 funciona
+junto com a v0.5.0 em qualquer combinação de app e extensão.
+
+### App
+- Ktor 3.6.3 (conexão com a nuvem e com o relay) e AndroidX Fragment 1.9.2.
+
+### Desenvolvimento
+- `domutils` 4.1.2 nos testes da extensão, que corrige os avisos de segurança da versão 3.2.2. O pacote só é usado nos
+  testes e nunca fez parte da extensão publicada.
+- TypeScript 7.1.2 e Roborazzi 1.83.0.
+
 ## [0.5.0] - 2026-12-18
 
 O que ficou fora da v0.4.0. O cofre passa ao esquema 2 e o pareamento ganha o protocolo v2; os dois continuam lendo o
@@ -164,7 +177,8 @@ Primeira versão publicada.
 - Releases assinadas com APKs por arquitetura e zips da extensão; CI com testes a cada push.
 - Licença AGPL-3.0-or-later e política de segurança.
 
-[Unreleased]: https://github.com/SidneyRoberto9/klefki/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/SidneyRoberto9/klefki/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/SidneyRoberto9/klefki/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/SidneyRoberto9/klefki/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/SidneyRoberto9/klefki/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/SidneyRoberto9/klefki/compare/v0.3.0...v0.3.1
